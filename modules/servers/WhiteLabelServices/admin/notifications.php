@@ -113,7 +113,7 @@ $extraStyles = '
     .modal-content {
         position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
         background: var(--wls-surface); border: 1px solid var(--wls-border-strong);
-        border-radius: 16px; max-width: 680px; width: 92%; max-height: 82vh;
+        border-radius: 16px; max-width: 780px; width: 94%; max-height: 88vh;
         overflow: hidden; box-shadow: var(--wls-shadow-modal);
     }
     .modal-header {
@@ -123,7 +123,16 @@ $extraStyles = '
     .modal-header h3 { margin: 0; font-size: 1rem; font-weight: 700; color: var(--wls-text); display: flex; align-items: center; gap: 8px; }
     .modal-close { background: var(--wls-surface); border: 1px solid var(--wls-border); color: var(--wls-text-secondary); width: 30px; height: 30px; border-radius: 8px; cursor: pointer; }
     .modal-close:hover { color: var(--wls-text); }
-    .modal-body { padding: 22px; max-height: 60vh; overflow-y: auto; color: var(--wls-text); }
+    .modal-body { padding: 22px; max-height: 70vh; overflow-y: auto; color: var(--wls-text); }
+    .notif-html-frame {
+        width: 100%;
+        height: 56vh;
+        min-height: 360px;
+        border: 1px solid var(--wls-border);
+        border-radius: 10px;
+        background: #ffffff;
+        display: block;
+    }
     .modal-body h4 { margin: 0 0 12px; font-size: 1.05rem; }
     .modal-body .meta-info { display: flex; gap: 16px; margin-bottom: 16px; color: var(--wls-text-muted); font-size: 0.82rem; flex-wrap: wrap; }
     .modal-body .content { line-height: 1.7; color: var(--wls-text-secondary); font-size: 0.9rem; }
@@ -250,6 +259,50 @@ function loadNotifications() {
     });
 }
 
+function htmlToPlainExcerpt(raw, maxLen) {
+    var str = String(raw || '');
+    str = str
+        .replace(/<!--[\s\S]*?-->/g, ' ')
+        .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, ' ')
+        .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, ' ');
+    var text = str;
+    try {
+        var doc = new DOMParser().parseFromString(str, 'text/html');
+        text = (doc && doc.body && doc.body.textContent) ? doc.body.textContent : str.replace(/<[^>]*>/g, ' ');
+    } catch (e) {
+        text = str.replace(/<[^>]*>/g, ' ');
+    }
+    text = text.replace(/\s+/g, ' ').trim();
+    if (maxLen && text.length > maxLen) {
+        return text.substring(0, maxLen).trim() + '...';
+    }
+    return text;
+}
+
+function buildSafeHtmlSrcdoc(raw) {
+    var cleaned = String(raw || '')
+        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+        .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+        .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"');
+    var baseTag = '<base target="_blank" rel="noopener noreferrer">';
+    if (/<head\b[^>]*>/i.test(cleaned)) {
+        cleaned = cleaned.replace(/<head\b[^>]*>/i, '$&' + baseTag);
+    } else if (/<html\b[^>]*>/i.test(cleaned)) {
+        cleaned = cleaned.replace(/<html\b[^>]*>/i, '$&<head><meta charset="utf-8">' + baseTag + '</head>');
+    } else {
+        cleaned = '<!DOCTYPE html><html><head><meta charset="utf-8">' + baseTag
+            + '<style>body{margin:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.6;color:#1e293b;word-wrap:break-word;}img{max-width:100%;height:auto;}</style>'
+            + '</head><body>' + cleaned + '</body></html>';
+    }
+    return cleaned;
+}
+
+function isHtmlMarkup(str) {
+    return /<(?:html|head|body|table|tr|td|div|p|br|a|img|style|h[1-6]|ul|ol|li|strong|span)\b/i.test(String(str || ''));
+}
+
 function renderNotifications() {
     var filtered = allNotifications;
     
@@ -268,8 +321,7 @@ function renderNotifications() {
         var badgeClass = isUnread ? 'wls-badge-info' : 'wls-badge-success';
         var badgeText = isUnread ? lang.unread_label : lang.read_label;
         
-        var bodyText = (n.body || n.content || n.message || '').replace(/<[^>]*>/g, '').substring(0, 200);
-        if(bodyText.length >= 200) bodyText += '...';
+        var bodyText = htmlToPlainExcerpt(n.body || n.content || n.message || '', 200);
         var safeId = wlsEsc(n.id);
         
         html += '<div class="notification-card ' + cardClass + '" id="notif-' + safeId + '" data-notif-id="' + safeId + '">';
@@ -348,12 +400,26 @@ function viewNotification(id) {
     
     var isUnread = n.seen === "0" || n.seen === 0 || n.seen === null || n.seen === undefined;
     
-    var rawBody = (n.body || n.content || n.message || '').replace(/<[^>]*>/g, '');
+    var rawBody = String(n.body || n.content || n.message || '');
     var html = '<h4>' + wlsEsc(n.subject || n.title || 'Notification') + '</h4>';
     html += '<div class="meta-info"><span><i class="fas fa-clock"></i> ' + wlsEsc(n.date_added || n.date || '') + '</span></div>';
-    html += '<div class="content">' + wlsEsc(rawBody).replace(/\n/g, '<br>') + '</div>';
+    if (isHtmlMarkup(rawBody)) {
+        html += '<div id="notifFrameHost"></div>';
+    } else {
+        html += '<div class="content">' + wlsEsc(rawBody).replace(/\n/g, '<br>') + '</div>';
+    }
     
     $("#notifModalBody").html(html);
+    if (isHtmlMarkup(rawBody)) {
+        var iframe = document.createElement('iframe');
+        iframe.className = 'notif-html-frame';
+        iframe.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
+        iframe.setAttribute('referrerpolicy', 'no-referrer');
+        iframe.setAttribute('title', 'Notification Content');
+        iframe.srcdoc = buildSafeHtmlSrcdoc(rawBody);
+        var host = document.getElementById('notifFrameHost');
+        if (host) host.appendChild(iframe);
+    }
     $("#notifModal").fadeIn(200);
     
     if(isUnread) markAsRead(id);

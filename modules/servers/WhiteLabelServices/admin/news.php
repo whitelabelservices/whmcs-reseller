@@ -76,6 +76,15 @@ $extraStyles = '
     .news-detail h2 { margin: 0 0 10px; color: var(--wls-text); font-size: 1.3rem; }
     .news-detail .meta { color: var(--wls-text-muted); font-size: 0.84rem; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--wls-border); }
     .news-detail .content { color: var(--wls-text-secondary); line-height: 1.8; font-size: 0.92rem; }
+    .news-html-frame {
+        width: 100%;
+        height: 62vh;
+        min-height: 380px;
+        border: 1px solid var(--wls-border);
+        border-radius: 10px;
+        background: #ffffff;
+        display: block;
+    }
     .empty-state { text-align: center; padding: 52px 20px; color: var(--wls-text-muted); }
     .empty-state i { font-size: 2.4rem; margin-bottom: 12px; opacity: 0.55; }
 ';
@@ -113,6 +122,37 @@ $(document).ready(function() {
     loadNews();
 });
 
+function newsHtmlToPlainExcerpt(raw, maxLen) {
+    var str = String(raw || '')
+        .replace(/<!--[\s\S]*?-->/g, ' ')
+        .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, ' ')
+        .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ');
+    var text = str;
+    try {
+        var doc = new DOMParser().parseFromString(str, 'text/html');
+        text = (doc && doc.body && doc.body.textContent) ? doc.body.textContent : str.replace(/<[^>]*>/g, ' ');
+    } catch (e) {
+        text = str.replace(/<[^>]*>/g, ' ');
+    }
+    text = text.replace(/\s+/g, ' ').trim();
+    return (maxLen && text.length > maxLen) ? (text.substring(0, maxLen).trim() + '...') : text;
+}
+
+function buildSafeNewsSrcdoc(raw) {
+    var cleaned = String(raw || '')
+        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+        .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+        .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"');
+    var baseTag = '<base target="_blank" rel="noopener noreferrer">';
+    if (/<head\b[^>]*>/i.test(cleaned)) {
+        return cleaned.replace(/<head\b[^>]*>/i, '$&' + baseTag);
+    }
+    return '<!DOCTYPE html><html><head><meta charset="utf-8">' + baseTag
+        + '<style>body{margin:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.65;color:#1e293b;word-wrap:break-word;}img{max-width:100%;height:auto;}</style>'
+        + '</head><body>' + cleaned + '</body></html>';
+}
+
 function loadNews() {
     $("#newsList").show();
     $("#newsDetail").hide();
@@ -121,9 +161,7 @@ function loadNews() {
         if(d.status == "success" && d.data && d.data.news && d.data.news.length > 0) {
             var html = '';
             d.data.news.forEach(function(n) {
-                var plainBody = (n.body || n.content || '').replace(/<[^>]*>/g, ' ').trim();
-                var excerpt = plainBody.substring(0, 200);
-                if(plainBody.length > 200) excerpt += '...';
+                var excerpt = newsHtmlToPlainExcerpt(n.body || n.content || '', 200);
                 html += '<div class="news-card">';
                 html += '<div class="news-header">';
                 html += '<h3><i class="fas fa-bullhorn"></i> ' + wlsEsc(n.title || 'News') + '</h3>';
@@ -151,16 +189,31 @@ function viewNews(id) {
     $.post("ajax/notifications.php", {action: "news_detail", id: id}, function(d) {
         if(d.status == "success" && d.data) {
             var n = d.data.news || d.data;
-            var plainContent = (n.body || n.content || '').replace(/<[^>]*>/g, '');
+            var rawContent = String(n.body || n.content || '');
+            var isRich = /<(?:html|head|body|table|tr|td|div|p|br|a|img|style|h[1-6]|ul|ol|li|strong|span)\b/i.test(rawContent);
             var html = '<button type="button" class="wls-btn wls-btn-secondary" onclick="loadNews()" style="margin-bottom:20px;"><i class="fas fa-arrow-left"></i> ' + wlsEsc(lang.back) + '</button>';
             html += '<div class="news-detail">';
             html += '<h2>' + wlsEsc(n.title || 'News') + '</h2>';
             html += '<div class="meta"><i class="fas fa-calendar"></i> ' + wlsEsc(lang.published) + ': ' + wlsEsc(n.date || n.created_at || '') + '</div>';
-            html += '<div class="content">' + wlsEsc(plainContent).replace(/\n/g, '<br>') + '</div>';
+            if (isRich) {
+                html += '<div id="newsFrameHost"></div>';
+            } else {
+                html += '<div class="content">' + wlsEsc(rawContent).replace(/\n/g, '<br>') + '</div>';
+            }
             html += '</div>';
             
             $("#newsList").hide();
             $("#newsDetail").html(html).show();
+            if (isRich) {
+                var iframe = document.createElement('iframe');
+                iframe.className = 'news-html-frame';
+                iframe.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
+                iframe.setAttribute('referrerpolicy', 'no-referrer');
+                iframe.setAttribute('title', 'News Content');
+                iframe.srcdoc = buildSafeNewsSrcdoc(rawContent);
+                var host = document.getElementById('newsFrameHost');
+                if (host) host.appendChild(iframe);
+            }
         }
     }, "json");
 }
