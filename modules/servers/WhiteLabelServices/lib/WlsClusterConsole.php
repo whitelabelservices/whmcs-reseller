@@ -14,19 +14,7 @@ class WlsClusterConsole {
     const CACHE_TTL = 300; // 5 minutes
 
     public static function getConfigEndpoint() {
-        $endpoint = WLS_CONFIG_ENDPOINT;
-        try {
-            if (Capsule::schema()->hasTable('mod_wls_settings')) {
-                $custom = Capsule::table('mod_wls_settings')
-                    ->where('setting_key', 'wls_config_endpoint')
-                    ->value('setting_value');
-                if (is_string($custom) && preg_match('#^https://[A-Za-z0-9.-]+(?::\d+)?(?:/.*)?$#i', trim($custom))) {
-                    $endpoint = rtrim(trim($custom), '/');
-                }
-            }
-        } catch (Throwable $e) {
-        }
-        return rtrim($endpoint, '/');
+        return rtrim((string) WLS_CONFIG_ENDPOINT, '/');
     }
 
     public static function sanitizeHostname($raw) {

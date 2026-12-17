@@ -41,23 +41,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         $provisioningAlertHours = max(1, min(168, (int) ($_POST['provisioning_alert_hours'] ?? 24)));
         $defaultMargin = max(0.0, min(500.0, (float) ($_POST['default_margin'] ?? 20)));
         $debugMode = isset($_POST['debug_mode']) ? 1 : 0;
-        $rawConfigEndpoint = trim((string) ($_POST['wls_config_endpoint'] ?? ''));
         $rawConsoleCustomDomain = trim((string) ($_POST['console_custom_domain'] ?? ''));
         $portalTicketDeptId = trim((string) ($_POST['portal_ticket_dept_id'] ?? ''));
         if ($portalTicketDeptId !== '' && !preg_match('/^[0-9]+$/', $portalTicketDeptId)) {
             $portalTicketDeptId = '';
         }
-        $configEndpoint = '';
-        if ($rawConfigEndpoint !== '') {
-            if (preg_match('#^https://[A-Za-z0-9.-]+(?::\d+)?(?:/.*)?$#i', $rawConfigEndpoint)) {
-                $configEndpoint = rtrim($rawConfigEndpoint, '/');
-            } else {
-                $message = $lang === 'tr' ? 'Hata: Config Endpoint geçerli bir HTTPS URL olmalıdır.' : 'Error: Config Endpoint must be a valid HTTPS URL.';
-                $messageType = 'error';
-            }
-        }
         $consoleCustomDomain = '';
-        if ($messageType !== 'error' && $rawConsoleCustomDomain !== '') {
+        if ($rawConsoleCustomDomain !== '') {
             $consoleCustomDomain = WlsClusterConsole::sanitizeHostname($rawConsoleCustomDomain);
             if ($consoleCustomDomain === '') {
                 $message = $lang === 'tr'
@@ -103,11 +93,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 );
 
                 Capsule::table('mod_wls_settings')->updateOrInsert(
-                    ['setting_key' => 'wls_config_endpoint'],
-                    ['setting_value' => $configEndpoint, 'updated_at' => date('Y-m-d H:i:s')]
-                );
-
-                Capsule::table('mod_wls_settings')->updateOrInsert(
                     ['setting_key' => 'console_custom_domain'],
                     ['setting_value' => $consoleCustomDomain, 'updated_at' => date('Y-m-d H:i:s')]
                 );
@@ -135,14 +120,13 @@ $currentPromoFallback = 0;
 $currentProvisioningAlertHours = 24;
 $currentMargin = 20;
 $currentDebugMode = 0;
-$currentConfigEndpoint = '';
 $currentConsoleCustomDomain = '';
 $currentTicketDeptId = '';
 
 try {
     if (Capsule::schema()->hasTable('mod_wls_settings')) {
         $rows = Capsule::table('mod_wls_settings')
-            ->whereIn('setting_key', ['promo_code', 'promo_fallback_retry', 'provisioning_alert_hours', 'default_margin', 'debug_mode', 'wls_config_endpoint', 'console_custom_domain', 'portal_ticket_dept_id'])
+            ->whereIn('setting_key', ['promo_code', 'promo_fallback_retry', 'provisioning_alert_hours', 'default_margin', 'debug_mode', 'console_custom_domain', 'portal_ticket_dept_id'])
             ->get();
         foreach ($rows as $row) {
             if ($row->setting_key === 'promo_code') $currentPromoCode = (string) $row->setting_value;
@@ -150,7 +134,6 @@ try {
             if ($row->setting_key === 'provisioning_alert_hours') $currentProvisioningAlertHours = max(1, min(168, intval($row->setting_value)));
             if ($row->setting_key === 'default_margin') $currentMargin = floatval($row->setting_value);
             if ($row->setting_key === 'debug_mode') $currentDebugMode = intval($row->setting_value);
-            if ($row->setting_key === 'wls_config_endpoint') $currentConfigEndpoint = (string) $row->setting_value;
             if ($row->setting_key === 'console_custom_domain') $currentConsoleCustomDomain = (string) $row->setting_value;
             if ($row->setting_key === 'portal_ticket_dept_id') $currentTicketDeptId = (string) $row->setting_value;
         }
@@ -158,10 +141,9 @@ try {
 } catch (Exception $e) {}
 
 $loadedClusters = [];
-$activeConfigEndpoint = WLS_CONFIG_ENDPOINT;
-$activeConsoleWsHost = 'whmcs.whitelabelservices.us';
+$defaultTunnelHost = parse_url(WLS_CONFIG_ENDPOINT, PHP_URL_HOST) ?: 'whmcs.whitelabelservices.us';
+$activeConsoleWsHost = $defaultTunnelHost;
 try {
-    $activeConfigEndpoint = WlsClusterConsole::getConfigEndpoint();
     $activeConsoleWsHost = WlsClusterConsole::getConsoleWsHost();
     $loadedClusters = WlsClusterConsole::fetchClustersFromRegistry($forceClusterRefresh);
 } catch (Throwable $e) {
@@ -186,13 +168,13 @@ $t = [
     'developer_settings' => $lang === 'tr' ? 'Geliştirici Ayarları' : 'Developer Settings',
     'ticket_dept_id' => $lang === 'tr' ? 'Portal Destek Departman ID' : 'Portal Ticket Department ID',
     'ticket_dept_desc' => $lang === 'tr' ? 'Otomatik iletilen destek talepleri için varsayılan portal departman ID (opsiyonel)' : 'Default portal department ID for forwarded tickets (optional)',
-    'cluster_settings' => $lang === 'tr' ? 'Çoklu Lokasyon Konsol Kümeleri (Cloudflare KV)' : 'Multi-Location Console Clusters (Cloudflare KV)',
-    'config_endpoint' => $lang === 'tr' ? 'Cluster Config Endpoint (HTTPS)' : 'Cluster Config Endpoint (HTTPS)',
-    'config_endpoint_desc' => $lang === 'tr' ? 'Boş bırakılırsa varsayılan kullanılır: ' . WLS_CONFIG_ENDPOINT : 'Leave blank to use default: ' . WLS_CONFIG_ENDPOINT,
+    'cluster_settings' => $lang === 'tr' ? 'Çoklu Lokasyon Konsol Kümeleri' : 'Multi-Location Console Clusters',
+    'console_domain_card' => $lang === 'tr' ? 'Konsol & Özel Alan Adı (CNAME)' : 'Console & Custom Domain (CNAME)',
     'console_custom_domain' => $lang === 'tr' ? 'Özel Konsol Alan Adı / CNAME (Opsiyonel)' : 'Custom Console Domain / CNAME (Optional)',
-    'console_custom_domain_desc' => $lang === 'tr'
-        ? 'Son kullanıcı konsol sayfası her zaman sizin WHMCS alan adınızda açılır. İsterseniz WebSocket bağlantısının da kendi alan adınızdan (örn. console.alanadiniz.com) geçmesi için DNS\'inizde CNAME → whmcs.whitelabelservices.us oluşturup buraya yazabilirsiniz. Boş bırakılırsa varsayılan Worker tüneli kullanılır.'
-        : 'The customer console page always opens on your own WHMCS domain. Optionally, add a DNS CNAME pointing your subdomain (e.g. console.yourdomain.com) to whmcs.whitelabelservices.us and enter it here so WebSocket traffic also uses your brand domain. Leave blank to use the default Worker tunnel.',
+    'console_note_title' => $lang === 'tr' ? 'Bilgi Notu — Nasıl Çalışır?' : 'Info Note — How It Works',
+    'console_note_body' => $lang === 'tr'
+        ? 'Son kullanıcı konsol ekranı hiçbir ayar yapmasanız bile varsayılan olarak kendi WHMCS alan adınızda açılır ve yerleşik tünel üzerinden sorunsuz çalışır. Eğer WebSocket bağlantısının da kendi alt alan adınızdan (örn. console.alanadiniz.com) geçmesini isterseniz, DNS panelinizde CNAME kaydını ' . $defaultTunnelHost . ' adresine yönlendirip alan adınızı yukarıya yazabilirsiniz. Boş bırakılırsa varsayılan tünel kullanılır.'
+        : 'Customer console pages always open directly on your own WHMCS domain by default using the built-in tunnel. If you also want the underlying WebSocket connection to use your own brand subdomain (e.g. console.yourdomain.com), point a DNS CNAME record to ' . $defaultTunnelHost . ' and enter that hostname above. Leave blank to use the default tunnel.',
     'active_ws_host' => $lang === 'tr' ? 'Aktif Konsol WebSocket Tüneli' : 'Active Console WebSocket Tunnel',
     'refresh_clusters' => $lang === 'tr' ? 'Küme Önbelleğini Yenile' : 'Refresh Cluster Cache',
     'module_version' => $lang === 'tr' ? 'Modül Sürümü' : 'Module Version',
@@ -281,16 +263,8 @@ $t = [
 
             <div class="wls-card">
                 <div class="wls-card-header">
-                    <i class="fas fa-globe"></i>
-                    <h2><?= $t['cluster_settings'] ?></h2>
-                </div>
-
-                <div class="wls-form-group">
-                    <label for="wls_config_endpoint"><?= $t['config_endpoint'] ?></label>
-                    <input type="url" id="wls_config_endpoint" name="wls_config_endpoint"
-                           value="<?= wls_e($currentConfigEndpoint) ?>"
-                           placeholder="<?= wls_e(WLS_CONFIG_ENDPOINT) ?>">
-                    <div class="hint"><?= wls_e($t['config_endpoint_desc']) ?></div>
+                    <i class="fas fa-terminal"></i>
+                    <h2><?= $t['console_domain_card'] ?></h2>
                 </div>
 
                 <div class="wls-form-group">
@@ -298,9 +272,14 @@ $t = [
                     <input type="text" id="console_custom_domain" name="console_custom_domain"
                            value="<?= wls_e($currentConsoleCustomDomain) ?>"
                            placeholder="console.yourdomain.com">
-                    <div class="hint"><?= wls_e($t['console_custom_domain_desc']) ?></div>
-                    <div class="hint" style="margin-top: 6px;">
-                        <?= wls_e($t['active_ws_host']) ?>: <code>wss://<?= wls_e($activeConsoleWsHost) ?>/v1/console/ws</code>
+                    <div style="margin-top: 10px; padding: 12px 14px; border-radius: 8px; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.28); color: #cbd5e1; font-size: 0.85rem; line-height: 1.55;">
+                        <div style="font-weight: 600; color: #93c5fd; margin-bottom: 4px;">
+                            <i class="fas fa-info-circle"></i> <?= wls_e($t['console_note_title']) ?>
+                        </div>
+                        <div><?= wls_e($t['console_note_body']) ?></div>
+                        <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(148, 163, 184, 0.18);">
+                            <?= wls_e($t['active_ws_host']) ?>: <code>wss://<?= wls_e($activeConsoleWsHost) ?>/v1/console/ws</code>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -341,7 +320,6 @@ $t = [
                     </button>
                 </form>
             </div>
-            <div class="hint" style="margin-bottom: 12px;">Endpoint: <code><?= wls_e($activeConfigEndpoint) ?>/v1/clusters</code></div>
             <?php if (empty($loadedClusters)): ?>
                 <p style="color: #64748b;"><?= $t['no_clusters'] ?></p>
             <?php else: ?>
