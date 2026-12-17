@@ -205,22 +205,19 @@ jobs:
           base64 -w0 dist/manifest.sig.bin > dist/manifest.json.sig
           rm -f dist/manifest.sig.bin
 
-          # Self-verify signature using the public key embedded inside lib/WlsUpdater.php
+          # Self-verify signature using WlsUpdater::verifyManifestSignature() directly
           php -r '
-            $src = file_get_contents("modules/servers/WhiteLabelServices/lib/WlsUpdater.php");
-            if (!preg_match("/-----BEGIN PUBLIC KEY-----[\s\S]+?-----END PUBLIC KEY-----/", $src, $m)) {
-                fwrite(STDERR, "Embedded public key not found in WlsUpdater.php\n");
-                exit(1);
-            }
-            $pubPem = $m[0];
+            define("WHMCS", true);
+            require_once "modules/servers/WhiteLabelServices/lib/WlsTelemetry.php";
+            require_once "modules/servers/WhiteLabelServices/lib/WlsUpdater.php";
             $manifestRaw = file_get_contents("dist/manifest.json");
-            $sigRaw = base64_decode(trim(file_get_contents("dist/manifest.json.sig")), true);
-            $ok = openssl_verify($manifestRaw, $sigRaw, $pubPem, OPENSSL_ALGO_SHA256);
-            if ($ok !== 1) {
-                fwrite(STDERR, "CI signature self-verification FAILED (openssl_verify=" . var_export($ok, true) . ")\n");
+            $sigB64 = trim((string) file_get_contents("dist/manifest.json.sig"));
+            $res = WlsUpdater::verifyManifestSignature($manifestRaw, $sigB64);
+            if (empty($res["ok"])) {
+                fwrite(STDERR, "CI signature self-verification FAILED: " . ($res["error"] ?? "unknown") . "\n");
                 exit(1);
             }
-            echo "CI ECDSA-P256 signature verified cleanly against embedded WlsUpdater.php public key!\n";
+            echo "CI ECDSA-P256 signature verified cleanly via WlsUpdater::verifyManifestSignature()!\n";
           '
 
       - name: Create GitHub Release
