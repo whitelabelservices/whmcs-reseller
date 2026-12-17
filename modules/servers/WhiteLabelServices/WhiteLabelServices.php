@@ -6278,7 +6278,14 @@ function WhiteLabelServices_BuildUpgradeResourcesFromParams(array $params, $pack
             $wlsProdRaw = WhiteLabelServices_ResolveWlsApiProductRaw($source);
             $wlsProdId = WhiteLabelServices_ExtractProductId($wlsProdRaw);
             if ($wlsProdId) {
-                $liveCfg = WhiteLabelServices_FetchOrderProductConfig($source, $wlsProdId);
+                $sp = function_exists('WhiteLabelServices_ensureConsoleParams')
+                    ? WhiteLabelServices_ensureConsoleParams($source)
+                    : $source;
+                $liveToken = WLSTokenManager::getToken($sp);
+                $liveBase = $liveToken ? rtrim(WhiteLabelServices_getApiBaseUrl($sp), '/') : '';
+                $liveCfg = ($liveToken && $liveBase !== '')
+                    ? WhiteLabelServices_FetchOrderProductConfig($liveBase, $liveToken, $wlsProdId)
+                    : null;
                 if (is_array($liveCfg) && !empty($liveCfg['product']['config']['forms']) && is_array($liveCfg['product']['config']['forms'])) {
                     $formsMap = [];
                     foreach ($liveCfg['product']['config']['forms'] as $k => $fItem) {
@@ -6333,7 +6340,7 @@ function WhiteLabelServices_BuildUpgradeResourcesFromParams(array $params, $pack
                 $quantity = (int) $matches[1];
             }
 
-            $mapping = WhiteLabelServices_MapConfigurableOptionToItemId($formConfig, $optionName, $quantity);
+            $mapping = WhiteLabelServices_MapConfigurableOptionToItemId($formConfig, $optionName, $quantity, (string) $selectedValue);
             if ($mapping) {
                 WhiteLabelServices_ApplyMappingToUpgradeResources($resources, $mapping, $formConfig);
             }
@@ -6711,7 +6718,7 @@ function WhiteLabelServices_MapCustomFieldToItemId($formConfig, $fieldName, $fie
 }
 
  
-function WhiteLabelServices_MapConfigurableOptionToItemId($formConfig, $optionName, $quantity) {
+function WhiteLabelServices_MapConfigurableOptionToItemId($formConfig, $optionName, $quantity, $rawSelectedValue = null) {
     try {
         $targetForm = null;
         foreach ($formConfig as $form) {
@@ -6766,7 +6773,29 @@ function WhiteLabelServices_MapConfigurableOptionToItemId($formConfig, $optionNa
                     ];
                 }
                     break;
-                
+
+            case 'select':
+                // Never send OS Template changes through resource upgrades (OS changes use Rebuild)
+                $apiShapeForOs = WhiteLabelServices_StoredFormConfigToApiFormShape($targetForm);
+                if (strtolower((string) $formVariable) === 'os' || WhiteLabelServices_IsOsTemplateOrderForm($apiShapeForOs)) {
+                    return null;
+                }
+                $matchVal = $rawSelectedValue !== null ? trim((string) $rawSelectedValue) : trim((string) $quantity);
+                if ($matchVal !== '' && isset($targetForm['items']) && is_array($targetForm['items'])) {
+                    $normMatch = WhiteLabelServices_NormalizeOsLabel($matchVal);
+                    foreach ($targetForm['items'] as $item) {
+                        $itemTitle = trim((string) ($item['title'] ?? ''));
+                        if ($itemTitle !== '' && (strcasecmp($itemTitle, $matchVal) === 0 || WhiteLabelServices_NormalizeOsLabel($itemTitle) === $normMatch)) {
+                            return [
+                                'form_id' => $targetForm['id'],
+                                'item_id' => $item['id'],
+                                'quantity' => 1
+                            ];
+                        }
+                    }
+                }
+                break;
+
             case 'multicheckbox':
                  
                 if ($quantity === 'None') {
@@ -6897,7 +6926,7 @@ function WhiteLabelServices_BuildOrderPayload($params) {
                     $quantity = $selectedValue;
                 }
                 
-                $mapping = WhiteLabelServices_MapConfigurableOptionToItemId($formConfig, $optionName, $quantity);
+                $mapping = WhiteLabelServices_MapConfigurableOptionToItemId($formConfig, $optionName, $quantity, (string) $selectedValue);
                 if ($mapping) {
                     $payload['custom'][$mapping['form_id']] = [
                         $mapping['item_id'] => $mapping['quantity']

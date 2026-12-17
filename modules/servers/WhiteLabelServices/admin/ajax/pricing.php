@@ -1087,7 +1087,13 @@ function wls_build_product_config_options($productId, $productName, array $prod,
             $sellingPrice = round($unitPrice * (1 + $margin / 100), 2);
             $sellingSetup = round($unitSetup * (1 + $margin / 100), 2);
 
-            $subDisplayLabel = $includedQty > 0 ? ('Extra ' . $fieldTitle) : $fieldTitle;
+            if ($metaVar === 'additional_storage') {
+                $subDisplayLabel = 'GB';
+            } elseif ($includedQty > 0) {
+                $subDisplayLabel = 'Extra ' . $fieldTitle;
+            } else {
+                $subDisplayLabel = $fieldTitle;
+            }
             $subKey = strtolower($subDisplayLabel);
             $legacySubKey = strtolower($fieldTitle);
             if (isset($existingSubsByName[$subKey])) {
