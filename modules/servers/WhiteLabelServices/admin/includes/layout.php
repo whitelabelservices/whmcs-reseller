@@ -425,7 +425,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
 
 function wls_render_head($title = 'WLS Panel', $extraStyles = '') {
     $csrfToken = function_exists('wls_admin_csrf_token') ? wls_admin_csrf_token() : '';
-    $cssVer = '2.3.0';
+    $cssVer = '2.4.0';
     ?>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">

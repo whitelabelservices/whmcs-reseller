@@ -26,7 +26,7 @@ if (!empty($_SESSION['wls_cancel_flash']) && is_array($_SESSION['wls_cancel_flas
     unset($_SESSION['wls_cancel_flash']);
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['action'])) {
     wls_require_admin_csrf(false);
     $act = (string) $_POST['action'];
     WLSTokenManager::ensureTablesExist();

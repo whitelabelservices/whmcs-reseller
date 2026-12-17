@@ -68,26 +68,26 @@ $extraStyles = '
         <?php wls_render_page_guide('firewall', $lang); ?>
 
         <!-- 4 KPI Cards -->
-        <div class="wls-kpi-grid" style="margin-bottom:18px;">
-            <div class="wls-kpi-card">
-                <div class="wls-kpi-top"><span class="wls-kpi-label"><?= $isTr ? 'Firewall Grupları' : 'Firewall Groups' ?></span><span class="wls-badge wls-badge-info wls-tabular" id="fwKpiQuota">0 / 50</span></div>
-                <div class="wls-kpi-val wls-tabular" id="fwKpiGroups">—</div>
-                <div class="wls-kpi-sub"><?= $isTr ? 'Reseller hesabı toplam grup limiti' : 'Reseller account group quota' ?></div>
+        <div class="wls-stat-grid" style="margin-bottom:18px;">
+            <div class="wls-stat-card">
+                <div class="wls-stat-top"><span class="wls-stat-label"><?= $isTr ? 'Firewall Grupları' : 'Firewall Groups' ?></span><span class="wls-badge wls-badge-info wls-tabular" id="fwKpiQuota">0 / 50</span></div>
+                <div class="wls-stat-value wls-tabular" id="fwKpiGroups">—</div>
+                <div class="wls-stat-sub"><?= $isTr ? 'Reseller hesabı toplam grup limiti' : 'Reseller account group quota' ?></div>
             </div>
-            <div class="wls-kpi-card">
-                <div class="wls-kpi-top"><span class="wls-kpi-label"><?= $isTr ? 'Aktif Kurallar' : 'Active Rules' ?></span><span class="wls-badge wls-badge-neutral">IN ACCEPT</span></div>
-                <div class="wls-kpi-val wls-tabular" id="fwKpiRules">—</div>
-                <div class="wls-kpi-sub"><?= $isTr ? 'Varsayılan gelen trafik: DROP' : 'Default inbound policy: DROP' ?></div>
+            <div class="wls-stat-card">
+                <div class="wls-stat-top"><span class="wls-stat-label"><?= $isTr ? 'Aktif Kurallar' : 'Active Rules' ?></span><span class="wls-badge wls-badge-neutral">IN ACCEPT</span></div>
+                <div class="wls-stat-value wls-tabular" id="fwKpiRules">—</div>
+                <div class="wls-stat-sub"><?= $isTr ? 'Varsayılan gelen trafik: DROP' : 'Default inbound policy: DROP' ?></div>
             </div>
-            <div class="wls-kpi-card">
-                <div class="wls-kpi-top"><span class="wls-kpi-label"><?= $isTr ? 'Korunan Sunucular' : 'Protected Servers' ?></span><span class="wls-badge wls-badge-success"><i class="fas fa-shield-alt"></i></span></div>
-                <div class="wls-kpi-val wls-tabular" style="color:var(--wls-success);" id="fwKpiLinked">—</div>
-                <div class="wls-kpi-sub"><?= $isTr ? 'Bir gruba bağlı aktif VM' : 'Active VMs attached to a group' ?></div>
+            <div class="wls-stat-card">
+                <div class="wls-stat-top"><span class="wls-stat-label"><?= $isTr ? 'Korunan Sunucular' : 'Protected Servers' ?></span><span class="wls-badge wls-badge-success"><i class="fas fa-shield-alt"></i></span></div>
+                <div class="wls-stat-value wls-tabular" style="color:var(--wls-success);" id="fwKpiLinked">—</div>
+                <div class="wls-stat-sub"><?= $isTr ? 'Bir gruba bağlı aktif VM' : 'Active VMs attached to a group' ?></div>
             </div>
-            <div class="wls-kpi-card">
-                <div class="wls-kpi-top"><span class="wls-kpi-label"><?= $isTr ? 'Korumasız Sunucular' : 'Unprotected Servers' ?></span><span class="wls-badge wls-badge-warning"><i class="fas fa-exclamation-triangle"></i></span></div>
-                <div class="wls-kpi-val wls-tabular" style="color:var(--wls-warning);" id="fwKpiUnprotected">—</div>
-                <div class="wls-kpi-sub"><?= $isTr ? 'Henüz firewall bağlanmamış' : 'No firewall group attached yet' ?></div>
+            <div class="wls-stat-card">
+                <div class="wls-stat-top"><span class="wls-stat-label"><?= $isTr ? 'Korumasız Sunucular' : 'Unprotected Servers' ?></span><span class="wls-badge wls-badge-warning"><i class="fas fa-exclamation-triangle"></i></span></div>
+                <div class="wls-stat-value wls-tabular" style="color:var(--wls-warning);" id="fwKpiUnprotected">—</div>
+                <div class="wls-stat-sub"><?= $isTr ? 'Henüz firewall bağlanmamış' : 'No firewall group attached yet' ?></div>
             </div>
         </div>
 
@@ -107,7 +107,7 @@ $extraStyles = '
                 <div class="wls-card" style="padding:16px;">
                     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
                         <strong style="font-size:0.88rem;"><?= $isTr ? 'Gruplar' : 'Groups' ?></strong>
-                        <input type="text" id="fwGroupSearch" placeholder="<?= $isTr ? 'Grup ara...' : 'Filter groups...' ?>" oninput="renderGroupsList()" style="width:165px;padding:5px 9px;font-size:0.78rem;">
+                        <input type="text" class="wls-input" id="fwGroupSearch" placeholder="<?= $isTr ? 'Grup ara...' : 'Filter groups...' ?>" oninput="renderGroupsList()" style="width:170px;padding:6px 10px;font-size:0.78rem;">
                     </div>
                     <div id="fwGroupList" class="fw-group-list">
                         <div class="wls-empty"><i class="fas fa-spinner fa-spin"></i></div>
@@ -129,7 +129,7 @@ $extraStyles = '
             <div class="wls-card" style="padding:18px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
                     <strong style="font-size:0.9rem;"><i class="fas fa-server" style="color:var(--wls-accent-text);margin-right:6px;"></i><?= $isTr ? 'Filo Sunucu Koruma Durumu' : 'Fleet Server Protection Status' ?></strong>
-                    <input type="text" id="fwServerSearch" placeholder="<?= $isTr ? 'Sunucu, IP veya müşteri ara...' : 'Search server, IP, or client...' ?>" oninput="renderServersTable()" style="width:260px;padding:6px 10px;font-size:0.8rem;">
+                    <input type="text" class="wls-input" id="fwServerSearch" placeholder="<?= $isTr ? 'Sunucu, IP veya müşteri ara...' : 'Search server, IP, or client...' ?>" oninput="renderServersTable()" style="width:260px;padding:7px 11px;font-size:0.8rem;">
                 </div>
                 <div style="overflow-x:auto;">
                     <table class="fw-rule-table">
@@ -291,7 +291,10 @@ function loadFirewallOverview(preserveGroupId) {
         $btn.prop('disabled', false);
         $btn.find('i').removeClass('fa-spin');
         if (!res || res.status !== 'success') {
-            if (window.wlsToast) window.wlsToast((res && res.message) || 'Load failed', 'error');
+            var errMsg = (res && res.message) || (fwIsTr ? 'Cloud Firewall verileri yüklenemedi.' : 'Failed to load Cloud Firewall data.');
+            if (window.wlsToast) window.wlsToast(errMsg, 'error');
+            $('#fwGroupList').html('<div class="wls-empty" style="color:var(--wls-danger);"><i class="fas fa-exclamation-triangle" style="display:block;margin-bottom:6px;"></i>' + fwEsc(errMsg) + '</div>');
+            $('#fwServersTbody').html('<tr><td colspan="6" class="wls-empty" style="color:var(--wls-danger);">' + fwEsc(errMsg) + '</td></tr>');
             return;
         }
         fwData = res;
@@ -319,10 +322,13 @@ function loadFirewallOverview(preserveGroupId) {
             fwSelectedGroupDetail = null;
             renderEmptyDetail();
         }
-    }, 'json').fail(function() {
+    }, 'json').fail(function(xhr) {
         $btn.prop('disabled', false);
         $btn.find('i').removeClass('fa-spin');
-        if (window.wlsToast) window.wlsToast('Connection error', 'error');
+        var errTxt = (fwIsTr ? 'Bağlantı hatası (HTTP ' : 'Connection error (HTTP ') + (xhr ? xhr.status : 0) + ')';
+        if (window.wlsToast) window.wlsToast(errTxt, 'error');
+        $('#fwGroupList').html('<div class="wls-empty" style="color:var(--wls-danger);">' + fwEsc(errTxt) + '</div>');
+        $('#fwServersTbody').html('<tr><td colspan="6" class="wls-empty" style="color:var(--wls-danger);">' + fwEsc(errTxt) + '</td></tr>');
     });
 }
 
@@ -438,7 +444,7 @@ function renderGroupDetail(g) {
 
     if (cands.length > 0) {
         html += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
-            + '<select id="fwAttachCandSelect" style="padding:5px 9px;font-size:0.78rem;min-width:210px;">';
+            + '<select class="wls-input" id="fwAttachCandSelect" style="padding:6px 10px;font-size:0.78rem;min-width:210px;width:auto;">';
         cands.forEach(function(cd) {
             var lbl = (cd.whmcs ? ('WHMCS #' + cd.whmcs.whmcs_service_id + ' — ' + (cd.whmcs.whmcs_domain || cd.domain)) : (cd.domain || ('WLS #' + cd.service_id))) + (cd.ip ? (' (' + cd.ip + ')') : '');
             html += '<option value="' + cd.service_id + '">' + fwEsc(lbl) + '</option>';
