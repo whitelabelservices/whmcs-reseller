@@ -2,18 +2,17 @@
 
 WhiteLabelServices VPS hizmetlerini WHMCS üzerinden sağlamak ve yönetmek için sunucu modülü, yönetim paneli eklentisi ve WHMCS hook yükleyicisi.
 
-> Modül bildirimi sürümü: `1.1.0`  
+> Modül bildirimi sürümü: `1.2.0`  
+> Uyumluluk: PHP `7.4` – `8.4`, WHMCS `7.x` / `8.x` / `8.10+ (Smarty 4)` / `9.x`  
 > Lisans: Proprietary
 
 ## Gereksinimler
 
-- Çalışan bir WHMCS kurulumu
+- Çalışan bir WHMCS kurulumu (`7.x`, `8.x`, `8.10+` Smarty 4 veya `9.x`)
+- PHP `7.4` – `8.4`, cURL, JSON ve geçerli SSL/CA sertifika deposu
 - WhiteLabelServices API adresi ve reseller kullanıcı bilgileri
-- PHP cURL ve JSON desteği
 - Kısa `/wls/` adresi kullanılacaksa Apache `mod_rewrite`
-- Düzenli çalışan WHMCS cron görevi
-
-Paket belirli bir WHMCS veya PHP sürümü beyan etmiyor. Canlı sisteme geçmeden önce mevcut WHMCS/PHP sürümünüzle bir test ortamında doğrulayın.
+- Düzenli çalışan WHMCS cron görevi (önerilen: 1–5 dakika)
 
 ## Dosya yapısı
 
@@ -68,19 +67,29 @@ Paket, `modules/addons/wlsportal` altında bir yönetim paneli kısayolu içerir
 2. Yönetici rollerine eklenti erişim yetkisi verin.
 3. Paneli WHMCS addon sayfasından açın.
 
-## Ürünleri WLS Admin Portal'dan içe aktarma
+## Ürünleri WLS Admin Portal'dan içe aktarma (3 Lokasyon Desteği)
 
 WHMCS tarafında elle ürün açmanız veya ürünün modül alanlarını tek tek doldurmanız gerekmez.
 
-1. **WLS Admin Portal > Ürün Fiyatlandırma** ekranını açın.
-2. **Eşleşmemiş Ürünler** sekmesine geçin. Portal, WLS API'deki ürünleri otomatik olarak listeler.
-3. Kullanılacak kâr marjını belirleyin.
-4. İçe aktarmak istediğiniz ürünün yanındaki **Ürün Oluştur** düğmesine basın. Bu düğme portal arayüzündeki ürün içe aktarma işlemidir.
-5. Ürünün **Eşleşmiş Ürünler** sekmesine geçtiğini doğrulayın.
+1. **WLS Admin Portal > Ürün & Lokasyon Yönetimi** (`admin/pricing.php`) ekranını açın.
+2. Üstteki lokasyon kartlarından **Türkiye (İstanbul)**, **Almanya (Frankfurt)**, **ABD (New York)** veya **Tümü** filtresini seçin; isterseniz **Cloud Server** / **LXC Container** kategorisi arasında geçiş yapın.
+3. **Katalogdan İçe Aktar** sekmesinde kâr marjını (`0%` dahil), **WHMCS Grup Modunu** (önerilen: *Lokasyona Göre Otomatik Grup TR / DE / US*), isteğe bağlı **Marka Ön Eki** (white-label isimlendirme) ve taslak ayarını belirleyin.
+4. Tek tek **İçe Aktar** ya da checkbox / **3 Lokasyon VDS Seç** kısayolu ile **Seçilileri İçe Aktar** düğmesini kullanarak toplu aktarım yapın.
+5. **Kurulu Ürünler** sekmesinden tüm dönem/para birimi fiyatlarını güncelleyebilir veya **Seçenekleri Senkronla** ile OS şablonları ve yapılandırılabilir seçenekleri yenileyebilirsiniz.
 
-İçe aktarma işlemi WHMCS ürününü ve gerekirse `Cloud VPS` ürün grubunu oluşturur; ürünü **WhiteLabelServices** sunucu modülüne ve WLS ürün kimliğine bağlar. Fiyat dönemleri, sunucu grubu bağlantısı ve API'den gelen yapılandırılabilir seçenekler otomatik hazırlanır. Ürün başına manuel API bağlantısı yapılmaz.
+İçe aktarma işlemi lokasyona göre WHMCS ürün gruplarını (TR: `Türkiye Sunucular (İstanbul)`, `Almanya Sunucular (Frankfurt)`, `ABD Sunucular (New York)` — EN: `Türkiye Servers`, `Germany Servers`, `USA Servers`), WHMCS `tbldynamic_translations` çift dilli çevirilerini (son kullanıcı diline göre otomatik TR/EN), çoklu para birimi kur dönüşümlü fiyatları, `Cloud Flex` (`sliderinput`) kaynak seçeneklerini ve `1 IP Address (Included) = $0.00` dropdown IP kademelerini otomatik oluşturur.
 
-İlk içe aktarmadan sonra bir test müşterisi ve test siparişiyle oluşturma, askıya alma, yeniden etkinleştirme ve sonlandırma akışlarını doğrulayın.
+## Çoklu Lokasyon Proxmox Konsol & Telemetri
+
+- Konsol yönlendirmesi merkezi Cloudflare KV + Worker kayıt servisi (`https://whmcs.whitelabelservices.us`, Ayarlar üzerinden özelleştirilebilir) ile çalışır.
+- Her konsol açılışında ilgili kümenin Proxmox `/api2/json/cluster/resources` ucu canlı sorgulanır; live migration veya HA failover sonrası node değişse bile bağlantı her zaman güncel node'a yönlenir.
+- Portal API istekleri NOC istatistikleri için standart `X-WLS-*` header'larını içerir.
+
+## Sipariş, Kupon ve Aktivasyon Kuyruğu
+
+- **Aktivasyon Takibi:** Yeni siparişler cron üzerinden kademeli aralıklarla (`0-30 dk` her cron, `30 dk-6 sa` 5 dk, `6 sa` sonrası 15 dk, uyarı eşiği sonrası saatlik) takip edilir. Ayarlanabilir eşik (varsayılan `24 saat`) aşılırsa yöneticiye tek seferlik bildirim gönderilir.
+- **Promosyon Kodu Politikası:** Global promosyon kodu **WLS Panel > Ayarlar** üzerinden tanımlanır; ürün bazlı kapatmak için WHMCS Ürün Modül Ayarları > Promosyon Kodu alanına `NONE` yazılabilir. İsteğe bağlı olarak kupon reddedildiğinde (`coupon_not_applicable_1` vb.) kuponsuz otomatik devam (`promo_fallback_retry`) etkinleştirilebilir.
+- **Bayi Finans Araçları:** WLS Dashboard üzerinden doğrudan **Fatura PDF İndirme** ve **Bakiye Yükle (Add Funds)** işlemleri yapılabilir.
 
 ## Apache kısa URL ayarı
 
