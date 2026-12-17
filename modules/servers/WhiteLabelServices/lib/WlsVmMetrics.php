@@ -143,7 +143,7 @@ class WlsVmMetrics {
             if (!is_array($sess) || !empty($sess['error'])) {
                 return [
                     'ok' => false,
-                    'error' => is_array($sess) && !empty($sess['error'])
+                    'error' => ($includeAdminMeta && is_array($sess) && !empty($sess['error']))
                         ? (string) $sess['error']
                         : 'Telemetry temporarily unavailable',
                 ];
@@ -154,7 +154,9 @@ class WlsVmMetrics {
                 self::clearCachedPveSession($serviceId);
                 return [
                     'ok' => false,
-                    'error' => 'Could not fetch telemetry from hypervisor (' . ($pair['error'] ?? 'unknown') . ')',
+                    'error' => $includeAdminMeta
+                        ? ('Could not fetch telemetry from hypervisor (' . ($pair['error'] ?? 'unknown') . ')')
+                        : 'Telemetry temporarily unavailable',
                 ];
             }
         }
@@ -243,10 +245,20 @@ class WlsVmMetrics {
             ];
         }
 
-        // Sort chronologically just in case
+        // Sort chronologically first, then derive latest rates from chronological tail
         usort($series, function ($a, $b) {
             return $a['t'] <=> $b['t'];
         });
+
+        $netInLast = 0.0; $netOutLast = 0.0; $diskReadLast = 0.0; $diskWriteLast = 0.0;
+        if ($vmStatus === 'running') {
+            foreach ($series as $spItem) {
+                if ($spItem['netin'] !== null) $netInLast = (float) $spItem['netin'];
+                if ($spItem['netout'] !== null) $netOutLast = (float) $spItem['netout'];
+                if ($spItem['diskread'] !== null) $diskReadLast = (float) $spItem['diskread'];
+                if ($spItem['diskwrite'] !== null) $diskWriteLast = (float) $spItem['diskwrite'];
+            }
+        }
 
         $result = [
             'ok' => true,

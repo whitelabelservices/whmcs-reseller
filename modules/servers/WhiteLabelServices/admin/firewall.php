@@ -307,6 +307,7 @@ function loadFirewallOverview(preserveGroupId) {
         $('#fwKpiUnprotected').text(st.unprotected || 0);
         $('#fwTabGroupsCnt').text((res.groups || []).length);
         $('#fwTabServersCnt').text((res.servers || []).length);
+        $('#fwCreateGroupBtn').prop('disabled', res.can_create === false);
 
         populatePresetDropdown();
         renderGroupsList();
@@ -399,7 +400,9 @@ function selectGroup(gid) {
         }
         fwSelectedGroupDetail = res.group;
         renderGroupDetail(res.group);
-    }, 'json');
+    }, 'json').fail(function(xhr) {
+        $('#fwGroupDetailPane').html('<div class="wls-empty" style="color:var(--wls-danger);">' + (fwIsTr ? 'Bağlantı hatası (HTTP ' : 'Connection error (HTTP ') + (xhr ? xhr.status : 0) + ')</div>');
+    });
 }
 
 function renderGroupDetail(g) {
@@ -525,7 +528,7 @@ function renderServersTable() {
             acts += '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm" onclick="detachServer(' + s.linked_group_id + ',' + s.service_id + ')"><i class="fas fa-unlink"></i> ' + (fwIsTr ? 'Ayır' : 'Detach') + '</button>';
         } else if (s.usable) {
             var defName = (wh && wh.whmcs_domain) ? ('svc-' + wh.whmcs_service_id + '-' + wh.whmcs_domain) : ('srv-' + s.service_id);
-            acts += '<button type="button" class="wls-btn wls-btn-primary wls-btn-sm" onclick="openQuickProtectModal(' + s.service_id + ',\'' + fwEsc(defName).replace(/\'/g, '') + '\')"><i class="fas fa-bolt"></i> ' + (fwIsTr ? 'Hızlı Koru' : 'Quick Protect') + '</button>';
+            acts += '<button type="button" class="wls-btn wls-btn-primary wls-btn-sm js-fw-quick-protect" data-wsid="' + Number(s.service_id) + '" data-def-name="' + fwEsc(defName) + '"><i class="fas fa-bolt"></i> ' + (fwIsTr ? 'Hızlı Koru' : 'Quick Protect') + '</button>';
         } else {
             acts += '<span class="wls-badge wls-badge-neutral">' + (fwIsTr ? 'Uygun değil' : 'Not usable') + '</span>';
         }
@@ -586,7 +589,7 @@ function deleteSelectedGroup() {
         } else {
             if (window.wlsToast) window.wlsToast((res && res.message) || 'Failed', 'error');
         }
-    }, 'json');
+    }, 'json').fail(function() { if (window.wlsToast) window.wlsToast(fwIsTr ? 'Bağlantı hatası' : 'Connection error', 'error'); });
 }
 function openAddRuleModal() {
     if (!fwSelectedGroupId) return;
@@ -634,7 +637,7 @@ function deleteRule(rid) {
         } else {
             if (window.wlsToast) window.wlsToast((res && res.message) || 'Failed', 'error');
         }
-    }, 'json');
+    }, 'json').fail(function() { if (window.wlsToast) window.wlsToast(fwIsTr ? 'Bağlantı hatası' : 'Connection error', 'error'); });
 }
 function attachCandidateServer() {
     var wsid = Number($('#fwAttachCandSelect').val() || 0);
@@ -646,7 +649,7 @@ function attachCandidateServer() {
         } else {
             if (window.wlsToast) window.wlsToast((res && res.message) || 'Failed', 'error');
         }
-    }, 'json');
+    }, 'json').fail(function() { if (window.wlsToast) window.wlsToast(fwIsTr ? 'Bağlantı hatası' : 'Connection error', 'error'); });
 }
 function detachServer(gid, wsid) {
     if (!window.confirm(fwIsTr ? 'Sunucu güvenlik duvarı grubundan ayrılsın mı?' : 'Detach this server from the firewall group?')) return;
@@ -657,7 +660,7 @@ function detachServer(gid, wsid) {
         } else {
             if (window.wlsToast) window.wlsToast((res && res.message) || 'Failed', 'error');
         }
-    }, 'json');
+    }, 'json').fail(function() { if (window.wlsToast) window.wlsToast(fwIsTr ? 'Bağlantı hatası' : 'Connection error', 'error'); });
 }
 function reapplyServer(gid, wsid) {
     $.post('ajax/firewall.php', { action: 'reapply_server', group_id: gid, wls_service_id: wsid }, function(res) {
@@ -667,7 +670,7 @@ function reapplyServer(gid, wsid) {
         } else {
             if (window.wlsToast) window.wlsToast((res && res.message) || 'Failed', 'error');
         }
-    }, 'json');
+    }, 'json').fail(function() { if (window.wlsToast) window.wlsToast(fwIsTr ? 'Bağlantı hatası' : 'Connection error', 'error'); });
 }
 function openQuickProtectModal(wsid, defName) {
     $('#fwQuickWlsSid').val(String(wsid));
@@ -693,7 +696,19 @@ function submitQuickProtect() {
     }, 'json').fail(function() { $b.prop('disabled', false); });
 }
 
-$(function() { loadFirewallOverview(); });
+$(function() {
+    $(document).on('click', '.js-fw-quick-protect', function() {
+        openQuickProtectModal(Number($(this).attr('data-wsid') || 0), $(this).attr('data-def-name') || '');
+    });
+    $(document).on('keyup', function(e) {
+        if (e.key === 'Escape') {
+            closeFwModal('fwGroupModal');
+            closeFwModal('fwRuleModal');
+            closeFwModal('fwQuickModal');
+        }
+    });
+    loadFirewallOverview();
+});
 </script>
 </body>
 </html>

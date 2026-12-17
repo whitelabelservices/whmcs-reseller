@@ -105,8 +105,14 @@ class WlsVmBackups {
 
         $resp = WhiteLabelServices_pveApiRequest($sess['pve_host'], $sess['pve_port'], $method, $resolvedPath, $opts);
         $httpCode = (int) ($resp['http_code'] ?? 0);
+        $rawBody = (string) ($resp['raw'] ?? '');
+        $isNodeReloc = ($httpCode === 500 && (
+            strtoupper((string) $method) === 'GET'
+            || stripos($rawBody, 'does not exist') !== false
+            || stripos($rawBody, 'no such') !== false
+        ));
 
-        if (!$resp['ok'] && !$forceFreshSession && in_array($httpCode, [401, 404, 596], true)) {
+        if (!$resp['ok'] && !$forceFreshSession && (in_array($httpCode, [401, 404, 596], true) || $isNodeReloc)) {
             self::clearPveSession($serviceId);
             $sess = self::getPveSession($params, true);
             if (!empty($sess['error'])) {
@@ -193,7 +199,7 @@ class WlsVmBackups {
         $result['permissions']['has_vm_backup'] = $hasVmBackup;
         $result['permissions']['has_vm_allocate'] = $hasVmAllocate;
 
-        // 2. Discover active backup-capable storages on this node
+        // 2. Discover active backup-capable storages on this node + ALWAYS probe default storage 'backup'
         $stResp = WhiteLabelServices_pveApiRequest(
             $sess['pve_host'],
             $sess['pve_port'],
@@ -203,8 +209,65 @@ class WlsVmBackups {
         );
         $stRaw = (!empty($stResp['ok']) && is_array($stResp['body']['data'] ?? null)) ? $stResp['body']['data'] : [];
 
+        // Ensure 'backup' storage (standard across all clusters) is always explicitly checked even when
+        // /nodes/{node}/storage?content=backup returns empty or omits pool-inherited storages
+        $seenBackupStorage = false;
+        foreach ($stRaw as $st) {
+            if (is_array($st) && strtolower((string) ($st['storage'] ?? '')) === 'backup') {
+                $seenBackupStorage = true;
+                break;
+            }
+        }
+        if (!$seenBackupStorage) {
+            $bkpAclResp = WhiteLabelServices_pveApiRequest(
+                $sess['pve_host'],
+                $sess['pve_port'],
+                'GET',
+                '/api2/json/access/permissions?path=' . rawurlencode('/storage/backup'),
+                $opts
+            );
+            $bkpPathMap = (!empty($bkpAclResp['ok']) && is_array($bkpAclResp['body']['data']['/storage/backup'] ?? null))
+                ? $bkpAclResp['body']['data']['/storage/backup']
+                : [];
+            if (!empty($bkpPathMap)) {
+                $aclData['/storage/backup'] = $bkpPathMap;
+            }
+
+            $bkpStatusResp = WhiteLabelServices_pveApiRequest(
+                $sess['pve_host'],
+                $sess['pve_port'],
+                'GET',
+                '/api2/json/nodes/' . rawurlencode($node) . '/storage/backup/status',
+                $opts
+            );
+            $bkpStatusData = (!empty($bkpStatusResp['ok']) && is_array($bkpStatusResp['body']['data'] ?? null))
+                ? $bkpStatusResp['body']['data']
+                : null;
+
+            $bkpHasAnyPerm = !empty($bkpPathMap['Datastore.Audit'])
+                || !empty($bkpPathMap['Datastore.AllocateSpace'])
+                || !empty($bkpPathMap['Datastore.Allocate'])
+                || !empty($allStoragesMap['Datastore.Audit'])
+                || !empty($allStoragesMap['Datastore.AllocateSpace'])
+                || !empty($rootMap['Datastore.Audit'])
+                || !empty($rootMap['Datastore.AllocateSpace'])
+                || ($bkpStatusData !== null);
+
+            if ($bkpHasAnyPerm) {
+                $stRaw[] = [
+                    'storage' => 'backup',
+                    'type' => is_array($bkpStatusData) ? (string) ($bkpStatusData['type'] ?? '') : '',
+                    'active' => is_array($bkpStatusData) ? (int) ($bkpStatusData['active'] ?? 1) : 1,
+                    'enabled' => is_array($bkpStatusData) ? (int) ($bkpStatusData['enabled'] ?? 1) : 1,
+                    'avail' => is_array($bkpStatusData) && isset($bkpStatusData['avail']) ? (int) $bkpStatusData['avail'] : 0,
+                    'total' => is_array($bkpStatusData) && isset($bkpStatusData['total']) ? (int) $bkpStatusData['total'] : 0,
+                ];
+            }
+        }
+
         $bestWritable = null;
         $bestAvail = -1;
+        $hasAnyDeleteAcl = false;
 
         foreach ($stRaw as $st) {
             if (!is_array($st) || empty($st['storage'])) {
@@ -218,24 +281,45 @@ class WlsVmBackups {
             }
             $sPath = '/storage/' . $sName;
             $sMap = isset($aclData[$sPath]) && is_array($aclData[$sPath]) ? $aclData[$sPath] : [];
-            $canAudit = !empty($sMap['Datastore.Audit']) || !empty($allStoragesMap['Datastore.Audit']) || !empty($rootMap['Datastore.Audit']) || true;
-            // Note: Proxmox only returns a storage in /nodes/{node}/storage if user already has Datastore.Audit or Datastore.AllocateSpace
-            $canAlloc = !empty($sMap['Datastore.AllocateSpace']) || !empty($allStoragesMap['Datastore.AllocateSpace']) || !empty($rootMap['Datastore.AllocateSpace']);
+            if (empty($sMap)) {
+                $perStAcl = WhiteLabelServices_pveApiRequest(
+                    $sess['pve_host'],
+                    $sess['pve_port'],
+                    'GET',
+                    '/api2/json/access/permissions?path=' . rawurlencode($sPath),
+                    $opts
+                );
+                if (!empty($perStAcl['ok']) && is_array($perStAcl['body']['data'][$sPath] ?? null)) {
+                    $sMap = $perStAcl['body']['data'][$sPath];
+                }
+            }
+            $canAudit = !empty($sMap['Datastore.Audit']) || !empty($allStoragesMap['Datastore.Audit']) || !empty($rootMap['Datastore.Audit']);
+            $canAllocSpace = !empty($sMap['Datastore.AllocateSpace']) || !empty($allStoragesMap['Datastore.AllocateSpace']) || !empty($rootMap['Datastore.AllocateSpace']);
+            $canAllocFull = !empty($sMap['Datastore.Allocate']) || !empty($allStoragesMap['Datastore.Allocate']) || !empty($rootMap['Datastore.Allocate']);
+            if ($canAllocSpace || $canAllocFull) {
+                $hasAnyDeleteAcl = true;
+            }
 
             $avail = isset($st['avail']) ? (int) $st['avail'] : 0;
             $entry = [
                 'storage' => $sName,
-                'type' => strtolower((string) ($st['type'] ?? 'dir')),
+                'type' => strtolower((string) ($st['type'] ?? '')),
                 'avail' => $avail,
                 'total' => isset($st['total']) ? (int) $st['total'] : 0,
-                'can_audit' => $canAudit,
-                'can_allocate' => $canAlloc,
+                'can_audit' => $canAudit || $canAllocSpace,
+                'can_allocate' => $canAllocSpace,
+                'can_delete_acl' => ($canAllocSpace || $canAllocFull),
             ];
             $result['storages'][] = $entry;
 
-            if ($canAlloc && $avail > $bestAvail) {
-                $bestAvail = $avail;
-                $bestWritable = $entry;
+            if ($canAllocSpace) {
+                if (strtolower($sName) === 'backup') {
+                    $bestWritable = $entry;
+                    $bestAvail = PHP_INT_MAX;
+                } elseif ($avail > $bestAvail) {
+                    $bestAvail = $avail;
+                    $bestWritable = $entry;
+                }
             }
         }
 
@@ -246,10 +330,10 @@ class WlsVmBackups {
         $result['permissions']['has_storage_audit'] = $hasStorAudit;
         $result['permissions']['has_storage_allocate'] = $hasStorAlloc;
         $result['permissions']['storage_ready'] = $hasStorAudit;
-        $result['permissions']['can_list'] = $hasVmAudit && $hasStorAudit;
+        $result['permissions']['can_list'] = $hasVmAudit && ($hasStorAudit || $hasStorAlloc);
         $result['permissions']['can_create'] = $hasVmBackup && $hasStorAlloc;
-        $result['permissions']['can_delete'] = $hasVmBackup && $hasStorAlloc;
-        $result['permissions']['can_restore'] = $hasVmBackup && $hasVmAllocate && $hasStorAudit;
+        $result['permissions']['can_delete'] = $hasVmBackup && $hasAnyDeleteAcl;
+        $result['permissions']['can_restore'] = $hasVmBackup && $hasVmAllocate && ($hasStorAudit || $hasStorAlloc);
 
         return $result;
     }
@@ -415,7 +499,7 @@ class WlsVmBackups {
                                 break;
                             }
                         }
-                        if (session_status() === PHP_SESSION_ACTIVE) {
+                        if (is_array($svcRes) && isset($svcRes['service']) && session_status() === PHP_SESSION_ACTIVE) {
                             $_SESSION[$portalCacheKey] = ['limit' => $portalLimit, 'at' => time()];
                         }
                     }
@@ -537,6 +621,7 @@ class WlsVmBackups {
 
         $list = [];
         $opaqueMap = [];
+        $allOk = true;
 
         foreach ($storages as $st) {
             $sName = (string) ($st['storage'] ?? '');
@@ -550,6 +635,7 @@ class WlsVmBackups {
                 $opts
             );
             if (empty($resp['ok']) || !is_array($resp['body']['data'] ?? null)) {
+                $allOk = false;
                 continue;
             }
 
@@ -579,8 +665,7 @@ class WlsVmBackups {
                     'can_allocate' => !empty($st['can_allocate']),
                 ];
 
-                // Safe display label (never expose internal storage name or raw node path)
-                $displayLabel = $ctime > 0 ? ('backup-' . gmdate('Ymd-Hi', $ctime)) : ('backup-' . substr($bkpId, 4, 8));
+                $displayLabel = $ctime > 0 ? ('backup-' . date('Ymd-Hi', $ctime)) : ('backup-' . substr($bkpId, 4, 8));
 
                 $list[] = [
                     'backup_id' => $bkpId,
@@ -601,7 +686,7 @@ class WlsVmBackups {
         });
 
         self::storeBackupMap($serviceId, $opaqueMap);
-        return ['list' => $list, 'map' => $opaqueMap];
+        return ['list' => $list, 'map' => $opaqueMap, 'all_ok' => $allOk];
     }
 
     /**
@@ -699,9 +784,27 @@ class WlsVmBackups {
         }
 
         try {
-            $sess = self::getPveSession($params, false);
-            if (!empty($sess['error'])) {
-                return ['ok' => false, 'code' => 'session_error', 'error' => $isAdmin ? $sess['error'] : 'Backup service temporarily unavailable.'];
+            // Validate & refresh PVE session/node first (handles expired tickets & live-migrated VMs)
+            $stCall = self::pveCallWithRetry($params, 'GET', '/api2/json/nodes/{node}/{vm_type}/{vmid}/status/current', ['timeout' => 8]);
+            if (empty($stCall['ok']) || empty($stCall['session'])) {
+                return ['ok' => false, 'code' => 'session_error', 'error' => $isAdmin ? (string) ($stCall['error'] ?? 'Hypervisor session unavailable') : 'Backup service temporarily unavailable.'];
+            }
+            $sess = $stCall['session'];
+            $vmLock = is_array($stCall['body']['data'] ?? null) ? (string) ($stCall['body']['data']['lock'] ?? '') : '';
+            if ($vmLock !== '') {
+                return ['ok' => false, 'code' => 'vm_locked', 'error' => 'Server is currently busy with another operation (' . $vmLock . '). Please wait and try again.'];
+            }
+
+            // Check active vzdump tasks on this VM to prevent async quota-bypass double submits
+            $actTasks = WhiteLabelServices_pveApiRequest(
+                $sess['pve_host'],
+                $sess['pve_port'],
+                'GET',
+                '/api2/json/nodes/' . rawurlencode($sess['node']) . '/tasks?vmid=' . (int) $sess['vmid'] . '&typefilter=vzdump&source=active',
+                ['cookie' => $sess['pve_ticket'], 'csrf' => $sess['pve_csrf'], 'timeout' => 8]
+            );
+            if (!empty($actTasks['ok']) && is_array($actTasks['body']['data'] ?? null) && count($actTasks['body']['data']) > 0) {
+                return ['ok' => false, 'code' => 'busy', 'error' => 'A backup is already running for this server. Please wait for it to finish.'];
             }
 
             $disc = self::discoverPermissionsAndStorages($sess);
@@ -717,10 +820,13 @@ class WlsVmBackups {
             $quota = self::resolveBackupQuota($params, true);
             $limit = (int) $quota['limit'];
             if ($limit <= 0) {
-                return ['ok' => false, 'code' => 'no_quota', 'error' => 'Your plan currently has 0 backup slots. Upgrade your backup quota to create backups.'];
+                return ['ok' => false, 'code' => 'no_quota', 'error' => 'You do not have an active backup allowance for this server yet.'];
             }
 
             $fetched = self::fetchVmBackupsRaw($serviceId, $sess, $disc['storages']);
+            if (empty($fetched['all_ok'])) {
+                return ['ok' => false, 'code' => 'storage_error', 'error' => 'Unable to verify existing backups right now. Please retry shortly.'];
+            }
             $used = count($fetched['list']);
             if ($used >= $limit) {
                 WlsAuditLog::record($serviceId, 'backup_create', 'denied', "Quota reached ({$used}/{$limit})", $isAdmin ? 'admin' : 'client');
@@ -728,12 +834,13 @@ class WlsVmBackups {
             }
 
             $targetStorage = $disc['writable_storage'];
+            $stType = strtolower((string) ($targetStorage['type'] ?? ''));
             $postFields = [
                 'vmid' => (int) $sess['vmid'],
                 'storage' => (string) $targetStorage['storage'],
                 'mode' => $cleanMode,
             ];
-            if (($targetStorage['type'] ?? '') !== 'pbs') {
+            if ($stType !== '' && $stType !== 'pbs') {
                 $postFields['compress'] = 'zstd';
             }
             if ($cleanNote !== '') {
@@ -744,7 +851,11 @@ class WlsVmBackups {
                 $params,
                 'POST',
                 '/api2/json/nodes/{node}/vzdump',
-                ['body' => $postFields, 'timeout' => 30]
+                [
+                    'body' => http_build_query($postFields),
+                    'content_type' => 'application/x-www-form-urlencoded',
+                    'timeout' => 30,
+                ]
             );
 
             if (!$call['ok']) {
@@ -787,9 +898,17 @@ class WlsVmBackups {
         }
 
         try {
-            $sess = self::getPveSession($params, false);
-            if (!empty($sess['error'])) {
+            $stCall = self::pveCallWithRetry($params, 'GET', '/api2/json/nodes/{node}/{vm_type}/{vmid}/status/current', ['timeout' => 8]);
+            if (empty($stCall['ok']) || empty($stCall['session'])) {
                 return ['ok' => false, 'code' => 'session_error', 'error' => 'Backup service temporarily unavailable.'];
+            }
+            $sess = $stCall['session'];
+            $vmData = is_array($stCall['body']['data'] ?? null) ? $stCall['body']['data'] : [];
+            if (!empty($vmData['lock'])) {
+                return ['ok' => false, 'code' => 'vm_locked', 'error' => 'Server is busy with another task. Please wait and try again.'];
+            }
+            if (strtolower((string) ($vmData['status'] ?? '')) === 'running') {
+                return ['ok' => false, 'code' => 'vm_running', 'error' => 'Please stop (shut down) your server before restoring a full backup.'];
             }
 
             $disc = self::discoverPermissionsAndStorages($sess);
@@ -815,6 +934,10 @@ class WlsVmBackups {
                     'restore' => 1,
                     'force' => 1,
                 ];
+                $cfgCall = self::pveCallWithRetry($params, 'GET', '/api2/json/nodes/{node}/lxc/{vmid}/config', ['timeout' => 8]);
+                if (!empty($cfgCall['ok']) && !empty($cfgCall['body']['data']['rootfs']) && preg_match('/^([^:,]+):/', (string) $cfgCall['body']['data']['rootfs'], $rfm)) {
+                    $postFields['storage'] = $rfm[1];
+                }
             } else {
                 $postFields = [
                     'vmid' => (int) $sess['vmid'],
@@ -827,7 +950,11 @@ class WlsVmBackups {
                 $params,
                 'POST',
                 '/api2/json/nodes/{node}/' . $vmType,
-                ['body' => $postFields, 'timeout' => 30]
+                [
+                    'body' => http_build_query($postFields),
+                    'content_type' => 'application/x-www-form-urlencoded',
+                    'timeout' => 30,
+                ]
             );
 
             if (!$call['ok']) {
@@ -868,10 +995,11 @@ class WlsVmBackups {
         }
 
         try {
-            $sess = self::getPveSession($params, false);
-            if (!empty($sess['error'])) {
+            $stCall = self::pveCallWithRetry($params, 'GET', '/api2/json/nodes/{node}/{vm_type}/{vmid}/status/current', ['timeout' => 8]);
+            if (empty($stCall['ok']) || empty($stCall['session'])) {
                 return ['ok' => false, 'code' => 'session_error', 'error' => 'Backup service temporarily unavailable.'];
             }
+            $sess = $stCall['session'];
 
             $disc = self::discoverPermissionsAndStorages($sess);
             if (!$disc['permissions']['can_delete']) {
@@ -921,7 +1049,7 @@ class WlsVmBackups {
             return ['ok' => false, 'error' => 'Invalid task ID'];
         }
         if (session_status() !== PHP_SESSION_ACTIVE || empty($_SESSION['wls_bkp_tasks'][$taskId])) {
-            return ['ok' => true, 'done' => true, 'status' => 'stopped', 'success' => true];
+            return ['ok' => true, 'done' => true, 'status' => 'unknown', 'success' => false, 'error_summary' => ''];
         }
         $meta = $_SESSION['wls_bkp_tasks'][$taskId];
         if ((int) ($meta['service_id'] ?? 0) !== (int) $serviceId) {
@@ -942,8 +1070,9 @@ class WlsVmBackups {
         $d = $resp['body']['data'];
         $st = (string) ($d['status'] ?? 'running');
         $done = ($st === 'stopped');
-        $exit = (string) ($d['exitstatus'] ?? '');
-        $ok = $done ? (strcasecmp($exit, 'OK') === 0) : true;
+        $exit = trim((string) ($d['exitstatus'] ?? ''));
+        $isWarningOk = (stripos($exit, 'WARNINGS:') === 0);
+        $ok = $done ? (strcasecmp($exit, 'OK') === 0 || $isWarningOk) : true;
         $errSummary = '';
         if ($done && !$ok) {
             // Strip any internal node/storage/IP paths from error message

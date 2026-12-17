@@ -694,6 +694,8 @@ $extraStyles = '
                                     <button type="button" class="pv-nav-btn active" data-pv-tab="overview" onclick="setPreviewTab('overview')"><i class="fas fa-th-large"></i> <?= $isTr ? 'Genel Bakış' : 'Overview' ?></button>
                                     <button type="button" class="pv-nav-btn" data-pv-tab="performance" onclick="setPreviewTab('performance')"><i class="fas fa-chart-area"></i> <?= $isTr ? 'Performans' : 'Performance' ?></button>
                                     <button type="button" class="pv-nav-btn" data-pv-tab="snapshots" onclick="setPreviewTab('snapshots')"><i class="fas fa-camera"></i> Snapshot</button>
+                                    <button type="button" class="pv-nav-btn" data-pv-tab="backups" onclick="setPreviewTab('backups')"><i class="fas fa-archive"></i> <?= $isTr ? 'Yedekler' : 'Backups' ?></button>
+                                    <button type="button" class="pv-nav-btn" data-pv-tab="firewall" onclick="setPreviewTab('firewall')"><i class="fas fa-shield-alt"></i> Firewall</button>
                                     <button type="button" class="pv-nav-btn" data-pv-tab="network" onclick="setPreviewTab('network')"><i class="fas fa-network-wired"></i> <?= $isTr ? 'Ağ' : 'Network' ?></button>
                                     <button type="button" class="pv-nav-btn" data-pv-tab="storage" onclick="setPreviewTab('storage')"><i class="fas fa-hdd"></i> <?= $isTr ? 'Depolama' : 'Storage' ?></button>
                                     <button type="button" class="pv-nav-btn" data-pv-tab="rebuild" onclick="setPreviewTab('rebuild')"><i class="fas fa-compact-disc"></i> <?= $isTr ? 'Yeniden Kur' : 'Reinstall' ?></button>
@@ -854,12 +856,16 @@ function setUiColor(key, val, src) {
         $('#col_hex_' + key).val(v);
         uiState.colors[key] = v;
         uiState.preset = 'custom';
+        $('#activePresetBadge').text('custom');
+        $('.wls-preset-card').removeClass('active');
         renderLivePreview();
         markUiDirty();
     } else if (/^#[0-9a-f]{6}$/i.test(v)) {
         $('#col_pick_' + key).val(v);
         uiState.colors[key] = v.toLowerCase();
         uiState.preset = 'custom';
+        $('#activePresetBadge').text('custom');
+        $('.wls-preset-card').removeClass('active');
         renderLivePreview();
         markUiDirty();
     }
@@ -895,6 +901,15 @@ function syncControlsFromState() {
         $('#col_pick_' + k).val(uiState.colors[k]);
         $('#col_hex_' + k).val(uiState.colors[k]);
     });
+    if (uiState.visibility) {
+        Object.keys(uiState.visibility).forEach(function(vk) {
+            $('[data-vis-key="' + vk + '"]').prop('checked', !!uiState.visibility[vk]);
+        });
+    }
+    if (uiState.integration) {
+        $('#int_hide_whmcs_sidebar').prop('checked', !!uiState.integration.hide_whmcs_sidebar);
+        $('#int_custom_styles_enabled').prop('checked', !!uiState.integration.custom_styles_enabled);
+    }
 }
 
 function renderLivePreview() {
@@ -982,7 +997,12 @@ function saveUiConfig() {
             uiDirty = false;
             $('#wlsUiSaveBar').removeClass('visible');
             if (window.wlsToast) {
-                window.wlsToast(uiIsTr ? 'Müşteri arayüzü tasarımı yayınlandı!' : 'Client UI theme published!', 'success');
+                var baseMsg = uiIsTr ? 'Müşteri arayüzü tasarımı yayınlandı!' : 'Client UI theme published!';
+                if (Array.isArray(res.warnings) && res.warnings.length > 0) {
+                    window.wlsToast(baseMsg + ' (' + res.warnings[0] + ')', 'info');
+                } else {
+                    window.wlsToast(baseMsg, 'success');
+                }
             }
         } else {
             if (window.wlsToast) window.wlsToast((res && res.message) || 'Save failed', 'error');
@@ -1004,8 +1024,12 @@ function resetUiConfig() {
             syncControlsFromState();
             renderLivePreview();
             if (window.wlsToast) window.wlsToast(uiIsTr ? 'Varsayılan tasarıma dönüldü.' : 'Reset to defaults.', 'success');
+        } else {
+            if (window.wlsToast) window.wlsToast((res && res.message) || 'Reset failed', 'error');
         }
-    }, 'json');
+    }, 'json').fail(function() {
+        if (window.wlsToast) window.wlsToast(uiIsTr ? 'Bağlantı hatası' : 'Connection error', 'error');
+    });
 }
 
 $(function() {

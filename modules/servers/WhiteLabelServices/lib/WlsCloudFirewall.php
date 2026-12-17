@@ -22,8 +22,8 @@ require_once __DIR__ . '/WlsAuditLog.php';
 class WlsCloudFirewall {
     const TABLE_GROUPS = 'mod_wls_firewall_groups';
 
-    /** @var array|null */
-    private static $metaCache = null;
+    /** @var array */
+    private static $metaCache = [];
 
     public static function ensureTable() {
         try {
@@ -50,29 +50,34 @@ class WlsCloudFirewall {
      * Resolve the end-user's real browser IP (never the WHMCS web server IP).
      */
     public static function detectClientIp() {
-        $candidates = [];
+        $proxyCandidates = [];
         if (!empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
-            $candidates[] = trim((string) $_SERVER['HTTP_CF_CONNECTING_IP']);
+            $proxyCandidates[] = trim((string) $_SERVER['HTTP_CF_CONNECTING_IP']);
         }
         if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
             $parts = explode(',', (string) $_SERVER['HTTP_X_FORWARDED_FOR']);
             if (!empty($parts[0])) {
-                $candidates[] = trim($parts[0]);
+                $proxyCandidates[] = trim($parts[0]);
             }
         }
-        if (!empty($_SERVER['REMOTE_ADDR'])) {
-            $candidates[] = trim((string) $_SERVER['REMOTE_ADDR']);
-        }
-
-        foreach ($candidates as $ip) {
-            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+        // Only accept forwarded proxy headers if they are valid PUBLIC IPs (prevents header spoofing of private/loopback ranges)
+        foreach ($proxyCandidates as $ip) {
+            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
                 return ['ip' => $ip, 'family' => 4];
             }
-            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
                 return ['ip' => $ip, 'family' => 6];
             }
         }
-
+        $remote = isset($_SERVER['REMOTE_ADDR']) ? trim((string) $_SERVER['REMOTE_ADDR']) : '';
+        if ($remote !== '') {
+            if (filter_var($remote, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                return ['ip' => $remote, 'family' => 4];
+            }
+            if (filter_var($remote, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+                return ['ip' => $remote, 'family' => 6];
+            }
+        }
         return ['ip' => '', 'family' => 4];
     }
 
@@ -167,18 +172,24 @@ class WlsCloudFirewall {
         list($code, $raw, $curlErr) = $exec($token);
 
         if ($code === 401) {
-            $fresh = WLSTokenManager::refreshToken($sp);
-            if ($fresh) {
+            if (!empty($sp['serverid'])) {
+                WLSTokenManager::clearToken((int) $sp['serverid']);
+            }
+            $fresh = WLSTokenManager::getToken($sp, true);
+            if (is_string($fresh) && $fresh !== '') {
                 list($code, $raw, $curlErr) = $exec($fresh);
             }
         }
 
         if ($raw === false || $code === 0) {
+            if (function_exists('WLS_debugLog') && $curlErr !== '') {
+                WLS_debugLog('WlsCloudFirewall network error (' . $opTag . '): ' . $curlErr);
+            }
             return [
                 'ok' => false,
                 'http_code' => 0,
                 'error_code' => 'network_error',
-                'error' => 'Cloud Firewall API connection error' . ($curlErr ? ': ' . $curlErr : ''),
+                'error' => 'Cloud Firewall service is temporarily unreachable. Please retry shortly.',
                 'data' => null,
             ];
         }
@@ -228,12 +239,14 @@ class WlsCloudFirewall {
      * ========================================================================= */
 
     public static function getMeta(array $params = [], $forceRefresh = false) {
-        if (!$forceRefresh && self::$metaCache !== null) {
-            return self::$metaCache;
+        $sp = self::resolveServerParams($params);
+        $cacheKey = (string) ((int) ($sp['serverid'] ?? 0));
+        if (!$forceRefresh && isset(self::$metaCache[$cacheKey])) {
+            return self::$metaCache[$cacheKey];
         }
-        $res = self::apiCall($params, 'GET', '/meta', null, 'meta');
+        $res = self::apiCall($sp, 'GET', '/meta', null, 'meta');
         if ($res['ok'] && is_array($res['data'])) {
-            self::$metaCache = $res;
+            self::$metaCache[$cacheKey] = $res;
         }
         return $res;
     }
@@ -265,6 +278,9 @@ class WlsCloudFirewall {
 
     public static function updateGroup(array $params, $groupId, $name, $description = null) {
         $gid = (int) $groupId;
+        if ($gid <= 0) {
+            return ['ok' => false, 'http_code' => 422, 'error_code' => 'invalid_group', 'error' => 'Invalid group ID', 'data' => null];
+        }
         $payload = ['name' => trim((string) $name)];
         if ($description !== null) {
             $payload['description'] = trim((string) $description);
@@ -274,6 +290,9 @@ class WlsCloudFirewall {
 
     public static function deleteGroup(array $params, $groupId) {
         $gid = (int) $groupId;
+        if ($gid <= 0) {
+            return ['ok' => false, 'http_code' => 422, 'error_code' => 'invalid_group', 'error' => 'Invalid group ID', 'data' => null];
+        }
         $res = self::apiCall($params, 'DELETE', '/groups/' . $gid, null, 'group_delete');
         if ($res['ok']) {
             self::ensureTable();
@@ -287,6 +306,9 @@ class WlsCloudFirewall {
 
     public static function addRule(array $params, $groupId, array $rule) {
         $gid = (int) $groupId;
+        if ($gid <= 0) {
+            return ['ok' => false, 'http_code' => 422, 'error_code' => 'invalid_group', 'error' => 'Invalid group ID', 'data' => null];
+        }
         $payload = [
             'family' => ((int) ($rule['family'] ?? 4) === 6) ? 6 : 4,
             'preset' => trim((string) ($rule['preset'] ?? '')),
@@ -307,27 +329,49 @@ class WlsCloudFirewall {
     public static function deleteRule(array $params, $groupId, $ruleId) {
         $gid = (int) $groupId;
         $rid = (int) $ruleId;
+        if ($gid <= 0 || $rid <= 0) {
+            return ['ok' => false, 'http_code' => 422, 'error_code' => 'invalid_id', 'error' => 'Invalid group or rule ID', 'data' => null];
+        }
         return self::apiCall($params, 'DELETE', '/groups/' . $gid . '/rules/' . $rid, null, 'rule_delete');
     }
 
     public static function attachServer(array $params, $groupId, $wlsServiceId) {
-        return self::apiCall($params, 'POST', '/groups/' . (int) $groupId . '/servers/' . (int) $wlsServiceId, null, 'server_attach');
+        $gid = (int) $groupId;
+        $wsid = (int) $wlsServiceId;
+        if ($gid <= 0 || $wsid <= 0) {
+            return ['ok' => false, 'http_code' => 422, 'error_code' => 'invalid_id', 'error' => 'Invalid group or service ID', 'data' => null];
+        }
+        return self::apiCall($params, 'POST', '/groups/' . $gid . '/servers/' . $wsid, null, 'server_attach');
     }
 
     public static function detachServer(array $params, $groupId, $wlsServiceId) {
-        return self::apiCall($params, 'DELETE', '/groups/' . (int) $groupId . '/servers/' . (int) $wlsServiceId, null, 'server_detach');
+        $gid = (int) $groupId;
+        $wsid = (int) $wlsServiceId;
+        if ($gid <= 0 || $wsid <= 0) {
+            return ['ok' => false, 'http_code' => 422, 'error_code' => 'invalid_id', 'error' => 'Invalid group or service ID', 'data' => null];
+        }
+        return self::apiCall($params, 'DELETE', '/groups/' . $gid . '/servers/' . $wsid, null, 'server_detach');
     }
 
     public static function reapplyServer(array $params, $groupId, $wlsServiceId) {
-        return self::apiCall($params, 'POST', '/groups/' . (int) $groupId . '/servers/' . (int) $wlsServiceId . '/reapply', null, 'server_reapply');
+        $gid = (int) $groupId;
+        $wsid = (int) $wlsServiceId;
+        if ($gid <= 0 || $wsid <= 0) {
+            return ['ok' => false, 'http_code' => 422, 'error_code' => 'invalid_id', 'error' => 'Invalid group or service ID', 'data' => null];
+        }
+        return self::apiCall($params, 'POST', '/groups/' . $gid . '/servers/' . $wsid . '/reapply', null, 'server_reapply');
     }
 
     public static function createAndAttach(array $params, $wlsServiceId, $name, $template = 'basic') {
+        $wsid = (int) $wlsServiceId;
+        if ($wsid <= 0) {
+            return ['ok' => false, 'http_code' => 422, 'error_code' => 'invalid_id', 'error' => 'Invalid service ID', 'data' => null];
+        }
         $payload = [
             'name' => trim((string) $name),
             'template' => trim((string) $template) !== '' ? trim((string) $template) : 'basic',
         ];
-        return self::apiCall($params, 'POST', '/servers/' . (int) $wlsServiceId . '/create-attach', $payload, 'create_attach');
+        return self::apiCall($params, 'POST', '/servers/' . $wsid . '/create-attach', $payload, 'create_attach');
     }
 
     /* =========================================================================
@@ -434,10 +478,12 @@ class WlsCloudFirewall {
 
         $linkedGid = ($srv && !empty($srv['linked_group_id'])) ? (int) $srv['linked_group_id'] : 0;
         if ($linkedGid <= 0) {
-            // Clean stale local mapping if group was detached/deleted upstream
-            try {
-                Capsule::table(self::TABLE_GROUPS)->where('whmcs_service_id', $serviceId)->delete();
-            } catch (Throwable $e) {
+            // Only clean local ownership row when /servers explicitly returned this server as unlinked
+            if ($srv !== null) {
+                try {
+                    Capsule::table(self::TABLE_GROUPS)->where('whmcs_service_id', $serviceId)->delete();
+                } catch (Throwable $e) {
+                }
             }
             return ['ok' => true, 'data' => $baseOut];
         }
@@ -697,16 +743,28 @@ class WlsCloudFirewall {
             return;
         }
         try {
+            $gid = 0;
             $row = Capsule::table(self::TABLE_GROUPS)->where('whmcs_service_id', $sid)->first();
             if ($row && (int) $row->wls_group_id > 0) {
                 $gid = (int) $row->wls_group_id;
+            } else {
+                // Fallback for admin Quick Protect 1:1 groups not recorded in local ownership table
+                $ctx = self::resolveWlsServiceForWhmcs($sid);
+                if ($ctx && $ctx['wls_service_id'] > 0) {
+                    $srvLookup = self::findServerEntry($params, $ctx['wls_service_id']);
+                    if (!empty($srvLookup['ok']) && !empty($srvLookup['server']['linked_group_id'])) {
+                        $gid = (int) $srvLookup['server']['linked_group_id'];
+                    }
+                }
+            }
+            if ($gid > 0) {
                 $grp = self::getGroup($params, $gid);
                 $linksCnt = ($grp['ok'] && isset($grp['data']['group']))
                     ? (int) ($grp['data']['group']['links_count'] ?? count($grp['data']['group']['links'] ?? []))
                     : 1;
                 if ($linksCnt <= 1) {
                     self::deleteGroup($params, $gid);
-                } else {
+                } elseif ($row) {
                     Capsule::table(self::TABLE_GROUPS)->where('id', $row->id)->delete();
                 }
             }

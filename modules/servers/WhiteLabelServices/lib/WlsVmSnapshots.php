@@ -117,9 +117,15 @@ class WlsVmSnapshots {
 
         $resp = WhiteLabelServices_pveApiRequest($sess['pve_host'], $sess['pve_port'], $method, $fullPath, $opts);
         $httpCode = (int) ($resp['http_code'] ?? 0);
+        $rawBody = (string) ($resp['raw'] ?? '');
+        $isNodeReloc = ($httpCode === 500 && (
+            strtoupper((string) $method) === 'GET'
+            || stripos($rawBody, 'does not exist') !== false
+            || stripos($rawBody, 'no such') !== false
+        ));
 
         // Retry once with fresh cluster/node discovery on auth expiry (401) or node migration (500/596/404)
-        if (!$resp['ok'] && !$forceFreshSession && in_array($httpCode, [401, 404, 596], true)) {
+        if (!$resp['ok'] && !$forceFreshSession && (in_array($httpCode, [401, 404, 596], true) || $isNodeReloc)) {
             self::clearPveSession($serviceId);
             $sess = self::getPveSession($params, true);
             if (!empty($sess['error'])) {
@@ -311,14 +317,17 @@ class WlsVmSnapshots {
 
         // Cross-check WLS Portal service forms (variable === 'snapshot_limit') with 5-min session cache
         $portalCacheKey = 'wls_snap_portal_limit_' . $serviceId;
+        $hasCachedPortal = false;
         if (!$forcePortalFetch && session_status() === PHP_SESSION_ACTIVE && isset($_SESSION[$portalCacheKey]) && is_array($_SESSION[$portalCacheKey])) {
             $age = time() - (int) ($_SESSION[$portalCacheKey]['at'] ?? 0);
             if ($age >= 0 && $age <= 300) {
                 $portalLimit = (int) ($_SESSION[$portalCacheKey]['limit'] ?? 0);
+                $hasCachedPortal = true;
             }
         }
 
-        if ($portalLimit <= 0 && $serviceId > 0) {
+        if (!$hasCachedPortal && $serviceId > 0) {
+            $fetchedOk = false;
             try {
                 $vps = WLSTokenManager::getVPSDetails($serviceId);
                 $wlsServiceId = $vps && !empty($vps->wls_service_id) ? (int) $vps->wls_service_id : 0;
@@ -330,6 +339,9 @@ class WlsVmSnapshots {
                     if ($token && function_exists('WhiteLabelServices_getApiBaseUrl') && function_exists('WhiteLabelServices_APIRequest')) {
                         $apiBase = rtrim(WhiteLabelServices_getApiBaseUrl($sp), '/');
                         $svcRes = WhiteLabelServices_APIRequest($apiBase . '/api/service/' . $wlsServiceId, $token, 'GET', null, false, 'snapshot_quota');
+                        if (is_array($svcRes) && isset($svcRes['service'])) {
+                            $fetchedOk = true;
+                        }
                         $forms = (is_array($svcRes) && isset($svcRes['service']['forms']) && is_array($svcRes['service']['forms']))
                             ? $svcRes['service']['forms']
                             : [];
@@ -362,7 +374,7 @@ class WlsVmSnapshots {
             } catch (Throwable $e) {
             }
 
-            if (session_status() === PHP_SESSION_ACTIVE) {
+            if ($fetchedOk && session_status() === PHP_SESSION_ACTIVE) {
                 $_SESSION[$portalCacheKey] = ['at' => time(), 'limit' => $portalLimit];
             }
         }
@@ -567,8 +579,8 @@ class WlsVmSnapshots {
         }
 
         try {
-            // 1. Fetch fresh live snapshot list & permissions
-            $state = self::listSnapshots($params, true, false);
+            // 1. Fetch fresh live snapshot list, permissions & fresh quota (sanitized for non-admin!)
+            $state = self::listSnapshots($params, $isAdmin, true);
             if (empty($state['ok'])) {
                 return ['ok' => false, 'error' => (string) ($state['error'] ?? 'Could not reach hypervisor')];
             }
@@ -686,7 +698,7 @@ class WlsVmSnapshots {
         }
 
         try {
-            $state = self::listSnapshots($params, true, false);
+            $state = self::listSnapshots($params, $isAdmin, false);
             if (empty($state['ok'])) {
                 return ['ok' => false, 'error' => (string) ($state['error'] ?? 'Hypervisor unavailable')];
             }
@@ -768,7 +780,7 @@ class WlsVmSnapshots {
         }
 
         try {
-            $state = self::listSnapshots($params, true, false);
+            $state = self::listSnapshots($params, $isAdmin, false);
             if (empty($state['ok'])) {
                 return ['ok' => false, 'error' => (string) ($state['error'] ?? 'Hypervisor unavailable')];
             }

@@ -16,6 +16,9 @@ header('Cache-Control: no-store, no-cache, must-revalidate, private');
 
 wls_require_admin(true);
 wls_require_admin_csrf(true);
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 
 use WHMCS\Database\Capsule;
 

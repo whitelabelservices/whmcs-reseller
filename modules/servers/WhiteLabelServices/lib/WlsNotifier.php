@@ -134,8 +134,12 @@ class WlsNotifier {
         if (!$parts || strtolower((string) ($parts['scheme'] ?? '')) !== 'https') {
             return false;
         }
-        $host = strtolower((string) ($parts['host'] ?? ''));
-        if ($host === '' || $host === 'localhost' || substr($host, -6) === '.local') {
+        if (isset($parts['port']) && (int) $parts['port'] !== 443) {
+            return false;
+        }
+        $rawHost = strtolower((string) ($parts['host'] ?? ''));
+        $host = trim($rawHost, '[]');
+        if ($host === '' || $host === 'localhost' || substr($host, -6) === '.local' || substr($host, -9) === '.internal') {
             return false;
         }
         if (filter_var($host, FILTER_VALIDATE_IP)) {
@@ -250,16 +254,56 @@ class WlsNotifier {
     }
 
     private static function postJson($url, array $payload, array $extraHeaders = []) {
-        $host = parse_url($url, PHP_URL_HOST);
-        if (!$host) return false;
-        $ips = @gethostbynamel($host);
-        if (is_array($ips) && !empty($ips)) {
-            foreach ($ips as $ip) {
-                if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-                    return false;
+        if (!self::isSafeWebhookUrl($url)) {
+            return false;
+        }
+        $parts = parse_url($url);
+        $rawHost = strtolower((string) ($parts['host'] ?? ''));
+        $host = trim($rawHost, '[]');
+        $port = isset($parts['port']) ? (int) $parts['port'] : 443;
+        if ($host === '' || $port !== 443) {
+            return false;
+        }
+
+        // Resolve both A and AAAA records and FAIL CLOSED on empty or private/reserved IPs
+        $resolvedIps = [];
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            $resolvedIps[] = $host;
+        } else {
+            $v4 = @gethostbynamel($host);
+            if (is_array($v4)) {
+                foreach ($v4 as $ip) {
+                    $resolvedIps[] = $ip;
+                }
+            }
+            if (function_exists('dns_get_record') && defined('DNS_AAAA')) {
+                $aaaa = @dns_get_record($host, DNS_AAAA);
+                if (is_array($aaaa)) {
+                    foreach ($aaaa as $rec) {
+                        if (!empty($rec['ipv6'])) {
+                            $resolvedIps[] = (string) $rec['ipv6'];
+                        }
+                    }
                 }
             }
         }
+        $resolvedIps = array_values(array_unique($resolvedIps));
+        if (empty($resolvedIps)) {
+            return false;
+        }
+        $pinnedIp = null;
+        foreach ($resolvedIps as $ip) {
+            if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                return false;
+            }
+            if ($pinnedIp === null && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                $pinnedIp = $ip;
+            }
+        }
+        if ($pinnedIp === null) {
+            $pinnedIp = $resolvedIps[0];
+        }
+
         $body = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if (!is_string($body)) return false;
 
@@ -270,6 +314,10 @@ class WlsNotifier {
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
         curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        if (!filter_var($host, FILTER_VALIDATE_IP) && defined('CURLOPT_RESOLVE')) {
+            $pinVal = (strpos($pinnedIp, ':') !== false) ? ('[' . $pinnedIp . ']') : $pinnedIp;
+            curl_setopt($ch, CURLOPT_RESOLVE, [$host . ':' . $port . ':' . $pinVal]);
+        }
         if (defined('CURLPROTO_HTTPS')) {
             curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
         }

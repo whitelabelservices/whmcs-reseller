@@ -132,10 +132,10 @@
                 </div>
 
                 <div class="wls-ca-stepper" id="provStepsTracker">
-                    <div class="wls-ca-step done" data-stage="queued"><i class="fas fa-check-circle" style="display:block;font-size:1.15rem;margin-bottom:6px;"></i>{$wlsLang.prov_step_1|default:'Order Queued'|escape:'html'}</div>
-                    <div class="wls-ca-step active" data-stage="allocating"><i class="fas fa-server" style="display:block;font-size:1.15rem;margin-bottom:6px;"></i>{$wlsLang.prov_step_2|default:'Allocating Resources'|escape:'html'}</div>
-                    <div class="wls-ca-step" data-stage="installing"><i class="fas fa-compact-disc" style="display:block;font-size:1.15rem;margin-bottom:6px;"></i>{$wlsLang.prov_step_3|default:'Installing OS'|escape:'html'}</div>
-                    <div class="wls-ca-step" data-stage="ready"><i class="fas fa-flag-checkered" style="display:block;font-size:1.15rem;margin-bottom:6px;"></i>{$wlsLang.prov_step_4|default:'Ready'|escape:'html'}</div>
+                    <div class="wls-ca-step {if $provisioningStage == 'allocating' || $provisioningStage == 'installing' || $provisioningStage == 'ready'}done{else}active{/if}" data-stage="queued"><i class="fas fa-check-circle" style="display:block;font-size:1.15rem;margin-bottom:6px;"></i>{$wlsLang.prov_step_1|default:'Order Queued'|escape:'html'}</div>
+                    <div class="wls-ca-step {if $provisioningStage == 'installing' || $provisioningStage == 'ready'}done{elseif $provisioningStage == 'allocating' || empty($provisioningStage)}active{/if}" data-stage="allocating"><i class="fas fa-server" style="display:block;font-size:1.15rem;margin-bottom:6px;"></i>{$wlsLang.prov_step_2|default:'Allocating Resources'|escape:'html'}</div>
+                    <div class="wls-ca-step {if $provisioningStage == 'ready'}done{elseif $provisioningStage == 'installing'}active{/if}" data-stage="installing"><i class="fas fa-compact-disc" style="display:block;font-size:1.15rem;margin-bottom:6px;"></i>{$wlsLang.prov_step_3|default:'Installing OS'|escape:'html'}</div>
+                    <div class="wls-ca-step {if $provisioningStage == 'ready'}active{/if}" data-stage="ready"><i class="fas fa-flag-checkered" style="display:block;font-size:1.15rem;margin-bottom:6px;"></i>{$wlsLang.prov_step_4|default:'Ready'|escape:'html'}</div>
                 </div>
             {/if}
         </div>
@@ -231,11 +231,9 @@
                     <div class="wls-ca-power-group">
                         {if $vmInfo.vm_status == 'running'}
                             {if !isset($wlsCapabilities.can_console) || !empty($wlsCapabilities.can_console)}
-                            <span class="wls-ca-disabled-wrap" title="{$wlsLang.console_requires_running|default:'Please power on the server before opening the console.'|escape:'html'}" onclick="notifyConsoleNeedsStart()" style="display:inline-flex;cursor:not-allowed;">
-                                <button type="button" class="wls-ca-hbtn hbtn-console wls-power-ctl wls-ca-disabled" disabled aria-disabled="true">
-                                    <i class="fas fa-terminal"></i> {$wlsLang.console|default:'Console'|escape:'html'}
-                                </button>
-                            </span>
+                            <button type="button" class="wls-ca-hbtn hbtn-console wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" onclick="openConsole()">
+                                <i class="fas fa-terminal"></i> {$wlsLang.console|default:'Console'|escape:'html'}
+                            </button>
                             {/if}
                             <button type="button" class="wls-ca-hbtn wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" onclick="vmAction('reboot')">
                                 <i class="fas fa-redo"></i> {$wlsLang.reboot|default:'Reboot'|escape:'html'}
@@ -503,16 +501,20 @@
                                     <div style="min-width:0;">
                                         <div style="font-size:0.7rem;color:#94a3b8;text-transform:uppercase;">{$wlsLang.password|default:'Password'|escape:'html'}</div>
                                         <div class="wls-ca-mono wls-ca-ltr" style="font-weight:700;margin-top:2px;">
+                                            {if !empty($vmInfo.password)}
                                             <span id="password-hidden-new">••••••••••••</span>
-                                            <span id="password-visible-new" style="display:none;word-break:break-all;">{$vmInfo.password|default:''|escape:'html'}</span>
+                                            <span id="password-visible-new" style="display:none;word-break:break-all;">{$vmInfo.password|escape:'html'}</span>
+                                            {else}
+                                            <span style="opacity:0.6;">—</span>
+                                            {/if}
                                         </div>
                                     </div>
+                                    {if !empty($vmInfo.password)}
                                     <div style="display:flex;gap:5px;flex-shrink:0;">
                                         <button type="button" class="wls-ca-copy-btn" onclick="toggleWlsPassword()" title="{$wlsLang.password|default:'Password'|escape:'html'}"><i class="far fa-eye" id="password-icon-new"></i></button>
-                                        {if !empty($vmInfo.password)}
                                         <button type="button" class="wls-ca-copy-btn" data-copy="{$vmInfo.password|escape:'html'}" title="{$wlsLang.copy_action|default:'Copy'|escape:'html'}"><i class="far fa-copy"></i></button>
-                                        {/if}
                                     </div>
+                                    {/if}
                                 </div>
                             </div>
 
@@ -832,14 +834,8 @@
                         {if !empty($vmInfo.all_rdns)}
                             <div style="display:flex;flex-direction:column;gap:10px;">
                             {foreach from=$vmInfo.all_rdns item=rdnsRow key=rdnsIp}
-                                {assign var="rowIp" value=$rdnsIp}
-                                {assign var="rowVal" value=""}
-                                {if is_array($rdnsRow)}
-                                    {if !empty($rdnsRow.ip)}{assign var="rowIp" value=$rdnsRow.ip}{/if}
-                                    {if isset($rdnsRow.rdns)}{assign var="rowVal" value=$rdnsRow.rdns}{/if}
-                                {else}
-                                    {assign var="rowVal" value=$rdnsRow}
-                                {/if}
+                                {assign var="rowIp" value=$rdnsRow.ip|default:$rdnsIp}
+                                {assign var="rowVal" value=$rdnsRow.rdns|default:''}
                                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
                                     <span class="wls-ca-badge wls-ca-badge-neutral wls-ca-mono wls-ca-ltr" style="min-width:130px;justify-content:center;">{$rowIp|escape:'html'}</span>
                                     <input type="text" class="wls-ca-input wls-ca-ltr rdns-input" data-ip="{$rowIp|escape:'html'}" value="{$rowVal|default:''|escape:'html'}" placeholder="mail.example.com" style="flex:1;min-width:200px;">
@@ -1293,7 +1289,8 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
     /* ---------- Theme & Sidebar Rail Management ---------- */
     var SURFACE_VARS = [
         '--wls-ca-bg', '--wls-ca-surface', '--wls-ca-surface-2', '--wls-ca-surface-3',
-        '--wls-ca-text', '--wls-ca-text-2', '--wls-ca-text-muted', '--wls-ca-border'
+        '--wls-ca-text', '--wls-ca-text-2', '--wls-ca-text-muted', '--wls-ca-border',
+        '--wls-ca-accent-text', '--wls-ca-accent-soft', '--wls-ca-accent-border'
     ];
     var initialSurfaceVars = {};
     var resellerSurfaceTone = 'light';
@@ -1568,8 +1565,10 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         var rbBtn = document.getElementById('rebuild-btn');
         if (rbBtn) rbBtn.disabled = true;
 
-        var stKey = 'status_' + String(statusName || '').toLowerCase();
-        var stLabel = t(stKey, statusName || 'processing');
+        var verbMap = { start: 'starting', stop: 'stopping', shutdown: 'stopping', reboot: 'rebooting', reset: 'resetting', rebuild: 'rebuilding' };
+        var normStatus = verbMap[String(statusName || '').toLowerCase()] || String(statusName || '').toLowerCase();
+        var stKey = 'status_' + normStatus;
+        var stLabel = t(stKey, normStatus || 'processing');
         var stEl = document.getElementById('opBannerStatusText');
         if (stEl) stEl.textContent = stLabel;
 
@@ -1810,10 +1809,12 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         if (restBan) restBan.style.display = 'none';
         if (ban) ban.style.display = 'flex';
         if (snapPollTimer) clearInterval(snapPollTimer);
-        var onFinished = function (errSummary) {
+        var onFinished = function (errSummary, timedOut) {
             if (ban) ban.style.display = 'none';
             if (errSummary) {
                 showToast(errSummary, 'error');
+            } else if (timedOut) {
+                showToast(t('snap_task_timeout', 'Operation is still running in the background. Click Refresh shortly to check status.'), 'info');
             } else if (opType === 'rollback') {
                 showToast(t('snap_restore_done_stopped', 'Snapshot restored. Your server is stopped — click Power On to start it.'), 'info');
                 if (restBan) restBan.style.display = 'flex';
@@ -1823,17 +1824,18 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             window.loadClientSnapshots(true);
         };
         if (!taskId) {
-            setTimeout(function () { onFinished(''); }, 2000);
+            setTimeout(function () { onFinished('', false); }, 2000);
             return;
         }
         var tries = 0;
         snapPollTimer = setInterval(function () {
             tries++;
             postAjax('getSnapshotTask', { task_id: taskId }, function (st, resp) {
-                if (tries > 45 || (resp && resp.success && resp.data && resp.data.done)) {
+                var isDone = !!(resp && resp.success && resp.data && resp.data.done);
+                if (isDone || tries > 45) {
                     clearInterval(snapPollTimer);
                     snapPollTimer = null;
-                    onFinished((resp && resp.data && resp.data.error_summary) || '');
+                    onFinished((resp && resp.data && resp.data.error_summary) || '', !isDone);
                 }
             });
         }, 2200);
@@ -1988,10 +1990,12 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         if (restBan) restBan.style.display = 'none';
         if (ban) ban.style.display = 'flex';
         if (bkpPollTimer) clearInterval(bkpPollTimer);
-        var onDone = function (errSummary) {
+        var onDone = function (errSummary, timedOut) {
             if (ban) ban.style.display = 'none';
             if (errSummary) {
                 showToast(errSummary, 'error');
+            } else if (timedOut) {
+                showToast(t('bkp_task_timeout', 'Backup operation is still running in the background. Click Refresh shortly to check status.'), 'info');
             } else if (opType === 'restore') {
                 showToast(t('bkp_restore_done_stopped', 'Backup restored. Your server is stopped — click Power On to start it.'), 'info');
                 if (restBan) restBan.style.display = 'flex';
@@ -2001,17 +2005,18 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             window.loadClientBackups(true);
         };
         if (!taskId) {
-            setTimeout(function () { onDone(''); }, 2000);
+            setTimeout(function () { onDone('', false); }, 2000);
             return;
         }
         var tries = 0;
         bkpPollTimer = setInterval(function () {
             tries++;
             postAjax('getBackupTask', { task_id: taskId }, function (st, resp) {
-                if (tries > 120 || (resp && resp.success && resp.data && resp.data.done)) {
+                var isDone = !!(resp && resp.success && resp.data && resp.data.done);
+                if (isDone || tries > 120) {
                     clearInterval(bkpPollTimer);
                     bkpPollTimer = null;
-                    onDone((resp && resp.data && resp.data.error_summary) || '');
+                    onDone((resp && resp.data && resp.data.error_summary) || '', !isDone);
                 }
             });
         }, 3000);
@@ -2232,7 +2237,6 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             if (btn) btn.disabled = false;
             if (st === 200 && resp && resp.success) {
                 window.closeClientFwRuleModal();
-            window.closeCreateBackupModal();
                 var msg = resp.message || t('fw_rule_added', 'Rule added.');
                 if (resp.data && resp.data.smtp_warning) msg += ' (' + t('fw_smtp_locked', 'Outbound SMTP TCP 25 remains blocked.') + ')';
                 showToast(msg, 'success');
@@ -2326,10 +2330,14 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
                 templatesLoaded = true;
                 renderOsFamilies(resp.linux || {}, resp.windows || {});
             } else {
-                box.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:36px;color:var(--wls-ca-danger);">' + esc((resp && resp.error) || t('templates_load_error', 'Failed to load operating systems.')) + '</div>';
+                box.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:36px;color:var(--wls-ca-danger);">'
+                    + '<div style="margin-bottom:12px;">' + esc((resp && resp.error) || t('templates_load_error', 'Failed to load operating systems.')) + '</div>'
+                    + '<button type="button" class="wls-ca-btn wls-ca-btn-sm" onclick="window.reloadWlsTemplates()"><i class="fas fa-redo"></i> ' + esc(t('metrics_retry', 'Retry')) + '</button>'
+                    + '</div>';
             }
         });
     }
+    window.reloadWlsTemplates = function () { templatesLoaded = false; loadTemplates(); };
 
     function renderOsFamilies(linuxFams, winFams) {
         var box = document.getElementById('os-templates');
@@ -2390,8 +2398,9 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         postAjax('getVMData', null, function (st, resp) {
             if (btn && manual) btn.disabled = false;
             if (st === 200 && resp && resp.success) {
-                var stage = resp.stage || '';
-                if (resp.ready || stage === 'ready') {
+                var d = resp.data || resp;
+                var stage = d.stage || '';
+                if (d.ready || stage === 'ready') {
                     window.location.reload();
                     return;
                 }
@@ -2437,7 +2446,7 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             var ifaceName = delIfaceBtn.getAttribute('data-del-iface');
             openConfirmModal(t('delete', 'Delete'), t('iface_delete_confirm', 'Are you sure you want to delete this network interface?') + ' (' + ifaceName + ')', t('delete', 'Delete'), true, function () {
                 showLoading(true);
-                postAjax('deleteNetworkInterface', { interface: ifaceName }, function (st, resp) {
+                postAjax('deleteNetworkInterface', { interfaceName: ifaceName }, function (st, resp) {
                     showLoading(false);
                     if (st === 200 && resp && resp.success) {
                         showToast(resp.message || t('sync_success', 'Deleted'), 'success');
@@ -2454,7 +2463,9 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             var rName = snapRest.getAttribute('data-snap-restore');
             var rMsg = t('snap_confirm_restore', 'Restore server to snapshot "%s"?').replace('%s', rName);
             openConfirmModal(t('snap_restore_btn', 'Restore'), rMsg, t('snap_restore_btn', 'Restore'), true, function () {
+                showLoading(true);
                 postAjax('rollbackSnapshot', { snapname: rName }, function (st, resp) {
+                    showLoading(false);
                     if (st === 200 && resp && resp.success) pollSnapTask((resp.data && resp.data.task_id) || '', 'rollback');
                     else showToast((resp && resp.error) || t('snap_restore_error', 'Snapshot restore failed.'), 'error');
                 });
@@ -2466,7 +2477,9 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             var dName = snapDel.getAttribute('data-snap-delete');
             var dMsg = t('snap_confirm_delete', 'Delete snapshot "%s"?').replace('%s', dName);
             openConfirmModal(t('snap_delete_btn', 'Delete'), dMsg, t('snap_delete_btn', 'Delete'), true, function () {
+                showLoading(true);
                 postAjax('deleteSnapshot', { snapname: dName }, function (st, resp) {
+                    showLoading(false);
                     if (st === 200 && resp && resp.success) pollSnapTask((resp.data && resp.data.task_id) || '', 'delete');
                     else showToast((resp && resp.error) || t('snap_delete_error', 'Snapshot delete failed.'), 'error');
                 });
@@ -2496,7 +2509,9 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             var rLbl = bkpRest.getAttribute('data-bkp-label') || rId;
             var rMsg = t('bkp_confirm_restore', 'Restore server from backup "%s"? All current data will be overwritten and the server will remain stopped after restore.').replace('%s', rLbl);
             openConfirmModal(t('snap_restore_btn', 'Restore'), rMsg, t('snap_restore_btn', 'Restore'), true, function () {
+                showLoading(true);
                 postAjax('restoreBackup', { backup_id: rId }, function (st, resp) {
+                    showLoading(false);
                     if (st === 200 && resp && resp.success) pollBackupTask((resp.data && resp.data.task_id) || '', 'restore');
                     else showToast((resp && resp.error) || t('bkp_restore_error', 'Backup restore failed.'), 'error');
                 });
@@ -2509,7 +2524,9 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             var dLbl = bkpDel.getAttribute('data-bkp-label') || dId;
             var dMsg = t('bkp_confirm_delete', 'Permanently delete backup "%s"? This frees 1 backup slot.').replace('%s', dLbl);
             openConfirmModal(t('snap_delete_btn', 'Delete'), dMsg, t('snap_delete_btn', 'Delete'), true, function () {
+                showLoading(true);
                 postAjax('deleteBackup', { backup_id: dId }, function (st, resp) {
+                    showLoading(false);
                     if (st === 200 && resp && resp.success) {
                         if (resp.data && resp.data.done) { showToast(t('bkp_task_done', 'Backup deleted.'), 'success'); window.loadClientBackups(true); }
                         else pollBackupTask((resp.data && resp.data.task_id) || '', 'delete');

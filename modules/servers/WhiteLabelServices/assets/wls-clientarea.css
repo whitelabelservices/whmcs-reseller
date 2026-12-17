@@ -192,6 +192,14 @@
     0% { transform: translateX(-110%); }
     100% { transform: translateX(300%); }
 }
+[dir="rtl"] .wls-ca-op-progress-bar {
+    animation-name: wlsCaIndetRtl;
+}
+@keyframes wlsCaIndetRtl {
+    0% { transform: translateX(110%); }
+    100% { transform: translateX(-300%); }
+}
+.wls-chart-canvas-wrap { direction: ltr; }
 
 /* ==========================================================================
    Multi-Layout Shell (Sidebar / Topbar / Compact)
@@ -525,6 +533,17 @@
 #wls-ca-root[data-wls-header="glass"] .wls-ca-hbtn:hover {
     background: var(--wls-ca-surface-3);
     border-color: var(--wls-ca-border-strong);
+}
+#wls-ca-root[data-wls-header="minimal"] .wls-ca-hbtn.hbtn-start,
+#wls-ca-root[data-wls-header="glass"] .wls-ca-hbtn.hbtn-start {
+    background: var(--wls-ca-success);
+    border-color: transparent;
+    color: #ffffff !important;
+}
+#wls-ca-root[data-wls-header="minimal"] .wls-ca-hbtn.hbtn-start:hover,
+#wls-ca-root[data-wls-header="glass"] .wls-ca-hbtn.hbtn-start:hover {
+    filter: brightness(1.07);
+    color: #ffffff !important;
 }
 #wls-ca-root[data-wls-header="minimal"] .wls-ca-hbtn.hbtn-console,
 #wls-ca-root[data-wls-header="glass"] .wls-ca-hbtn.hbtn-console {
@@ -1097,6 +1116,7 @@
     }
     #wls-ca-root[data-wls-layout="sidebar"] .wls-ca-nav-top,
     #wls-ca-root[data-wls-layout="sidebar"] .wls-ca-nav-group-title { display: none; }
+    #wls-ca-root[data-wls-layout="sidebar"][data-wls-rail="collapsed"] .wls-ca-nav-label { display: inline; }
     #wls-ca-root[data-wls-layout="sidebar"] .wls-ca-nav-group { display: contents; border: 0; margin: 0; padding: 0; }
     .wls-ca-rings-grid, .wls-ca-stats-3, .wls-metrics-grid { grid-template-columns: 1fr; }
     .wls-ca-term-grid { grid-template-columns: 1fr; }

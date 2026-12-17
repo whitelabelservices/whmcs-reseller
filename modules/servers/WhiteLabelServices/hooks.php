@@ -356,26 +356,54 @@ add_hook('AdminAreaClientSummaryPage', 1, function ($vars) {
 // Upgrade Guard:
 // 1. Hide OS Template / SSH Key from Configurable Options Upgrade (OS changes belong in Rebuild tab)
 //    AND preserve their current selected optionid on POST so WHMCS never defaults them to the first option (e.g. CentOS 7)
-// 2. Enforce upgrade-only packages (block downgrades to lower/equal tier packages for WLS services)
+// 2. Enforce upgrade-only packages (UI + server-side POST guard blocking downgrades to lower/equal tier packages)
 $GLOBALS['wls_hidden_upgrade_configoptions'] = [];
+
+if (!function_exists('wls_upgrade_monthly_norm_price')) {
+    function wls_upgrade_monthly_norm_price($pid, $currId) {
+        $pr = \WHMCS\Database\Capsule::table('tblpricing')
+            ->where('type', 'product')
+            ->where('relid', (int) $pid)
+            ->where('currency', (int) $currId)
+            ->first();
+        if (!$pr) {
+            return 0.0;
+        }
+        $cycles = [
+            'monthly' => 1.0,
+            'quarterly' => 3.0,
+            'semiannually' => 6.0,
+            'annually' => 12.0,
+            'biennially' => 24.0,
+            'triennially' => 36.0,
+        ];
+        foreach ($cycles as $col => $months) {
+            $val = (float) ($pr->$col ?? -1);
+            if ($val > 0) {
+                return $val / $months;
+            }
+        }
+        return 0.0;
+    }
+}
 
 if (
     !empty($_SERVER['REQUEST_METHOD'])
     && strtoupper((string) $_SERVER['REQUEST_METHOD']) === 'POST'
     && isset($_SERVER['SCRIPT_NAME'])
     && stripos((string) $_SERVER['SCRIPT_NAME'], 'upgrade.php') !== false
-    && (string) ($_REQUEST['type'] ?? '') === 'configoptions'
     && (int) ($_REQUEST['id'] ?? 0) > 0
 ) {
+    $reqType = (string) ($_REQUEST['type'] ?? '');
+    $upgSvcId = (int) $_REQUEST['id'];
     try {
-        $upgSvcId = (int) $_REQUEST['id'];
         $upgSvc = \WHMCS\Database\Capsule::table('tblhosting as h')
             ->join('tblproducts as p', 'p.id', '=', 'h.packageid')
             ->where('h.id', $upgSvcId)
             ->where('p.servertype', 'WhiteLabelServices')
             ->select('h.id', 'h.packageid')
             ->first();
-        if ($upgSvc) {
+        if ($upgSvc && $reqType === 'configoptions' && isset($_POST['configoption']) && is_array($_POST['configoption'])) {
             $hcoRows = \WHMCS\Database\Capsule::table('tblhostingconfigoptions as hco')
                 ->join('tblproductconfigoptions as pco', 'pco.id', '=', 'hco.configid')
                 ->where('hco.relid', $upgSvcId)
@@ -395,14 +423,32 @@ if (
                     $cid = (int) $hr->configid;
                     $curSubId = (int) $hr->optionid;
                     if ($cid > 0 && $curSubId > 0) {
-                        if (!isset($_POST['configoption']) || !is_array($_POST['configoption'])) {
-                            $_POST['configoption'] = [];
-                        }
                         $_POST['configoption'][$cid] = (string) $curSubId;
-                        if (isset($_REQUEST['configoption']) && is_array($_REQUEST['configoption'])) {
+                        if (!isset($_REQUEST['configoption']) || !is_array($_REQUEST['configoption'])) {
+                            $_REQUEST['configoption'] = $_POST['configoption'];
+                        } else {
                             $_REQUEST['configoption'][$cid] = (string) $curSubId;
                         }
                     }
+                }
+            }
+        } elseif ($upgSvc && $reqType === 'package') {
+            $targetPid = (int) ($_POST['pid'] ?? $_REQUEST['pid'] ?? 0);
+            if ($targetPid > 0) {
+                $isDowngrade = ($targetPid === (int) $upgSvc->packageid);
+                if (!$isDowngrade) {
+                    $defaultCurr = \WHMCS\Database\Capsule::table('tblcurrencies')->where('default', 1)->first()
+                        ?: \WHMCS\Database\Capsule::table('tblcurrencies')->orderBy('id', 'asc')->first();
+                    $currId = $defaultCurr ? (int) $defaultCurr->id : 1;
+                    $curPrice = wls_upgrade_monthly_norm_price((int) $upgSvc->packageid, $currId);
+                    $tgtPrice = wls_upgrade_monthly_norm_price($targetPid, $currId);
+                    if ($curPrice > 0 && $tgtPrice > 0 && $tgtPrice <= $curPrice) {
+                        $isDowngrade = true;
+                    }
+                }
+                if ($isDowngrade) {
+                    header('Location: upgrade.php?type=package&id=' . $upgSvcId);
+                    exit;
                 }
             }
         }
@@ -431,38 +477,49 @@ add_hook('ClientAreaPageUpgrade', 1, function ($vars) {
         }
 
         if ($upgType === 'configoptions' && !empty($vars['configoptions']) && is_array($vars['configoptions'])) {
-            $filtered = [];
-            $hiddenPreserve = [];
-            foreach ($vars['configoptions'] as $opt) {
-                $name = strtolower(trim((string) ($opt['optionname'] ?? '')));
-                if (
-                    strpos($name, 'os template') !== false
-                    || strpos($name, 'operating system') !== false
-                    || strpos($name, 'işletim sistemi') !== false
-                    || strpos($name, 'isletim sistemi') !== false
-                    || strpos($name, 'ssh key') !== false
-                    || $name === 'os'
-                    || $name === 'template'
-                ) {
-                    $cid = (int) ($opt['id'] ?? 0);
-                    $selId = (int) ($opt['selectedvalue'] ?? 0);
-                    if ($selId <= 0 && !empty($opt['options']) && is_array($opt['options'])) {
-                        foreach ($opt['options'] as $subOpt) {
-                            if (!empty($subOpt['selected']) && !empty($subOpt['id'])) {
-                                $selId = (int) $subOpt['id'];
-                                break;
+            // Only filter on Step 1 (selection form) where $vars['configoptions'] is a list of option arrays.
+            // On Step 2 (upgradesummary.tpl), $vars['configoptions'] is an associative map [configid => value]
+            // used to build hidden form inputs for Step 3 checkout — mutating it breaks checkout!
+            $step = (int) ($vars['step'] ?? $_REQUEST['step'] ?? 1);
+            $firstOpt = reset($vars['configoptions']);
+            if ($step <= 1 && is_array($firstOpt) && array_key_exists('optionname', $firstOpt)) {
+                $filtered = [];
+                $hiddenPreserve = [];
+                foreach ($vars['configoptions'] as $opt) {
+                    if (!is_array($opt)) {
+                        $filtered[] = $opt;
+                        continue;
+                    }
+                    $name = strtolower(trim((string) ($opt['optionname'] ?? '')));
+                    if (
+                        strpos($name, 'os template') !== false
+                        || strpos($name, 'operating system') !== false
+                        || strpos($name, 'işletim sistemi') !== false
+                        || strpos($name, 'isletim sistemi') !== false
+                        || strpos($name, 'ssh key') !== false
+                        || $name === 'os'
+                        || $name === 'template'
+                    ) {
+                        $cid = (int) ($opt['id'] ?? 0);
+                        $selId = (int) ($opt['selectedvalue'] ?? 0);
+                        if ($selId <= 0 && !empty($opt['options']) && is_array($opt['options'])) {
+                            foreach ($opt['options'] as $subOpt) {
+                                if (!empty($subOpt['selected']) && !empty($subOpt['id'])) {
+                                    $selId = (int) $subOpt['id'];
+                                    break;
+                                }
                             }
                         }
+                        if ($cid > 0 && $selId > 0) {
+                            $hiddenPreserve[$cid] = $selId;
+                        }
+                        continue;
                     }
-                    if ($cid > 0 && $selId > 0) {
-                        $hiddenPreserve[$cid] = $selId;
-                    }
-                    continue;
+                    $filtered[] = $opt;
                 }
-                $filtered[] = $opt;
+                $GLOBALS['wls_hidden_upgrade_configoptions'] = $hiddenPreserve;
+                return ['configoptions' => $filtered];
             }
-            $GLOBALS['wls_hidden_upgrade_configoptions'] = $hiddenPreserve;
-            return ['configoptions' => $filtered];
         }
 
         if ($upgType === 'package' && !empty($vars['upgradepackages']) && is_array($vars['upgradepackages'])) {
@@ -470,26 +527,14 @@ add_hook('ClientAreaPageUpgrade', 1, function ($vars) {
                 ?: \WHMCS\Database\Capsule::table('tblcurrencies')->orderBy('id', 'asc')->first();
             $currId = $defaultCurr ? (int) $defaultCurr->id : 1;
 
-            $getMonthlyNorm = function ($pid) use ($currId) {
-                $pr = \WHMCS\Database\Capsule::table('tblpricing')
-                    ->where('type', 'product')
-                    ->where('relid', (int) $pid)
-                    ->where('currency', $currId)
-                    ->first();
-                if (!$pr) return 0.0;
-                $m = (float) ($pr->monthly ?? -1);
-                $a = (float) ($pr->annually ?? -1);
-                return $m > 0 ? $m : ($a > 0 ? ($a / 12.0) : 0.0);
-            };
-
-            $currentPrice = $getMonthlyNorm((int) $svc->packageid);
+            $currentPrice = wls_upgrade_monthly_norm_price((int) $svc->packageid, $currId);
             $filteredPkgs = [];
             foreach ($vars['upgradepackages'] as $pkg) {
                 $targetPid = (int) ($pkg['pid'] ?? 0);
                 if ($targetPid <= 0 || $targetPid === (int) $svc->packageid) {
                     continue;
                 }
-                $targetPrice = $getMonthlyNorm($targetPid);
+                $targetPrice = wls_upgrade_monthly_norm_price($targetPid, $currId);
                 if ($currentPrice > 0 && $targetPrice > 0 && $targetPrice <= $currentPrice) {
                     continue;
                 }
@@ -508,5 +553,5 @@ add_hook('ClientAreaFooterOutput', 1, function ($vars) {
         return '';
     }
     $json = json_encode($hidden);
-    return '<script>(function(){try{var m=' . $json . ';var f=document.querySelector("form[action*=\'upgrade.php\']");if(!f)return;Object.keys(m).forEach(function(k){if(f.querySelector("[name=\'configoption["+k+"]\']"))return;var i=document.createElement("input");i.type="hidden";i.name="configoption["+k+"]";i.value=String(m[k]);f.appendChild(i);});}catch(e){}})();</script>';
+    return '<script>(function(){try{var m=' . $json . ';var forms=document.querySelectorAll("form");forms.forEach(function(f){var t=f.querySelector("input[name=\'type\'][value=\'configoptions\']");var s=f.querySelector("input[name=\'step\'][value=\'2\']");if(!t||!s)return;Object.keys(m).forEach(function(k){if(f.querySelector("[name=\'configoption["+k+"]\']"))return;var i=document.createElement("input");i.type="hidden";i.name="configoption["+k+"]";i.value=String(m[k]);f.appendChild(i);});});}catch(e){}})();</script>';
 });

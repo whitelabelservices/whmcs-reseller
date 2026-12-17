@@ -39,6 +39,17 @@
     --wls-sky-soft: rgba(56, 189, 248, 0.14);
     --wls-sky-border: rgba(56, 189, 248, 0.30);
 
+    --wls-success: var(--wls-emerald);
+    --wls-success-soft: var(--wls-emerald-soft);
+    --wls-success-border: var(--wls-emerald-border);
+    --wls-warning: var(--wls-amber);
+    --wls-warning-soft: var(--wls-amber-soft);
+    --wls-warning-border: var(--wls-amber-border);
+    --wls-danger: var(--wls-rose);
+    --wls-danger-soft: var(--wls-rose-soft);
+    --wls-danger-border: var(--wls-rose-border);
+    --wls-info: var(--wls-sky);
+
     --wls-shadow-card: 0 1px 0 rgba(255, 255, 255, 0.035) inset, 0 12px 32px -18px rgba(0, 0, 0, 0.72);
     --wls-shadow-modal: 0 28px 64px -16px rgba(0, 0, 0, 0.80);
     --wls-backdrop: rgba(5, 7, 12, 0.74);
@@ -84,6 +95,17 @@ html[data-wls-theme="pearl"] {
     --wls-sky: #0284c7;
     --wls-sky-soft: rgba(2, 132, 199, 0.10);
     --wls-sky-border: rgba(2, 132, 199, 0.25);
+
+    --wls-success: var(--wls-emerald);
+    --wls-success-soft: var(--wls-emerald-soft);
+    --wls-success-border: var(--wls-emerald-border);
+    --wls-warning: var(--wls-amber);
+    --wls-warning-soft: var(--wls-amber-soft);
+    --wls-warning-border: var(--wls-amber-border);
+    --wls-danger: var(--wls-rose);
+    --wls-danger-soft: var(--wls-rose-soft);
+    --wls-danger-border: var(--wls-rose-border);
+    --wls-info: var(--wls-sky);
 
     --wls-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 26px -14px rgba(15, 23, 42, 0.09);
     --wls-shadow-modal: 0 24px 60px -16px rgba(15, 23, 42, 0.28);

@@ -364,6 +364,7 @@ function markAsRead(id) {
                 if(String(n.id) === String(id)) n.seen = 1;
                 return n;
             });
+            updateNotificationCounts();
             renderNotifications();
         } else if (typeof window.wlsToast === "function") {
             window.wlsToast((d && d.message) ? d.message : "Action failed", "error");

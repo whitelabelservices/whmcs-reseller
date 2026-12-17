@@ -481,6 +481,13 @@ class WlsClusterConsole {
         }
 
         $vpsDetails = WLSTokenManager::getVPSDetails($serviceId);
+        if ((!$vpsDetails || empty($vpsDetails->wls_vm_id)) && $vpsDetails && !empty($vpsDetails->wls_service_id) && function_exists('WhiteLabelServices_EnsureWlsVmId')) {
+            try {
+                WhiteLabelServices_EnsureWlsVmId($params);
+                $vpsDetails = WLSTokenManager::getVPSDetails($serviceId);
+            } catch (Throwable $e) {
+            }
+        }
         if (!$vpsDetails || empty($vpsDetails->wls_vm_id) || empty($vpsDetails->wls_service_id)) {
             return ['error' => 'VM not found for this service'];
         }
@@ -527,11 +534,16 @@ class WlsClusterConsole {
                 ]);
 
                 if (!$login['ok'] || empty($login['body']['data']['ticket'])) {
-                    $detail = 'HTTP ' . ($login['http_code'] ?? 0);
+                    $httpCode = (int) ($login['http_code'] ?? 0);
+                    $detail = 'HTTP ' . $httpCode;
                     if (!empty($login['curl_error'])) {
                         $detail .= ' curl=' . $login['curl_error'];
                     }
                     $lastError = 'Console auth failed on ' . $apiHost . ' (' . $detail . ')';
+                    // If the cluster itself is unreachable or returning 5xx, skip directly to next cluster
+                    if ($httpCode === 0 || $httpCode >= 500) {
+                        break;
+                    }
                     continue;
                 }
 

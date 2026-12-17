@@ -41,13 +41,19 @@ class WlsAuditLog {
             if ($actorType === null) {
                 if (!empty($_SESSION['adminid'])) {
                     $actorType = 'admin';
-                    $actorLabel = $actorLabel ?: ('Admin #' . (int) $_SESSION['adminid']);
                 } elseif (!empty($_SESSION['uid'])) {
                     $actorType = 'client';
-                    $actorLabel = $actorLabel ?: ('Client #' . (int) $_SESSION['uid']);
                 } else {
                     $actorType = 'cron';
-                    $actorLabel = $actorLabel ?: 'System / Cron';
+                }
+            }
+            if ($actorLabel === null || $actorLabel === '') {
+                if ($actorType === 'admin' && !empty($_SESSION['adminid'])) {
+                    $actorLabel = 'Admin #' . (int) $_SESSION['adminid'];
+                } elseif ($actorType === 'client' && !empty($_SESSION['uid'])) {
+                    $actorLabel = 'Client #' . (int) $_SESSION['uid'];
+                } elseif ($actorType === 'cron') {
+                    $actorLabel = 'System / Cron';
                 }
             }
             $ip = isset($_SERVER['REMOTE_ADDR']) ? substr((string) $_SERVER['REMOTE_ADDR'], 0, 64) : '';
@@ -56,12 +62,14 @@ class WlsAuditLog {
                 $cleanDetail = substr($cleanDetail, 0, 477) . '...';
             }
 
+            $cleanStatus = in_array($status, ['ok', 'error', 'denied', 'warning'], true) ? $status : 'ok';
+
             Capsule::table('mod_wls_audit_log')->insert([
                 'service_id' => (int) $serviceId,
                 'actor_type' => substr((string) $actorType, 0, 20),
                 'actor_label' => substr((string) ($actorLabel ?? ''), 0, 120),
                 'action' => substr((string) $action, 0, 64),
-                'status' => ($status === 'error') ? 'error' : 'ok',
+                'status' => $cleanStatus,
                 'detail' => $cleanDetail,
                 'ip_address' => $ip,
                 'created_at' => date('Y-m-d H:i:s'),

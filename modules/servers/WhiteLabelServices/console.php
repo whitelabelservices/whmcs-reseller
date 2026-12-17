@@ -60,6 +60,7 @@ try {
         'Service not found or access denied',
         'Service is not active',
         'Service not found',
+        'Console access is disabled for this plan',
     ];
     $publicMsg = in_array((string) $e->getMessage(), $safePublicErrors, true)
         ? (string) $e->getMessage()

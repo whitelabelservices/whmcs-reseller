@@ -1156,6 +1156,10 @@ function setManagedPerms() {
     setSwitchValue("fp_can_interfaces", false);
     setSwitchValue("fp_can_hostname", true);
     setSwitchValue("fp_can_reset", false);
+    setSwitchValue("fp_can_metrics", true);
+    setSwitchValue("fp_can_snapshots", false);
+    setSwitchValue("fp_can_backups", false);
+    setSwitchValue("fp_can_firewall", false);
     syncSwitchLabels();
     markSettingsDirty();
     if (window.wlsToast) wlsToast(wlsSettingsLang.presetManaged, "info");

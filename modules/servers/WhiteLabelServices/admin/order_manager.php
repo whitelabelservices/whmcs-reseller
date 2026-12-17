@@ -1402,10 +1402,10 @@ function loadOmSnapshots(forceRef) {
         var rows = list.map(function(sn) {
             var acts = '';
             if (p.can_rollback) {
-                acts += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" onclick="runOmSnapAction(\'rollback\', \'' + wlsEsc(sn.name).replace(/'/g, "\\'") + '\')"><i class="fas fa-history"></i> ' + wlsEsc(omLang.snap_restore) + '</button>';
+                acts += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm js-om-snap-act" data-act="rollback" data-snap="' + wlsEsc(sn.name) + '"><i class="fas fa-history"></i> ' + wlsEsc(omLang.snap_restore) + '</button>';
             }
             if (p.can_delete) {
-                acts += '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm" onclick="runOmSnapAction(\'delete\', \'' + wlsEsc(sn.name).replace(/'/g, "\\'") + '\')"><i class="fas fa-trash-alt"></i> ' + wlsEsc(omLang.snap_delete) + '</button>';
+                acts += '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm js-om-snap-act" data-act="delete" data-snap="' + wlsEsc(sn.name) + '"><i class="fas fa-trash-alt"></i> ' + wlsEsc(omLang.snap_delete) + '</button>';
             }
             return '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;border-radius:11px;background:var(--wls-surface-2);border:1px solid var(--wls-border);margin-bottom:8px;">'
                 + '<div><div style="font-weight:700;font-size:0.88rem;display:flex;align-items:center;gap:7px;">'
@@ -1435,11 +1435,16 @@ function pollOmSnapTask(taskId) {
     omSnapPollTimer = setInterval(function() {
         tries++;
         $.post('ajax/vm_snapshots.php', { action: 'task_status', service_id: omSnapSid, task_id: taskId }, function(res) {
-            if (tries > 45 || (res && res.status === 'success' && res.data && res.data.done)) {
+            var isDone = !!(res && res.status === 'success' && res.data && res.data.done);
+            if (isDone || tries > 45) {
                 clearInterval(omSnapPollTimer);
                 omSnapPollTimer = null;
                 $('#omSnapTaskAlert').hide();
-                if (res && res.data && res.data.error_summary && window.wlsToast) wlsToast(res.data.error_summary, 'error');
+                if (res && res.data && res.data.error_summary && window.wlsToast) {
+                    wlsToast(res.data.error_summary, 'error');
+                } else if (!isDone && window.wlsToast) {
+                    wlsToast(<?= $lang === 'tr' ? "'İşlem arka planda devam ediyor. Durum için Yenile tuşuna basın.'" : "'Operation is still running in the background. Click Refresh shortly.'" ?>, 'info');
+                }
                 loadOmSnapshots(true);
             }
         }, 'json');
@@ -1535,10 +1540,10 @@ function loadOmBackups(force) {
         list.forEach(function(b) {
             var acts = '';
             if (perms.can_restore) {
-                acts += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" style="margin-right:6px;" onclick="runOmBackupAction(\'restore\',\'' + wlsEsc(b.backup_id) + '\',\'' + wlsEsc(b.label) + '\')"><i class="fas fa-history"></i> <?= $lang === 'tr' ? 'Geri Yükle' : 'Restore' ?></button>';
+                acts += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm js-om-bkp-act" style="margin-right:6px;" data-act="restore" data-bkp-id="' + wlsEsc(b.backup_id) + '" data-bkp-label="' + wlsEsc(b.label) + '"><i class="fas fa-history"></i> <?= $lang === 'tr' ? 'Geri Yükle' : 'Restore' ?></button>';
             }
             if (perms.can_delete && !b.protected) {
-                acts += '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm" onclick="runOmBackupAction(\'delete\',\'' + wlsEsc(b.backup_id) + '\',\'' + wlsEsc(b.label) + '\')"><i class="fas fa-trash-alt"></i></button>';
+                acts += '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm js-om-bkp-act" data-act="delete" data-bkp-id="' + wlsEsc(b.backup_id) + '" data-bkp-label="' + wlsEsc(b.label) + '"><i class="fas fa-trash-alt"></i></button>';
             }
             html += '<tr><td><strong style="font-family:monospace;">' + wlsEsc(b.label) + '</strong>' + (b.format ? (' <span class="wls-badge wls-badge-neutral">' + wlsEsc(b.format) + '</span>') : '') + '</td>'
                 + '<td class="wls-tabular">' + wlsEsc(b.ctime_iso || '—') + '</td>'
@@ -1563,12 +1568,15 @@ function pollOmBackupTask(taskId) {
     omBkpPollTimer = setInterval(function() {
         tries++;
         $.post('ajax/vm_backups.php', { action: 'task_status', service_id: omBkpSid, task_id: taskId }, function(res) {
-            if (tries > 120 || (res && res.status === 'success' && res.data && res.data.done)) {
+            var isDone = !!(res && res.status === 'success' && res.data && res.data.done);
+            if (isDone || tries > 120) {
                 clearInterval(omBkpPollTimer);
                 omBkpPollTimer = null;
                 $('#omBkpTaskAlert').hide();
                 if (res && res.data && res.data.error_summary) {
                     if (window.wlsToast) wlsToast(res.data.error_summary, 'error');
+                } else if (!isDone) {
+                    if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'Yedekleme arka planda devam ediyor. Kısa süre sonra Yenile tuşuna basın.'" : "'Backup is still running in the background. Click Refresh shortly.'" ?>, 'info');
                 } else {
                     if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'Yedekleme işlemi tamamlandı.'" : "'Backup operation completed.'" ?>, 'success');
                 }
@@ -1610,7 +1618,9 @@ function runOmBackupAction(act, bkpId, label) {
         } else {
             if (window.wlsToast) wlsToast((res && res.message) || 'Action failed', 'error');
         }
-    }, 'json');
+    }, 'json').fail(function() {
+        if (window.wlsToast) wlsToast('Connection error', 'error');
+    });
 }
 
 $(document).keyup(function(e) {
@@ -1618,6 +1628,12 @@ $(document).keyup(function(e) {
 });
 
 $(document).ready(function() {
+    $(document).on('click', '.js-om-snap-act', function() {
+        runOmSnapAction($(this).attr('data-act'), $(this).attr('data-snap'));
+    });
+    $(document).on('click', '.js-om-bkp-act', function() {
+        runOmBackupAction($(this).attr('data-act'), $(this).attr('data-bkp-id'), $(this).attr('data-bkp-label'));
+    });
     loadOrderManager();
 });
 </script>

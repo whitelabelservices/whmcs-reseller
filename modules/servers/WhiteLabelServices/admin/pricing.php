@@ -836,7 +836,8 @@ function renderUnmatched() {
     var list = getFilteredUnmatched();
     var m = getMarginValue();
     $("#unmatchedCount").text(list.length);
-    $("#selectAllUnmatched").prop("checked", false);
+    var allSel = list.length > 0 && list.every(function(p) { return !!state.selectedIds[String(p.wls_id)]; });
+    $("#selectAllUnmatched").prop("checked", allSel);
 
     if (list.length === 0) {
         $("#unmatchedTable tbody").html('<tr><td colspan="8" class="empty-state"><i class="fas fa-check-circle" style="color:var(--wls-emerald);"></i><p>' + wlsEsc(lang.all_matched) + '</p></td></tr>');
