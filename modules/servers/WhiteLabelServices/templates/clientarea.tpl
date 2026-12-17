@@ -596,6 +596,15 @@
                         <i class="fas fa-spinner fa-spin" style="margin-top:2px;"></i>
                         <span>{$wlsLang.snap_task_running|default:'Snapshot operation is running in the background...'|escape:'html'}</span>
                     </div>
+                    <div id="wlsSnapRestoredBanner" class="wls-ca-banner sev-warning" style="display:none;margin-bottom:var(--wls-ca-gap);align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+                        <div style="display:flex;align-items:flex-start;gap:10px;">
+                            <i class="fas fa-power-off" style="margin-top:2px;"></i>
+                            <span>{$wlsLang.snap_restore_done_stopped|default:'Snapshot restored. Your server is currently stopped — click Power On to start it.'|escape:'html'}</span>
+                        </div>
+                        <button type="button" class="wls-ca-btn wls-ca-btn-primary wls-ca-btn-sm" onclick="vmAction('start')">
+                            <i class="fas fa-play"></i> {$wlsLang.power_on|default:'Power On'|escape:'html'}
+                        </button>
+                    </div>
                     <div id="wlsSnapPermBanner" class="wls-ca-banner sev-warning" style="display:none;margin-bottom:var(--wls-ca-gap);">
                         <i class="fas fa-shield-alt" style="margin-top:2px;"></i>
                         <span>{$wlsLang.snap_perm_restricted|default:'Snapshot creation is not enabled for this server yet.'|escape:'html'}</span>
@@ -1098,6 +1107,50 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         }
     }
 
+    function detectHostWhmcsTheme() {
+        var html = document.documentElement;
+        var body = document.body;
+        // 1. Explicit theme attributes used by Bootstrap 5.3+, Lagom 2, Croster, HostX, custom WHMCS themes
+        var attrVals = [
+            html ? html.getAttribute('data-bs-theme') : '',
+            html ? html.getAttribute('data-theme') : '',
+            html ? html.getAttribute('data-color-scheme') : '',
+            body ? body.getAttribute('data-bs-theme') : '',
+            body ? body.getAttribute('data-theme') : '',
+            body ? body.getAttribute('data-color-scheme') : ''
+        ];
+        for (var i = 0; i < attrVals.length; i++) {
+            var v = String(attrVals[i] || '').toLowerCase();
+            if (v === 'dark') return 'dark';
+            if (v === 'light') return 'light';
+        }
+        // 2. Common dark-mode CSS classes on <html> or <body>
+        var cls = ((html ? html.className : '') + ' ' + (body ? body.className : '')).toLowerCase();
+        if (/(?:^|\s)(?:dark|dark-mode|theme-dark|lagom-dark|rs-dark|night-mode|is-dark)(?:\s|$)/.test(cls)) {
+            return 'dark';
+        }
+        // 3. Computed background luminance of the host WHMCS page (#main-body / .main-content / body)
+        var probes = [
+            document.getElementById('main-body'),
+            document.querySelector('.main-content'),
+            body
+        ];
+        for (var p = 0; p < probes.length; p++) {
+            if (!probes[p] || !window.getComputedStyle) continue;
+            var bg = window.getComputedStyle(probes[p]).backgroundColor || '';
+            var m = bg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+            if (m) {
+                var alpha = m[4] !== undefined ? parseFloat(m[4]) : 1;
+                if (alpha < 0.2) continue;
+                var lum = (0.299 * parseInt(m[1], 10) + 0.587 * parseInt(m[2], 10) + 0.114 * parseInt(m[3], 10)) / 255;
+                if (lum < 0.38) return 'dark';
+                if (lum > 0.62) return 'light';
+            }
+        }
+        // 4. Fallback to browser/OS preference
+        return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    }
+
     function resolveInitialTheme() {
         var root = document.getElementById('wls-ca-root');
         if (!root) return 'light';
@@ -1115,7 +1168,7 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         if (mode === 'dark') {
             resolved = 'dark';
         } else if (mode === 'auto') {
-            resolved = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+            resolved = detectHostWhmcsTheme();
         }
         applyResolvedTheme(resolved, false);
         return resolved;
@@ -1530,12 +1583,26 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         document.getElementById('wlsCreateSnapModal').classList.remove('open');
     };
 
-    function pollSnapTask(taskId) {
+    function pollSnapTask(taskId, opType) {
         var ban = document.getElementById('wlsSnapTaskBanner');
+        var restBan = document.getElementById('wlsSnapRestoredBanner');
+        if (restBan) restBan.style.display = 'none';
         if (ban) ban.style.display = 'flex';
         if (snapPollTimer) clearInterval(snapPollTimer);
+        var onFinished = function (errSummary) {
+            if (ban) ban.style.display = 'none';
+            if (errSummary) {
+                showToast(errSummary, 'error');
+            } else if (opType === 'rollback') {
+                showToast(t('snap_restore_done_stopped', 'Snapshot restored. Your server is stopped — click Power On to start it.'), 'info');
+                if (restBan) restBan.style.display = 'flex';
+            } else {
+                showToast(t('snap_task_done', 'Snapshot operation completed.'), 'success');
+            }
+            window.loadClientSnapshots(true);
+        };
         if (!taskId) {
-            setTimeout(function () { if (ban) ban.style.display = 'none'; window.loadClientSnapshots(true); }, 2000);
+            setTimeout(function () { onFinished(''); }, 2000);
             return;
         }
         var tries = 0;
@@ -1545,10 +1612,7 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
                 if (tries > 45 || (resp && resp.success && resp.data && resp.data.done)) {
                     clearInterval(snapPollTimer);
                     snapPollTimer = null;
-                    if (ban) ban.style.display = 'none';
-                    if (resp && resp.data && resp.data.error_summary) showToast(resp.data.error_summary, 'error');
-                    else showToast(t('snap_task_done', 'Snapshot operation completed.'), 'success');
-                    window.loadClientSnapshots(true);
+                    onFinished((resp && resp.data && resp.data.error_summary) || '');
                 }
             });
         }, 2200);
@@ -1568,7 +1632,7 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             btn.disabled = false;
             if (st === 200 && resp && resp.success) {
                 window.closeCreateSnapModal();
-                pollSnapTask((resp.data && resp.data.task_id) || '');
+                pollSnapTask((resp.data && resp.data.task_id) || '', 'create');
             } else {
                 showToast((resp && resp.error) || t('snap_create_error', 'Failed to create snapshot.'), 'error');
             }
@@ -1761,7 +1825,7 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             var rMsg = t('snap_confirm_restore', 'Restore server to snapshot "%s"?').replace('%s', rName);
             openConfirmModal(t('snap_restore_btn', 'Restore'), rMsg, t('snap_restore_btn', 'Restore'), true, function () {
                 postAjax('rollbackSnapshot', { snapname: rName }, function (st, resp) {
-                    if (st === 200 && resp && resp.success) pollSnapTask((resp.data && resp.data.task_id) || '');
+                    if (st === 200 && resp && resp.success) pollSnapTask((resp.data && resp.data.task_id) || '', 'rollback');
                     else showToast((resp && resp.error) || t('snap_restore_error', 'Snapshot restore failed.'), 'error');
                 });
             });
@@ -1773,7 +1837,7 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             var dMsg = t('snap_confirm_delete', 'Delete snapshot "%s"?').replace('%s', dName);
             openConfirmModal(t('snap_delete_btn', 'Delete'), dMsg, t('snap_delete_btn', 'Delete'), true, function () {
                 postAjax('deleteSnapshot', { snapname: dName }, function (st, resp) {
-                    if (st === 200 && resp && resp.success) pollSnapTask((resp.data && resp.data.task_id) || '');
+                    if (st === 200 && resp && resp.success) pollSnapTask((resp.data && resp.data.task_id) || '', 'delete');
                     else showToast((resp && resp.error) || t('snap_delete_error', 'Snapshot delete failed.'), 'error');
                 });
             });
@@ -1809,19 +1873,29 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         captureInitialSurfaceVars();
         resolveInitialTheme();
 
-        if (B.themeMode === 'auto' && window.matchMedia) {
-            try {
-                var mq = window.matchMedia('(prefers-color-scheme: dark)');
-                var onMq = function (ev) {
-                    var hasUserPref = false;
-                    if (B.allowThemeToggle) {
-                        try { hasUserPref = !!localStorage.getItem('wls_ca_user_theme'); } catch (e) {}
-                    }
-                    if (!hasUserPref) applyResolvedTheme(ev.matches ? 'dark' : 'light', true);
-                };
-                if (mq.addEventListener) mq.addEventListener('change', onMq);
-                else if (mq.addListener) mq.addListener(onMq);
-            } catch (e) {}
+        if (B.themeMode === 'auto') {
+            var refreshAutoTheme = function () {
+                var hasUserPref = false;
+                if (B.allowThemeToggle) {
+                    try { hasUserPref = !!localStorage.getItem('wls_ca_user_theme'); } catch (e) {}
+                }
+                if (!hasUserPref) applyResolvedTheme(detectHostWhmcsTheme(), true);
+            };
+            if (window.matchMedia) {
+                try {
+                    var mq = window.matchMedia('(prefers-color-scheme: dark)');
+                    if (mq.addEventListener) mq.addEventListener('change', refreshAutoTheme);
+                    else if (mq.addListener) mq.addListener(refreshAutoTheme);
+                } catch (e) {}
+            }
+            if (window.MutationObserver) {
+                try {
+                    var mo = new MutationObserver(refreshAutoTheme);
+                    var obsCfg = { attributes: true, attributeFilter: ['class', 'data-bs-theme', 'data-theme', 'data-color-scheme'] };
+                    if (document.documentElement) mo.observe(document.documentElement, obsCfg);
+                    if (document.body) mo.observe(document.body, obsCfg);
+                } catch (e) {}
+            }
         }
 
         if (B.hideWhmcsSidebar) {

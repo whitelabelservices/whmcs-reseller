@@ -487,7 +487,7 @@ $extraStyles = '
                                 <select id="ui_theme_mode" onchange="onThemeModeChange(this.value)">
                                     <option value="light" <?= $cfg['theme_mode'] === 'light' ? 'selected' : '' ?>><?= $isTr ? 'Açık (Pearl Light)' : 'Light (Pearl)' ?></option>
                                     <option value="dark" <?= $cfg['theme_mode'] === 'dark' ? 'selected' : '' ?>><?= $isTr ? 'Koyu (Obsidian Dark)' : 'Dark (Obsidian)' ?></option>
-                                    <option value="auto" <?= $cfg['theme_mode'] === 'auto' ? 'selected' : '' ?>><?= $isTr ? 'Sistem Otomatik' : 'Auto (Follow OS)' ?></option>
+                                    <option value="auto" <?= $cfg['theme_mode'] === 'auto' ? 'selected' : '' ?>><?= $isTr ? 'Otomatik (WHMCS Teması + Sistem)' : 'Auto (WHMCS Theme + OS)' ?></option>
                                 </select>
                             </div>
                             <div class="wls-form-group" style="margin-bottom:0;">
