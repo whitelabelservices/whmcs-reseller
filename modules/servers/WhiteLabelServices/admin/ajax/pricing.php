@@ -765,11 +765,17 @@ function wls_auto_link_upgrade_ladders() {
                 if ($a['price'] == $b['price']) return $a['id'] <=> $b['id'];
                 return $a['price'] <=> $b['price'];
             });
-            $ids = array_column($list, 'id');
-            foreach ($ids as $srcId) {
-                $targets = array_values(array_filter($ids, function ($tid) use ($srcId) {
-                    return $tid !== $srcId;
-                }));
+            $count = count($list);
+            for ($i = 0; $i < $count; $i++) {
+                $srcId = (int) $list[$i]['id'];
+                $srcPrice = (float) $list[$i]['price'];
+                $targets = [];
+                for ($j = $i + 1; $j < $count; $j++) {
+                    // Upgrade-only ladder: never allow downgrades to lower or equal-priced packages
+                    if ((float) $list[$j]['price'] > $srcPrice) {
+                        $targets[] = (int) $list[$j]['id'];
+                    }
+                }
                 Capsule::table('tblproduct_upgrade_products')->where('product_id', $srcId)->delete();
                 foreach ($targets as $tid) {
                     Capsule::table('tblproduct_upgrade_products')->insert([
@@ -779,9 +785,11 @@ function wls_auto_link_upgrade_ladders() {
                     $pairsCreated++;
                 }
                 if ($hasPkgUpgradeCol) {
-                    Capsule::table('tblproducts')->where('id', $srcId)->update(['upgradepackages' => 1]);
+                    Capsule::table('tblproducts')->where('id', $srcId)->update(['upgradepackages' => !empty($targets) ? 1 : 0]);
                 }
-                $productsLinked++;
+                if (!empty($targets)) {
+                    $productsLinked++;
+                }
             }
         }
     } catch (Throwable $e) {

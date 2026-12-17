@@ -353,9 +353,12 @@ add_hook('AdminAreaClientSummaryPage', 1, function ($vars) {
     }
 });
 
-// Hide OS Template / SSH Key from WHMCS Configurable Options Upgrade screen (OS changes belong in Rebuild tab)
+// Upgrade Guard:
+// 1. Hide OS Template / SSH Key from Configurable Options Upgrade (OS changes belong in Rebuild tab)
+// 2. Enforce upgrade-only packages (block downgrades to lower/equal tier packages for WLS services)
 add_hook('ClientAreaPageUpgrade', 1, function ($vars) {
-    if (($vars['type'] ?? '') !== 'configoptions' || empty($vars['configoptions']) || !is_array($vars['configoptions'])) {
+    $upgType = (string) ($vars['type'] ?? '');
+    if ($upgType !== 'configoptions' && $upgType !== 'package') {
         return;
     }
     $serviceId = (int) ($vars['id'] ?? $_REQUEST['id'] ?? 0);
@@ -363,31 +366,68 @@ add_hook('ClientAreaPageUpgrade', 1, function ($vars) {
         return;
     }
     try {
-        $isWls = \WHMCS\Database\Capsule::table('tblhosting as h')
+        $svc = \WHMCS\Database\Capsule::table('tblhosting as h')
             ->join('tblproducts as p', 'p.id', '=', 'h.packageid')
             ->where('h.id', $serviceId)
             ->where('p.servertype', 'WhiteLabelServices')
-            ->exists();
-        if (!$isWls) {
+            ->select('h.packageid', 'h.userid')
+            ->first();
+        if (!$svc) {
             return;
         }
-        $filtered = [];
-        foreach ($vars['configoptions'] as $opt) {
-            $name = strtolower(trim((string) ($opt['optionname'] ?? '')));
-            if (
-                strpos($name, 'os template') !== false
-                || strpos($name, 'operating system') !== false
-                || strpos($name, 'işletim sistemi') !== false
-                || strpos($name, 'isletim sistemi') !== false
-                || strpos($name, 'ssh key') !== false
-                || $name === 'os'
-                || $name === 'template'
-            ) {
-                continue;
+
+        if ($upgType === 'configoptions' && !empty($vars['configoptions']) && is_array($vars['configoptions'])) {
+            $filtered = [];
+            foreach ($vars['configoptions'] as $opt) {
+                $name = strtolower(trim((string) ($opt['optionname'] ?? '')));
+                if (
+                    strpos($name, 'os template') !== false
+                    || strpos($name, 'operating system') !== false
+                    || strpos($name, 'işletim sistemi') !== false
+                    || strpos($name, 'isletim sistemi') !== false
+                    || strpos($name, 'ssh key') !== false
+                    || $name === 'os'
+                    || $name === 'template'
+                ) {
+                    continue;
+                }
+                $filtered[] = $opt;
             }
-            $filtered[] = $opt;
+            return ['configoptions' => $filtered];
         }
-        return ['configoptions' => $filtered];
+
+        if ($upgType === 'package' && !empty($vars['upgradepackages']) && is_array($vars['upgradepackages'])) {
+            $defaultCurr = \WHMCS\Database\Capsule::table('tblcurrencies')->where('default', 1)->first()
+                ?: \WHMCS\Database\Capsule::table('tblcurrencies')->orderBy('id', 'asc')->first();
+            $currId = $defaultCurr ? (int) $defaultCurr->id : 1;
+
+            $getMonthlyNorm = function ($pid) use ($currId) {
+                $pr = \WHMCS\Database\Capsule::table('tblpricing')
+                    ->where('type', 'product')
+                    ->where('relid', (int) $pid)
+                    ->where('currency', $currId)
+                    ->first();
+                if (!$pr) return 0.0;
+                $m = (float) ($pr->monthly ?? -1);
+                $a = (float) ($pr->annually ?? -1);
+                return $m > 0 ? $m : ($a > 0 ? ($a / 12.0) : 0.0);
+            };
+
+            $currentPrice = $getMonthlyNorm((int) $svc->packageid);
+            $filteredPkgs = [];
+            foreach ($vars['upgradepackages'] as $pkg) {
+                $targetPid = (int) ($pkg['pid'] ?? 0);
+                if ($targetPid <= 0 || $targetPid === (int) $svc->packageid) {
+                    continue;
+                }
+                $targetPrice = $getMonthlyNorm($targetPid);
+                if ($currentPrice > 0 && $targetPrice > 0 && $targetPrice <= $currentPrice) {
+                    continue;
+                }
+                $filteredPkgs[] = $pkg;
+            }
+            return ['upgradepackages' => $filteredPkgs];
+        }
     } catch (\Throwable $e) {
         return;
     }
