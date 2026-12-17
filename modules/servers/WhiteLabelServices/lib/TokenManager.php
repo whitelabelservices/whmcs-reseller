@@ -6,6 +6,8 @@ if (!defined("WHMCS")) {
 
 use WHMCS\Database\Capsule;
 
+require_once __DIR__ . '/WlsTelemetry.php';
+
 class WLSTokenManager {
      
     private static $debugMode = null;
@@ -39,7 +41,7 @@ class WLSTokenManager {
         try {
             $server = Capsule::table('tblservers')
                 ->where('type', 'WhiteLabelServices')
-                ->where('active', '1')
+                ->where('disabled', 0)->orderBy('active', 'desc')
                 ->first();
             
             if ($server && !empty($server->hostname)) {
@@ -53,11 +55,45 @@ class WLSTokenManager {
     }
     
      
+    private static $tablesReady = false;
+
+    public static function encryptSecret($value) {
+        if ($value === null || $value === '') {
+            return $value;
+        }
+        $str = (string) $value;
+        if (strpos($str, 'wlsenc:') === 0) {
+            return $str;
+        }
+        if (function_exists('encrypt')) {
+            return 'wlsenc:' . encrypt($str);
+        }
+        return $str;
+    }
+
+    public static function decryptSecret($value) {
+        if ($value === null || $value === '') {
+            return $value;
+        }
+        $str = (string) $value;
+        if (strpos($str, 'wlsenc:') === 0) {
+            $payload = substr($str, 7);
+            if (function_exists('decrypt')) {
+                return decrypt($payload);
+            }
+            return $payload;
+        }
+        return $str;
+    }
+
     public static function ensureTablesExist() {
         self::createTablesIfNotExists();
     }
     
     private static function createTablesIfNotExists() {
+        if (self::$tablesReady) {
+            return;
+        }
         self::createTokensTableIfNotExists();
         self::createVPSTableIfNotExists();
         self::createQueueDataTableIfNotExists();
@@ -65,18 +101,59 @@ class WLSTokenManager {
         self::createUpdateTasksTableIfNotExists();
         self::createTicketTasksTableIfNotExists();
         self::createCancelTasksTableIfNotExists();
+        if (!Capsule::schema()->hasTable('mod_wls_settings')) {
+            Capsule::schema()->create('mod_wls_settings', function ($table) {
+                $table->string('setting_key', 100)->primary();
+                $table->text('setting_value')->nullable();
+                $table->timestamp('updated_at')->nullable();
+            });
+        }
         
-         
         if (!Capsule::schema()->hasColumn('mod_wls_vps', 'service_status')) {
             try {
                 Capsule::schema()->table('mod_wls_vps', function ($table) {
                     $table->string('service_status', 50)->nullable()->index()->after('vm_powered');
                 });
-                self::debugLog("VPS - service_status kolonu eklendi");
+                self::debugLog("VPS - service_status column added");
             } catch (Exception $e) {
-                self::debugLog("VPS - service_status kolonu eklenirken hata: " . $e->getMessage());
+                self::debugLog("VPS - service_status column error: " . $e->getMessage());
             }
         }
+        if (!Capsule::schema()->hasColumn('mod_wls_vps', 'pve_cluster_id')) {
+            try {
+                Capsule::schema()->table('mod_wls_vps', function ($table) {
+                    $table->string('pve_cluster_id', 64)->nullable()->index();
+                    $table->string('pve_node', 64)->nullable();
+                });
+                self::debugLog("VPS - pve_cluster_id and pve_node columns added");
+            } catch (Exception $e) {
+                self::debugLog("VPS - cluster columns error: " . $e->getMessage());
+            }
+        }
+        if (!Capsule::schema()->hasColumn('mod_wls_vps', 'service_methods')) {
+            try {
+                Capsule::schema()->table('mod_wls_vps', function ($table) {
+                    $table->text('service_methods')->nullable();
+                    $table->timestamp('methods_synced_at')->nullable();
+                });
+                self::debugLog("VPS - service_methods and methods_synced_at columns added");
+            } catch (Exception $e) {
+                self::debugLog("VPS - methods columns error: " . $e->getMessage());
+            }
+        }
+        if (!Capsule::schema()->hasColumn('mod_wls_vps', 'last_check_at')) {
+            try {
+                Capsule::schema()->table('mod_wls_vps', function ($table) {
+                    $table->timestamp('last_check_at')->nullable();
+                    $table->integer('check_attempts')->default(0);
+                    $table->timestamp('timeout_notified_at')->nullable();
+                });
+                self::debugLog("VPS - provisioning backoff columns added");
+            } catch (Exception $e) {
+                self::debugLog("VPS - provisioning backoff columns error: " . $e->getMessage());
+            }
+        }
+        self::$tablesReady = true;
     }
     
     private static function createTokensTableIfNotExists() {
@@ -109,8 +186,8 @@ class WLSTokenManager {
             Capsule::schema()->create('mod_wls_cron_lock', function ($table) {
                 $table->string('lock_name', 50)->primary();
                 $table->string('lock_token', 64);
-                $table->timestamp('locked_at');
-                $table->timestamp('expires_at');
+                $table->timestamp('locked_at')->nullable();
+                $table->timestamp('expires_at')->nullable();
             });
         }
     }
@@ -607,9 +684,18 @@ class WLSTokenManager {
     public static function getStoredToken($serverId) {
         self::createTablesIfNotExists();
         
-        return Capsule::table('mod_wls_tokens')
+        $row = Capsule::table('mod_wls_tokens')
             ->where('server_id', $serverId)
             ->first();
+        if ($row) {
+            if (!empty($row->access_token)) {
+                $row->access_token = self::decryptSecret($row->access_token);
+            }
+            if (!empty($row->refresh_token)) {
+                $row->refresh_token = self::decryptSecret($row->refresh_token);
+            }
+        }
+        return $row;
     }
     
     public static function updateTokens($serverId, $accessToken, $refreshToken) {
@@ -618,8 +704,8 @@ class WLSTokenManager {
         return Capsule::table('mod_wls_tokens')->updateOrInsert(
             ['server_id' => $serverId],
             [
-                'access_token' => $accessToken,
-                'refresh_token' => $refreshToken,
+                'access_token' => self::encryptSecret($accessToken),
+                'refresh_token' => self::encryptSecret($refreshToken),
                 'updated_at' => date('Y-m-d H:i:s'),
                 'created_at' => Capsule::raw('IF(created_at IS NULL, NOW(), created_at)')
             ]
@@ -640,15 +726,23 @@ class WLSTokenManager {
     }
     
     public static function isTokenExpired($token) {
-        if (empty($token)) return true;
+        if (empty($token) || !is_string($token)) return true;
         
         $tokenParts = explode('.', $token);
-        if (count($tokenParts) != 3) return true;
+        if (count($tokenParts) !== 3) return true;
         
-        $payload = json_decode(base64_decode($tokenParts[1]), true);
-        if (!$payload || !isset($payload['exp'])) return true;
+        $b64 = strtr($tokenParts[1], '-_', '+/');
+        $pad = strlen($b64) % 4;
+        if ($pad > 0) {
+            $b64 .= str_repeat('=', 4 - $pad);
+        }
+        $decoded = base64_decode($b64, true);
+        if ($decoded === false) return true;
         
-        return $payload['exp'] < time();
+        $payload = json_decode($decoded, true);
+        if (!is_array($payload) || !isset($payload['exp'])) return true;
+        
+        return ((int) $payload['exp']) < (time() + 60);
     }
     
     public static function refreshToken($refreshToken) {
@@ -659,12 +753,14 @@ class WLSTokenManager {
             curl_setopt($ch, CURLOPT_POST, 1);
             curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode(['refresh_token' => $refreshToken]));
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            WlsTelemetry::applyCurlHeaders($ch, [
                 'Content-Type: application/json',
                 'Accept: application/json'
-            ]);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+            ], 'token_refresh');
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
             
             $response = curl_exec($ch);
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -714,13 +810,14 @@ class WLSTokenManager {
                 'password' => $params['serverpassword'],
             ]));
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            WlsTelemetry::applyCurlHeaders($ch, [
                 'Content-Type: application/json',
                 'Accept: application/json',
-            ]);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+            ], 'auth_login');
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
             curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
 
             $response = curl_exec($ch);
             $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -773,16 +870,17 @@ class WLSTokenManager {
             curl_setopt($ch, CURLOPT_POST, 1);
             curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
                 'username' => trim($params['serverusername']),
-                'password' => trim($params['serverpassword']),
+                'password' => $params['serverpassword'],
             ]));
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            WlsTelemetry::applyCurlHeaders($ch, [
                 'Content-Type: application/json',
                 'Accept: application/json',
-            ]);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+            ], 'auth_login');
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
             curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
 
             $response = curl_exec($ch);
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -863,13 +961,15 @@ class WLSTokenManager {
             $ch = curl_init();
             curl_setopt($ch, CURLOPT_URL, $apiBaseUrl . "/api/category/8/product");
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            WlsTelemetry::applyCurlHeaders($ch, [
                 'Content-Type: application/json',
                 'Accept: application/json',
                 'Authorization: Bearer ' . $token
-            ]);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+            ], 'portal_api');
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
             
             $response = curl_exec($ch);
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -924,15 +1024,17 @@ class WLSTokenManager {
         try {
             $apiBaseUrl = self::getApiBaseUrl();
             $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, $apiBaseUrl . "/api/service/" . $serviceId);
+            curl_setopt($ch, CURLOPT_URL, $apiBaseUrl . "/api/service/" . rawurlencode((string) $serviceId));
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            WlsTelemetry::applyCurlHeaders($ch, [
                 'Content-Type: application/json',
                 'Accept: application/json',
                 'Authorization: Bearer ' . $token
-            ]);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+            ], 'portal_api');
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
             
             $response = curl_exec($ch);
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -964,15 +1066,17 @@ class WLSTokenManager {
 
             $apiBaseUrl = self::getApiBaseUrl();
             $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, $apiBaseUrl . "/api/service/" . $serviceId . "/vms");
+            curl_setopt($ch, CURLOPT_URL, $apiBaseUrl . "/api/service/" . rawurlencode((string) $serviceId) . "/vms");
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            WlsTelemetry::applyCurlHeaders($ch, [
                 'Content-Type: application/json',
                 'Accept: application/json',
                 'Authorization: Bearer ' . $token
-            ]);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+            ], 'portal_api');
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
             
             $response = curl_exec($ch);
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -1001,29 +1105,31 @@ class WLSTokenManager {
             $vpsDetails = self::getVPSDetails($whmcsServiceId);
             
              
-            self::debugLog("Debug - VPS Details for service " . $whmcsServiceId . ": " . json_encode($vpsDetails));
+            self::debugLog("Debug - VPS lookup for service " . $whmcsServiceId . " (wls_service_id=" . ($vpsDetails ? (string) ($vpsDetails->wls_service_id ?? '') : 'none') . ")");
             
              
             $serviceId = $vpsDetails ? $vpsDetails->wls_service_id : null;
             if (!$serviceId) {
                 if ($vpsDetails) {
-                    throw new Exception("WLS Service ID bulunamadÄ±. VPS Details: " . json_encode($vpsDetails));
+                    throw new Exception("WLS Service ID bulunamadi (WHMCS Service ID: " . $whmcsServiceId . ")");
                 } else {
-                    throw new Exception("VPS kaydÄ± bulunamadÄ± (WHMCS Service ID: " . $whmcsServiceId . ")");
+                    throw new Exception("VPS kaydi bulunamadi (WHMCS Service ID: " . $whmcsServiceId . ")");
                 }
             }
 
             $apiBaseUrl = self::getApiBaseUrl();
             $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, $apiBaseUrl . "/api/service/" . $serviceId . "/vms/" . $vmId);
+            curl_setopt($ch, CURLOPT_URL, $apiBaseUrl . "/api/service/" . rawurlencode((string) $serviceId) . "/vms/" . rawurlencode((string) $vmId));
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            WlsTelemetry::applyCurlHeaders($ch, [
                 'Content-Type: application/json',
                 'Accept: application/json',
                 'Authorization: Bearer ' . $token
-            ]);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+            ], 'portal_api');
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
             
             $response = curl_exec($ch);
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -1074,7 +1180,7 @@ class WLSTokenManager {
                     'vm_powered' => $vmData['power'] ?? false,
                     'ipv4' => $vmData['ipv4'] ?? null,
                     'username' => $vmData['username'] ?? null,
-                    'password' => $vmData['password'] ?? null,
+                    'password' => isset($vmData['password']) ? self::encryptSecret($vmData['password']) : null,
                     'memory' => $vmData['memory'] ?? null,
                     'disk' => $vmData['disk'] ?? null,
                     'cores' => $vmData['cores'] ?? null,
@@ -1283,7 +1389,27 @@ class WLSTokenManager {
             }
 
              
-            self::debugLog("Debug - Final update data: " . json_encode($updateData));
+            if (isset($updateData['password']) && $updateData['password'] !== null && $updateData['password'] !== '') {
+                $updateData['password'] = self::encryptSecret($updateData['password']);
+            }
+
+            // Filter to valid mod_wls_vps columns to prevent silent SQL failures
+            $allowedCols = [
+                'wls_service_id', 'wls_vm_id', 'status', 'vm_status', 'vm_built', 'vm_powered',
+                'service_status', 'ipv4', 'ipv6', 'all_ips', 'username', 'password', 'memory',
+                'disk', 'cores', 'template', 'mac_address', 'vm_interfaces', 'vm_storage',
+                'vm_resources', 'vm_bandwidth', 'order_number', 'invoice_id', 'vm_created_at',
+                'pve_cluster_id', 'pve_node', 'service_methods', 'methods_synced_at',
+                'last_check_at', 'check_attempts', 'timeout_notified_at',
+                'last_sync', 'updated_at', 'created_at',
+            ];
+            $updateData = array_intersect_key($updateData, array_flip($allowedCols));
+
+            $logSafe = $updateData;
+            if (isset($logSafe['password'])) {
+                $logSafe['password'] = '[REDACTED]';
+            }
+            self::debugLog("Debug - Final update data: " . json_encode($logSafe));
 
              
             $result = Capsule::table('mod_wls_vps')->updateOrInsert(
@@ -1313,9 +1439,13 @@ class WLSTokenManager {
     public static function getVPSDetails($whmcsServiceId) {
         try {
             self::createTablesIfNotExists();
-            return Capsule::table('mod_wls_vps')
+            $row = Capsule::table('mod_wls_vps')
                 ->where('id', $whmcsServiceId)
                 ->first();
+            if ($row && !empty($row->password)) {
+                $row->password = self::decryptSecret($row->password);
+            }
+            return $row;
         } catch (Exception $e) {
             self::debugLog("VPS Bilgi Alma HatasÄ±: " . $e->getMessage());
             return null;
