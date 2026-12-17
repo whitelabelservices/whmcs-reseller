@@ -16,7 +16,7 @@ use WHMCS\Database\Capsule;
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, private');
 
-wls_require_admin_json();
+wls_require_admin(true);
 wls_require_admin_csrf(true);
 
 $modulePath = dirname(__DIR__, 2) . '/WhiteLabelServices.php';
