@@ -42,7 +42,12 @@ $t = [
     'sync' => $lang === 'tr' ? 'Senkronla' : 'Sync',
     'check' => $lang === 'tr' ? 'Kontrol Et' : 'Check',
     'link' => $lang === 'tr' ? 'Bağla' : 'Link',
-    'unlink' => $lang === 'tr' ? 'Bağlantıyı Kes' : 'Unlink',
+    'unlink' => $lang === 'tr' ? 'Ayır' : 'Detach',
+    'unlink_title' => $lang === 'tr' ? 'WLS Entegrasyonundan Ayır' : 'Detach from WLS Integration',
+    'unlink_desc' => $lang === 'tr'
+        ? 'Bu işlem WHMCS hizmeti ile WLS servisi arasındaki eşleştirmeyi ve otomatik senkron/kuyruk bağlantısını kaldırır. Canlı WLS sunucusuna, verilere veya WHMCS faturalarına dokunulmaz. İsterseniz daha sonra tekrar bağlayabilirsiniz.'
+        : 'This removes the mapping and automation/queue sync between this WHMCS service and WLS. The live WLS server, data, and WHMCS invoices remain untouched. You can re-link it anytime later.',
+    'unlink_confirm_btn' => $lang === 'tr' ? 'Evet, Hizmeti Ayır' : 'Yes, Detach Service',
     'close' => $lang === 'tr' ? 'Kapat' : 'Close',
     'save_link' => $lang === 'tr' ? 'Bağla ve Senkronla' : 'Link & Sync',
     'modal_inspect' => $lang === 'tr' ? 'Hizmet Eşleştirme & Otomasyon Detayı' : 'Service Matching & Automation Details',
@@ -304,6 +309,27 @@ $extraStyles = '
         </div>
     </div>
 
+    <!-- Unlink / Detach Confirmation Modal -->
+    <div class="wls-modal-backdrop" id="omUnlinkModal" onclick="if(event.target===this) closeUnlinkModal()">
+        <div class="wls-modal-panel">
+            <div class="wls-modal-head">
+                <h3><i class="fas fa-unlink" style="color:var(--wls-rose);"></i> <?= wls_e($t['unlink_title']) ?></h3>
+                <button type="button" class="wls-modal-close" onclick="closeUnlinkModal()"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="wls-modal-body">
+                <input type="hidden" id="unlinkWhmcsId" value="">
+                <div id="unlinkTargetSummary" class="wls-alert wls-alert-warning" style="margin-bottom:14px;"></div>
+                <p style="font-size:0.86rem;color:var(--wls-text-secondary);line-height:1.6;margin:0;"><?= wls_e($t['unlink_desc']) ?></p>
+            </div>
+            <div class="wls-modal-foot">
+                <button type="button" class="wls-btn wls-btn-secondary" onclick="closeUnlinkModal()"><?= wls_e($t['close']) ?></button>
+                <button type="button" class="wls-btn wls-btn-danger" id="btnConfirmUnlink" onclick="confirmUnlinkService()">
+                    <i class="fas fa-unlink"></i> <?= wls_e($t['unlink_confirm_btn']) ?>
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- Link Modal -->
     <div class="wls-modal-backdrop" id="omLinkModal" onclick="if(event.target===this) closeLinkModal()">
         <div class="wls-modal-panel">
@@ -503,6 +529,7 @@ function renderOmTable() {
             + '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" onclick="openInspectModal(' + it.service_id + ')"><i class="fas fa-eye"></i> ' + wlsEsc(omLang.inspect) + '</button>';
         if (it.wls.service_id) {
             acts += '<button type="button" class="wls-btn wls-btn-primary wls-btn-sm" onclick="runOmAction(\'sync_vm\', ' + it.service_id + ', this)"><i class="fas fa-sync"></i> ' + wlsEsc(omLang.sync) + '</button>';
+            acts += '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm" onclick="openUnlinkModal(' + it.service_id + ')" title="' + wlsEsc(omLang.unlink_title) + '"><i class="fas fa-unlink"></i> ' + wlsEsc(omLang.unlink) + '</button>';
         } else {
             acts += '<button type="button" class="wls-btn wls-btn-success wls-btn-sm" onclick="openLinkModal(' + it.service_id + ')"><i class="fas fa-link"></i> ' + wlsEsc(omLang.link) + '</button>';
         }
@@ -595,7 +622,7 @@ function openInspectModal(sid) {
         foot += '<a href="' + wlsEsc(it.links.whmcs_service) + '" target="_blank" class="wls-btn wls-btn-secondary"><i class="fas fa-external-link-alt"></i> ' + wlsEsc(omLang.open_whmcs) + '</a>';
     }
     if (it.wls.service_id) {
-        foot += '<button type="button" class="wls-btn wls-btn-danger" onclick="unlinkOmService(' + it.service_id + ')"><i class="fas fa-unlink"></i> ' + wlsEsc(omLang.unlink) + '</button>';
+        foot += '<button type="button" class="wls-btn wls-btn-danger" onclick="closeInspectModal(); openUnlinkModal(' + it.service_id + ');"><i class="fas fa-unlink"></i> ' + wlsEsc(omLang.unlink) + '</button>';
         foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="runOmAction(\'check_provision\', ' + it.service_id + ', this)"><i class="fas fa-heartbeat"></i> ' + wlsEsc(omLang.check) + '</button>';
         foot += '<button type="button" class="wls-btn wls-btn-primary" onclick="runOmAction(\'sync_vm\', ' + it.service_id + ', this)"><i class="fas fa-sync"></i> ' + wlsEsc(omLang.sync) + '</button>';
     } else {
@@ -650,17 +677,37 @@ function submitLinkService() {
     });
 }
 
-function unlinkOmService(sid) {
-    if (!confirm(omLang.confirm_unlink)) return;
+function openUnlinkModal(sid) {
+    var it = findItem(sid);
+    if (!it) return;
+    $('#unlinkWhmcsId').val(sid);
+    $('#unlinkTargetSummary').html(
+        '<i class="fas fa-exchange-alt"></i> <span>WHMCS <strong>#' + it.service_id + '</strong> (' + wlsEsc(it.domain || it.product_name) + ') &harr; WLS <strong>#' + wlsEsc(it.wls.service_id || '—') + '</strong></span>'
+    );
+    $('#omUnlinkModal').addClass('open');
+}
+
+function closeUnlinkModal() {
+    $('#omUnlinkModal').removeClass('open');
+}
+
+function confirmUnlinkService() {
+    var sid = $('#unlinkWhmcsId').val();
+    if (!sid) return;
+    var $btn = $('#btnConfirmUnlink').prop('disabled', true);
     $.post('ajax/order_manager.php', { action: 'unlink_service', service_id: sid }, function(res) {
+        $btn.prop('disabled', false);
         if (res && res.status === 'success') {
             if (window.wlsToast) wlsToast(res.message, 'success');
-            closeInspectModal();
+            closeUnlinkModal();
             loadOrderManager();
         } else {
             if (window.wlsToast) wlsToast((res && res.message) || 'Error', 'error');
         }
-    }, 'json');
+    }, 'json').fail(function() {
+        $btn.prop('disabled', false);
+        if (window.wlsToast) wlsToast('Connection error', 'error');
+    });
 }
 
 function runOmAction(action, sid, btnEl) {
@@ -682,7 +729,7 @@ function runOmAction(action, sid, btnEl) {
 }
 
 $(document).keyup(function(e) {
-    if (e.key === 'Escape') { closeInspectModal(); closeLinkModal(); }
+    if (e.key === 'Escape') { closeInspectModal(); closeLinkModal(); closeUnlinkModal(); }
 });
 
 $(document).ready(function() {

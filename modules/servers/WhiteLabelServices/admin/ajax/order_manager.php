@@ -521,18 +521,51 @@ try {
             echo json_encode(['status' => 'error', 'message' => 'Invalid service ID']);
             exit;
         }
-        Capsule::table('mod_wls_vps')->where('id', $serviceId)->update([
-            'wls_service_id' => null,
-            'wls_vm_id' => null,
-            'vm_status' => null,
-            'vm_built' => 0,
-            'pve_cluster_id' => null,
-            'pve_node' => null,
-            'updated_at' => date('Y-m-d H:i:s'),
-        ]);
+        $oldWlsId = (string) (Capsule::table('mod_wls_vps')->where('id', $serviceId)->value('wls_service_id') ?? '');
+
+        // Remove WLS link mapping so WHMCS automation no longer touches the WLS service
+        Capsule::table('mod_wls_vps')->where('id', $serviceId)->delete();
+
+        // Remove any pending WLS provisioning queue entries for this WHMCS service
+        try {
+            if (Capsule::schema()->hasTable('mod_wls_queue_data')) {
+                $qRows = Capsule::table('mod_wls_queue_data')->get(['id', 'data']);
+                foreach ($qRows as $qr) {
+                    $dec = json_decode((string) ($qr->data ?? ''), true);
+                    if (is_array($dec) && (int) ($dec['service_id'] ?? 0) === $serviceId) {
+                        Capsule::table('mod_wls_queue_data')->where('id', (int) $qr->id)->delete();
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+        }
+
+        // Clean legacy WLS_* keys from tblhosting.notes without touching unrelated admin notes
+        try {
+            $rawNotes = Capsule::table('tblhosting')->where('id', $serviceId)->value('notes');
+            if (is_string($rawNotes) && $rawNotes !== '') {
+                $decNotes = json_decode($rawNotes, true);
+                if (is_array($decNotes)) {
+                    foreach (array_keys($decNotes) as $k) {
+                        if (stripos((string) $k, 'WLS_') === 0 || in_array($k, ['rebuild_started', 'rebuild_template'], true)) {
+                            unset($decNotes[$k]);
+                        }
+                    }
+                    Capsule::table('tblhosting')->where('id', $serviceId)->update([
+                        'notes' => empty($decNotes) ? '' : json_encode($decNotes),
+                    ]);
+                }
+            }
+        } catch (Throwable $e) {
+        }
+
+        if (function_exists('logActivity')) {
+            logActivity('WLS Order Manager: Detached WHMCS Service #' . $serviceId . ($oldWlsId !== '' ? (' from WLS Service #' . $oldWlsId) : ''));
+        }
+
         echo json_encode([
             'status' => 'success',
-            'message' => 'Link cleared for WHMCS #' . $serviceId . ' (live WLS server untouched).',
+            'message' => 'WHMCS #' . $serviceId . ' detached from WLS integration' . ($oldWlsId !== '' ? (' (WLS #' . $oldWlsId . ')') : '') . '. Live server untouched.',
         ]);
         exit;
     }
