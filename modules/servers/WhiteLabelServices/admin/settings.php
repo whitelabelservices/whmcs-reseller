@@ -240,6 +240,15 @@ $permItems = [
         'badge' => $isTr ? 'Kotalı' : 'Quota-Enforced',
         'badge_cls' => 'wls-badge-info',
     ],
+    'can_firewall' => [
+        'icon' => 'fa-shield-alt',
+        'title' => $isTr ? 'Cloud Firewall (Güvenlik Duvarı) Yönetimi' : 'Cloud Firewall Management',
+        'desc' => $isTr
+            ? 'Müşterinin kendi sunucusuna özel Cloud Firewall açıp gelen IPv4/IPv6 kural eklemesine/silmesine izin verir (çok kiracılı izole).'
+            : 'Allows clients to enable dedicated Cloud Firewall protection and manage inbound IPv4/IPv6 rules per server (strictly tenant-isolated).',
+        'badge' => $isTr ? 'Güvenlik' : 'Security',
+        'badge_cls' => 'wls-badge-success',
+    ],
     'can_rebuild' => [
         'icon' => 'fa-compact-disc',
         'title' => $isTr ? 'İşletim Sistemi Yeniden Kurulumu (Rebuild)' : 'OS Reinstall (Rebuild)',

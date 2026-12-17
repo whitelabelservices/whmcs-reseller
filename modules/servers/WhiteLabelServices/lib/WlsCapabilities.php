@@ -27,6 +27,7 @@ class WlsCapabilities {
             'can_resources' => true,
             'can_suspend_api' => false,
             'can_snapshots' => true,
+            'can_firewall' => true,
             'can_backups' => false,
             'can_usage' => false,
             'can_traffic' => false,
@@ -74,6 +75,7 @@ class WlsCapabilities {
             'can_resources' => $has('GET', '/service/*/resources'),
             'can_suspend_api' => $has('POST', '/service/*/vms/*/suspend'),
             'can_snapshots' => true,
+            'can_firewall' => true,
             'can_backups' => $has('GET', '/service/*/vms/*/backups'),
             'can_usage' => $has('GET', '/service/*/vms/*/usage'),
             'can_traffic' => $has('GET', '/service/*/traffic'),
@@ -124,6 +126,7 @@ class WlsCapabilities {
                     $merged['can_console'] = true;
                     $merged['can_metrics'] = true;
                     $merged['can_snapshots'] = true;
+                    $merged['can_firewall'] = true;
                     return self::applyPolicy($merged, $params);
                 }
             }

@@ -320,6 +320,12 @@
                         <span class="wls-ca-nav-label">{$wlsLang.tab_snapshots|default:'Snapshots'|escape:'html'}</span>
                     </button>
                     {/if}
+                    {if !isset($wlsCapabilities.can_firewall) || !empty($wlsCapabilities.can_firewall)}
+                    <button type="button" class="wls-ca-tab" data-tab="firewall" role="tab">
+                        <i class="fas fa-shield-alt"></i>
+                        <span class="wls-ca-nav-label">{$wlsLang.tab_firewall|default:'Firewall'|escape:'html'}</span>
+                    </button>
+                    {/if}
                 </div>
 
                 <div class="wls-ca-nav-group">
@@ -619,6 +625,43 @@
                     </div>
 
                     <div id="wlsClientSnapshotsRoot">
+                        <div class="wls-ca-card" style="text-align:center;padding:48px 20px;color:var(--wls-ca-text-muted);">
+                            <i class="fas fa-spinner fa-spin" style="font-size:1.6rem;color:var(--wls-ca-accent);"></i>
+                        </div>
+                    </div>
+                </section>
+                {/if}
+
+                {* ========== TAB 3B: CLOUD FIREWALL ========== *}
+                {if !isset($wlsCapabilities.can_firewall) || !empty($wlsCapabilities.can_firewall)}
+                <section class="wls-ca-pane" id="tab-firewall">
+                    <div class="wls-ca-card" style="margin-bottom:var(--wls-ca-gap);">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+                            <div class="wls-ca-card-title-wrap">
+                                <div class="wls-ca-card-icon"><i class="fas fa-shield-alt"></i></div>
+                                <div>
+                                    <h3 class="wls-ca-card-title">{$wlsLang.fw_title|default:'Cloud Firewall'|escape:'html'}</h3>
+                                    <p class="wls-ca-card-sub">{$wlsLang.fw_subtitle|default:'Protect your server at network edge with inbound IPv4/IPv6 allow rules'|escape:'html'}</p>
+                                </div>
+                            </div>
+                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                <button type="button" class="wls-ca-btn wls-ca-btn-sm" id="wlsClientFwRefreshBtn" onclick="loadClientFirewall(true)">
+                                    <i class="fas fa-sync-alt"></i> {$wlsLang.snap_refresh|default:'Refresh'|escape:'html'}
+                                </button>
+                                <button type="button" class="wls-ca-btn wls-ca-btn-primary wls-ca-btn-sm" id="wlsClientFwAddRuleBtn" onclick="openClientFwRuleModal()" style="display:none;">
+                                    <i class="fas fa-plus"></i> {$wlsLang.fw_add_rule|default:'Add Rule'|escape:'html'}
+                                </button>
+                                <button type="button" class="wls-ca-btn wls-ca-btn-accent-soft wls-ca-btn-sm" id="wlsClientFwReapplyBtn" onclick="reapplyClientFirewall()" style="display:none;">
+                                    <i class="fas fa-redo"></i> {$wlsLang.fw_reapply|default:'Reapply'|escape:'html'}
+                                </button>
+                                <button type="button" class="wls-ca-btn wls-ca-btn-danger-soft wls-ca-btn-sm" id="wlsClientFwDisableBtn" onclick="disableClientFirewall()" style="display:none;">
+                                    <i class="fas fa-power-off"></i> {$wlsLang.fw_disable|default:'Disable'|escape:'html'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="wlsClientFwRoot">
                         <div class="wls-ca-card" style="text-align:center;padding:48px 20px;color:var(--wls-ca-text-muted);">
                             <i class="fas fa-spinner fa-spin" style="font-size:1.6rem;color:var(--wls-ca-accent);"></i>
                         </div>
@@ -970,6 +1013,58 @@
                 </div>
             </div>
         </div>
+
+        {* 5. Cloud Firewall Add Rule Modal *}
+        <div class="wls-ca-modal-backdrop" id="wlsClientFwRuleModal" onclick="if(event.target===this) closeClientFwRuleModal();">
+            <div class="wls-ca-modal">
+                <div class="wls-ca-modal-head">
+                    <h4><i class="fas fa-shield-alt" style="color:var(--wls-ca-accent);"></i> {$wlsLang.fw_add_rule_title|default:'Add Inbound Allow Rule'|escape:'html'}</h4>
+                    <button type="button" class="wls-ca-copy-btn" onclick="closeClientFwRuleModal()"><i class="fas fa-times"></i></button>
+                </div>
+                <div class="wls-ca-modal-body" style="display:flex;flex-direction:column;gap:12px;">
+                    <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:10px;">
+                        <div>
+                            <label for="wlsFwFamily" style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:5px;">{$wlsLang.fw_ip_family|default:'IP Family'|escape:'html'}</label>
+                            <select id="wlsFwFamily" class="wls-ca-input">
+                                <option value="4">IPv4</option>
+                                <option value="6">IPv6</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="wlsFwPreset" style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:5px;">{$wlsLang.fw_service_preset|default:'Service / Protocol'|escape:'html'}</label>
+                            <select id="wlsFwPreset" class="wls-ca-input" onchange="onClientFwPresetChange()"></select>
+                        </div>
+                    </div>
+                    <div id="wlsFwPortWrap" style="display:none;">
+                        <label for="wlsFwPort" style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:5px;">{$wlsLang.fw_port_label|default:'Port / Range'|escape:'html'}</label>
+                        <input type="text" id="wlsFwPort" class="wls-ca-input wls-ca-ltr" placeholder="8080 / 8000-8100">
+                        <div style="font-size:0.73rem;color:var(--wls-ca-text-muted);margin-top:3px;">{$wlsLang.fw_port_hint|default:'Single port (8080), range (8000-8100), or blank for all ports.'|escape:'html'}</div>
+                    </div>
+                    <div>
+                        <label for="wlsFwSourceType" style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:5px;">{$wlsLang.fw_source_label|default:'Allowed Source'|escape:'html'}</label>
+                        <select id="wlsFwSourceType" class="wls-ca-input" onchange="onClientFwSourceChange()">
+                            <option value="any">{$wlsLang.fw_source_any|default:'Anywhere (Any IP)'|escape:'html'}</option>
+                            <option value="myip" id="wlsFwMyIpOpt">{$wlsLang.fw_source_myip|default:'My Current IP'|escape:'html'}</option>
+                            <option value="cidr">{$wlsLang.fw_source_cidr|default:'Custom IP / CIDR'|escape:'html'}</option>
+                        </select>
+                    </div>
+                    <div id="wlsFwCidrWrap" style="display:none;">
+                        <label for="wlsFwSource" style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:5px;">{$wlsLang.fw_cidr_label|default:'IP or CIDR'|escape:'html'}</label>
+                        <input type="text" id="wlsFwSource" class="wls-ca-input wls-ca-ltr" placeholder="203.0.113.0/24">
+                    </div>
+                    <div>
+                        <label for="wlsFwNote" style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:5px;">{$wlsLang.fw_note_label|default:'Note (Optional)'|escape:'html'}</label>
+                        <input type="text" id="wlsFwNote" class="wls-ca-input" maxlength="64" placeholder="{$wlsLang.fw_note_ph|default:'e.g. Office VPN'|escape:'html'}">
+                    </div>
+                </div>
+                <div class="wls-ca-modal-foot">
+                    <button type="button" class="wls-ca-btn" onclick="closeClientFwRuleModal()">{$wlsLang.cancel|default:'Cancel'|escape:'html'}</button>
+                    <button type="button" class="wls-ca-btn wls-ca-btn-primary" id="wlsFwSubmitRuleBtn" onclick="submitClientFwRule()">
+                        <i class="fas fa-plus"></i> {$wlsLang.fw_add_rule|default:'Add Rule'|escape:'html'}
+                    </button>
+                </div>
+            </div>
+        </div>
     {/if}
 
     <div class="wls-ca-loading" id="loadingOverlay">
@@ -1023,6 +1118,9 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
     var snapsLoaded = false;
     var snapsState = null;
     var snapPollTimer = null;
+
+    var fwLoaded = false;
+    var fwState = null;
 
     var opPollTimer = null;
     var opElapsedTimer = null;
@@ -1259,6 +1357,7 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         if (tabName === 'rebuild' && !templatesLoaded) loadTemplates();
         if (tabName === 'performance' && !metricsLoaded) window.loadClientVMMetrics(false);
         if (tabName === 'snapshots' && !snapsLoaded) window.loadClientSnapshots(false);
+        if (tabName === 'firewall' && !fwLoaded) window.loadClientFirewall(false);
     };
 
     /* ---------- Password & Copy ---------- */
@@ -1651,6 +1750,241 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         });
     };
 
+    /* ---------- Cloud Firewall (Client Area) ---------- */
+    window.loadClientFirewall = function (forceRefresh) {
+        var root = document.getElementById('wlsClientFwRoot');
+        if (!root) return;
+        var btn = document.getElementById('wlsClientFwRefreshBtn');
+        if (btn) { btn.disabled = true; var ic = btn.querySelector('i'); if (ic) ic.classList.add('fa-spin'); }
+        if (!fwLoaded || forceRefresh) {
+            root.innerHTML = '<div class="wls-ca-card" style="text-align:center;padding:48px 20px;"><i class="fas fa-spinner fa-spin" style="font-size:1.6rem;color:var(--wls-ca-accent);"></i></div>';
+        }
+        postAjax('getFirewall', null, function (st, resp) {
+            if (btn) { btn.disabled = false; var ic2 = btn.querySelector('i'); if (ic2) ic2.classList.remove('fa-spin'); }
+            if (st === 200 && resp && resp.success && resp.data) {
+                fwLoaded = true;
+                fwState = resp.data;
+                renderClientFirewall(resp.data);
+            } else {
+                root.innerHTML = '<div class="wls-ca-card" style="text-align:center;padding:40px 20px;color:var(--wls-ca-danger);">'
+                    + '<i class="fas fa-exclamation-triangle" style="font-size:1.4rem;display:block;margin-bottom:8px;"></i>'
+                    + '<div style="margin-bottom:12px;font-weight:600;">' + esc((resp && resp.error) || t('fw_load_error', 'Unable to load Cloud Firewall right now.')) + '</div>'
+                    + '<button type="button" class="wls-ca-btn wls-ca-btn-sm" onclick="loadClientFirewall(true)"><i class="fas fa-redo"></i> ' + esc(t('metrics_retry', 'Retry')) + '</button>'
+                    + '</div>';
+            }
+        });
+    };
+
+    function populateClientFwPresets(d) {
+        var sel = document.getElementById('wlsFwPreset');
+        if (!sel) return;
+        var presets = d.presets || [];
+        var html = '';
+        for (var i = 0; i < presets.length; i++) {
+            var p = presets[i];
+            var pTxt = p.fixed_port ? (' (' + p.fixed_port + ')') : '';
+            html += '<option value="' + esc(p.key) + '" data-custom="' + (p.custom_port ? '1' : '0') + '">' + esc((p.label || p.key) + pTxt) + '</option>';
+        }
+        sel.innerHTML = html;
+        var myOpt = document.getElementById('wlsFwMyIpOpt');
+        if (myOpt) {
+            myOpt.textContent = d.client_ip
+                ? (t('fw_source_myip', 'My Current IP') + ' (' + d.client_ip + ')')
+                : t('fw_source_myip', 'My Current IP');
+        }
+        window.onClientFwPresetChange();
+    }
+
+    function renderClientFirewall(d) {
+        var root = document.getElementById('wlsClientFwRoot');
+        var addBtn = document.getElementById('wlsClientFwAddRuleBtn');
+        var reapBtn = document.getElementById('wlsClientFwReapplyBtn');
+        var disBtn = document.getElementById('wlsClientFwDisableBtn');
+
+        populateClientFwPresets(d);
+
+        if (!d.protected || !d.group) {
+            if (addBtn) addBtn.style.display = 'none';
+            if (reapBtn) reapBtn.style.display = 'none';
+            if (disBtn) disBtn.style.display = 'none';
+
+            if (!d.server_usable) {
+                root.innerHTML = '<div class="wls-ca-card" style="text-align:center;padding:42px 22px;">'
+                    + '<div class="wls-ca-card-icon" style="width:52px;height:52px;font-size:1.35rem;margin:0 auto 12px;"><i class="fas fa-shield-alt"></i></div>'
+                    + '<h4 style="margin:0 0 6px;font-size:1rem;font-weight:700;">' + esc(t('fw_unavailable_title', 'Cloud Firewall Unavailable')) + '</h4>'
+                    + '<p style="margin:0 auto;max-width:460px;font-size:0.84rem;color:var(--wls-ca-text-muted);">' + esc(t('fw_unavailable_desc', 'Cloud Firewall cannot be activated while this server is not in an active ready state.')) + '</p>'
+                    + '</div>';
+                return;
+            }
+
+            var tpls = [
+                { key: 'basic', icon: 'fa-terminal', title: t('fw_tpl_basic', 'Basic (SSH + Ping)'), desc: t('fw_tpl_basic_desc', 'Allows SSH (22) and ICMP ping; blocks all other inbound ports.') },
+                { key: 'web', icon: 'fa-globe', title: t('fw_tpl_web', 'Web Server (SSH + HTTP/HTTPS)'), desc: t('fw_tpl_web_desc', 'Allows SSH (22), HTTP (80), HTTPS (443), and ICMP ping.') },
+                { key: 'windows', icon: 'fab fa-windows', title: t('fw_tpl_windows', 'Windows (RDP + Ping)'), desc: t('fw_tpl_windows_desc', 'Allows RDP (3389) and ICMP ping; blocks all other inbound ports.') },
+                { key: 'empty', icon: 'fa-lock', title: t('fw_tpl_empty', 'Strict (Block All Inbound)'), desc: t('fw_tpl_empty_desc', 'Starts with zero allow rules — add only your exact ports/IPs.') }
+            ];
+            var cards = '';
+            for (var i = 0; i < tpls.length; i++) {
+                var tp = tpls[i];
+                var icCls = tp.icon.indexOf('fab ') === 0 ? tp.icon : ('fas ' + tp.icon);
+                cards += '<div class="wls-ca-list-item" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">'
+                    + '<div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">'
+                    + '  <div class="wls-ca-card-icon" style="width:38px;height:38px;font-size:0.95rem;"><i class="' + icCls + '"></i></div>'
+                    + '  <div><strong style="display:block;font-size:0.88rem;">' + esc(tp.title) + '</strong><span style="font-size:0.78rem;color:var(--wls-ca-text-muted);">' + esc(tp.desc) + '</span></div>'
+                    + '</div>'
+                    + '<button type="button" class="wls-ca-btn wls-ca-btn-primary wls-ca-btn-sm" data-fw-enable-tpl="' + esc(tp.key) + '"><i class="fas fa-shield-alt"></i> ' + esc(t('fw_enable_btn', 'Enable')) + '</button>'
+                    + '</div>';
+            }
+
+            root.innerHTML = '<div class="wls-ca-card">'
+                + '<div style="margin-bottom:14px;">'
+                + '  <h4 style="margin:0 0 4px;font-size:0.98rem;font-weight:700;">' + esc(t('fw_enable_title', 'Activate Cloud Firewall Protection')) + '</h4>'
+                + '  <p style="margin:0;font-size:0.83rem;color:var(--wls-ca-text-muted);">' + esc(t('fw_enable_desc', 'Choose a starter profile to activate network-level inbound filtering for this server. You can customize all rules anytime.')) + '</p>'
+                + '</div>'
+                + cards
+                + '</div>';
+            return;
+        }
+
+        // Protected State
+        var g = d.group;
+        if (addBtn) { addBtn.style.display = d.can_edit ? 'inline-flex' : 'none'; addBtn.disabled = !g.can_add_rule; }
+        if (reapBtn) reapBtn.style.display = d.can_reapply ? 'inline-flex' : 'none';
+        if (disBtn) disBtn.style.display = d.can_edit ? 'inline-flex' : 'none';
+
+        var html = '';
+
+        if (d.shared_managed) {
+            html += '<div class="wls-ca-banner sev-info" style="margin-bottom:var(--wls-ca-gap);"><i class="fas fa-user-shield" style="margin-top:2px;"></i><span>' + esc(t('fw_managed_readonly', 'This firewall policy is managed by your hosting administrator and shown in read-only mode.')) + '</span></div>';
+        }
+        if (d.link_state && d.link_state !== 'active') {
+            html += '<div class="wls-ca-banner sev-warning" style="margin-bottom:var(--wls-ca-gap);"><i class="fas fa-exclamation-triangle" style="margin-top:2px;"></i><span>' + esc(d.link_state_label || d.link_state) + (d.link_message ? (' — ' + esc(d.link_message)) : '') + '</span></div>';
+        }
+        if (g.no_ssh) {
+            html += '<div class="wls-ca-banner sev-warning" style="margin-bottom:var(--wls-ca-gap);"><i class="fas fa-exclamation-triangle" style="margin-top:2px;"></i><span>' + esc(t('fw_no_ssh_warn', 'No SSH (TCP 22) allow rule is active. Linux SSH access may be blocked until you add an SSH rule.')) + '</span></div>';
+        }
+
+        // Policy summary & locked Port 25 card
+        var maxR = (d.limits && d.limits.max_rules) ? d.limits.max_rules : 50;
+        var stCls = d.link_state === 'active' ? 'wls-ca-badge-success' : 'wls-ca-badge-warning';
+        html += '<div class="wls-ca-card" style="margin-bottom:var(--wls-ca-gap);">'
+            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;">'
+            + '  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
+            + '    <span class="wls-ca-badge ' + stCls + '"><i class="fas fa-shield-alt"></i> ' + esc(d.link_state_label || d.link_state || t('active_badge', 'Active')) + '</span>'
+            + '    <span class="wls-ca-badge wls-ca-badge-neutral">' + esc(t('fw_default_drop', 'Default Inbound: DROP')) + '</span>'
+            + '    <span class="wls-ca-badge wls-ca-badge-accent wls-ca-tabular"><bdi class="wls-ca-ltr">' + esc(String(g.rules_count || 0) + ' / ' + String(maxR)) + '</bdi> ' + esc(t('fw_rules_word', 'Rules')) + '</span>'
+            + '  </div>'
+            + (d.client_ip ? ('<span style="font-size:0.78rem;color:var(--wls-ca-text-muted);">' + esc(t('fw_your_ip', 'Your IP')) + ': <bdi class="wls-ca-mono wls-ca-ltr" style="font-weight:700;color:var(--wls-ca-text);">' + esc(d.client_ip) + '</bdi></span>') : '')
+            + '</div>'
+            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:9px;background:var(--wls-ca-warning-soft);border:1px solid var(--wls-ca-warning-border);font-size:0.8rem;">'
+            + '  <span><i class="fas fa-lock" style="color:var(--wls-ca-warning);margin-inline-end:6px;"></i>' + esc(t('fw_smtp_locked', 'Outbound SMTP (TCP 25) is blocked at network level to prevent spam abuse.')) + '</span>'
+            + '  <span class="wls-ca-badge wls-ca-badge-warning wls-ca-mono wls-ca-ltr">OUT TCP 25 DROP</span>'
+            + '</div>'
+            + '</div>';
+
+        // Inbound Rules List (IPv4 + IPv6)
+        var allRules = ((g.rules && g.rules.ipv4) ? g.rules.ipv4 : []).concat((g.rules && g.rules.ipv6) ? g.rules.ipv6 : []);
+        html += '<div class="wls-ca-card">';
+        html += '<div class="wls-ca-card-head"><div class="wls-ca-card-title-wrap"><div class="wls-ca-card-icon"><i class="fas fa-list-ul"></i></div><div><h4 class="wls-ca-card-title">' + esc(t('fw_inbound_rules', 'Inbound Allow Rules (IN ACCEPT)')) + '</h4></div></div></div>';
+        if (!allRules.length) {
+            html += '<div style="text-align:center;padding:28px 14px;color:var(--wls-ca-text-muted);font-size:0.84rem;">' + esc(t('fw_no_rules', 'No inbound allow rules defined yet. All incoming connections are currently blocked.')) + '</div>';
+        } else {
+            for (var r = 0; r < allRules.length; r++) {
+                var rl = allRules[r];
+                var famBadge = Number(rl.family) === 6 ? 'wls-ca-badge-accent' : 'wls-ca-badge-neutral';
+                var protoTxt = String(rl.proto || '').toUpperCase() + (rl.port_display ? (' / ' + rl.port_display) : '');
+                html += '<div class="wls-ca-list-item" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">'
+                    + '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;flex:1;">'
+                    + '  <span class="wls-ca-badge ' + famBadge + ' wls-ca-ltr">IPv' + esc(rl.family) + '</span>'
+                    + '  <strong style="font-size:0.88rem;">' + esc(rl.label || rl.preset) + '</strong>'
+                    + '  <span class="wls-ca-badge wls-ca-badge-neutral wls-ca-mono wls-ca-ltr">' + esc(protoTxt) + '</span>'
+                    + '  <span class="wls-ca-mono wls-ca-ltr" style="font-size:0.8rem;color:var(--wls-ca-text-2);"><i class="fas fa-arrow-right" style="opacity:0.5;margin-inline-end:4px;"></i>' + esc(rl.source_display || rl.source || 'Any') + '</span>'
+                    + (rl.note ? ('<span style="font-size:0.76rem;color:var(--wls-ca-text-muted);">&bull; ' + esc(rl.note) + '</span>') : '')
+                    + '</div>'
+                    + (d.can_edit ? ('<button type="button" class="wls-ca-btn wls-ca-btn-danger-soft wls-ca-btn-sm" data-fw-del-rule="' + esc(rl.id) + '"><i class="fas fa-trash-alt"></i> ' + esc(t('delete', 'Delete')) + '</button>') : '')
+                    + '</div>';
+            }
+        }
+        html += '</div>';
+        root.innerHTML = html;
+    }
+
+    window.openClientFwRuleModal = function () {
+        document.getElementById('wlsFwFamily').value = '4';
+        document.getElementById('wlsFwPort').value = '';
+        document.getElementById('wlsFwSourceType').value = 'any';
+        document.getElementById('wlsFwSource').value = '';
+        document.getElementById('wlsFwNote').value = '';
+        window.onClientFwPresetChange();
+        window.onClientFwSourceChange();
+        document.getElementById('wlsClientFwRuleModal').classList.add('open');
+    };
+    window.closeClientFwRuleModal = function () {
+        var m = document.getElementById('wlsClientFwRuleModal');
+        if (m) m.classList.remove('open');
+    };
+    window.onClientFwPresetChange = function () {
+        var sel = document.getElementById('wlsFwPreset');
+        var opt = sel && sel.options[sel.selectedIndex];
+        var isCustom = opt && opt.getAttribute('data-custom') === '1';
+        var wrap = document.getElementById('wlsFwPortWrap');
+        if (wrap) wrap.style.display = isCustom ? '' : 'none';
+    };
+    window.onClientFwSourceChange = function () {
+        var st = (document.getElementById('wlsFwSourceType') || {}).value || 'any';
+        var wrap = document.getElementById('wlsFwCidrWrap');
+        if (wrap) wrap.style.display = (st === 'cidr') ? '' : 'none';
+    };
+    window.submitClientFwRule = function () {
+        var btn = document.getElementById('wlsFwSubmitRuleBtn');
+        if (btn) btn.disabled = true;
+        postAjax('addFirewallRule', {
+            family: document.getElementById('wlsFwFamily').value,
+            preset: document.getElementById('wlsFwPreset').value,
+            port: document.getElementById('wlsFwPort').value,
+            source_type: document.getElementById('wlsFwSourceType').value,
+            source: document.getElementById('wlsFwSource').value,
+            note: document.getElementById('wlsFwNote').value
+        }, function (st, resp) {
+            if (btn) btn.disabled = false;
+            if (st === 200 && resp && resp.success) {
+                window.closeClientFwRuleModal();
+                var msg = resp.message || t('fw_rule_added', 'Rule added.');
+                if (resp.data && resp.data.smtp_warning) msg += ' (' + t('fw_smtp_locked', 'Outbound SMTP TCP 25 remains blocked.') + ')';
+                showToast(msg, 'success');
+                window.loadClientFirewall(true);
+            } else {
+                showToast((resp && resp.error) || t('fw_action_error', 'Failed to add rule.'), 'error');
+            }
+        });
+    };
+    window.reapplyClientFirewall = function () {
+        showLoading(true);
+        postAjax('reapplyFirewall', null, function (st, resp) {
+            showLoading(false);
+            if (st === 200 && resp && resp.success) {
+                showToast(resp.message || t('fw_reapplied_ok', 'Firewall reapplied.'), 'success');
+                window.loadClientFirewall(true);
+            } else {
+                showToast((resp && resp.error) || t('fw_action_error', 'Failed to reapply firewall.'), 'error');
+            }
+        });
+    };
+    window.disableClientFirewall = function () {
+        openConfirmModal(t('fw_disable', 'Disable Firewall'), t('fw_confirm_disable', 'Disable Cloud Firewall and remove all custom rules for this server?'), t('fw_disable', 'Disable'), true, function () {
+            showLoading(true);
+            postAjax('disableFirewall', null, function (st, resp) {
+                showLoading(false);
+                if (st === 200 && resp && resp.success) {
+                    showToast(resp.message || t('fw_disabled_ok', 'Cloud Firewall disabled.'), 'success');
+                    window.loadClientFirewall(true);
+                } else {
+                    showToast((resp && resp.error) || t('fw_action_error', 'Failed to disable firewall.'), 'error');
+                }
+            });
+        });
+    };
+
     /* ---------- Network Interfaces & rDNS ---------- */
     window.openAddNetworkModal = function () { document.getElementById('addNetworkModal').classList.add('open'); };
     window.closeAddNetworkModal = function () { document.getElementById('addNetworkModal').classList.remove('open'); };
@@ -1855,6 +2189,38 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             });
             return;
         }
+        var fwDel = e.target.closest('#wls-ca-root [data-fw-del-rule]');
+        if (fwDel) {
+            var rid = fwDel.getAttribute('data-fw-del-rule');
+            openConfirmModal(t('delete', 'Delete'), t('fw_confirm_delete_rule', 'Delete this inbound firewall rule?'), t('delete', 'Delete'), true, function () {
+                showLoading(true);
+                postAjax('deleteFirewallRule', { rule_id: rid }, function (st, resp) {
+                    showLoading(false);
+                    if (st === 200 && resp && resp.success) {
+                        showToast(resp.message || t('fw_rule_deleted', 'Rule deleted.'), 'success');
+                        window.loadClientFirewall(true);
+                    } else {
+                        showToast((resp && resp.error) || t('fw_action_error', 'Firewall operation failed.'), 'error');
+                    }
+                });
+            });
+            return;
+        }
+        var fwEnBtn = e.target.closest('#wls-ca-root [data-fw-enable-tpl]');
+        if (fwEnBtn) {
+            var tplKey = fwEnBtn.getAttribute('data-fw-enable-tpl');
+            showLoading(true);
+            postAjax('enableFirewall', { template: tplKey }, function (st, resp) {
+                showLoading(false);
+                if (st === 200 && resp && resp.success) {
+                    showToast(resp.message || t('fw_enabled_ok', 'Cloud Firewall enabled!'), 'success');
+                    window.loadClientFirewall(true);
+                } else {
+                    showToast((resp && resp.error) || t('fw_action_error', 'Failed to enable Cloud Firewall.'), 'error');
+                }
+            });
+            return;
+        }
     });
 
     document.addEventListener('change', function (e) {
@@ -1877,6 +2243,7 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             window.closeHostnameModal();
             window.closeCreateSnapModal();
             window.closeAddNetworkModal();
+            window.closeClientFwRuleModal();
         }
     });
 

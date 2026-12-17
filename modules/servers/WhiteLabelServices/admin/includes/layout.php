@@ -95,6 +95,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'linked_services' => 'Linked Services',
             'pricing' => 'Products Manager',
             'order_manager' => 'Order Manager',
+            'firewall' => 'Cloud Firewall',
             'upgrades' => 'Upgrades',
             'notifications' => 'Notifications',
             'news' => 'News',
@@ -122,6 +123,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'linked_services' => 'Bağlı Hizmetler',
             'pricing' => 'Ürün & Lokasyon',
             'order_manager' => 'Order Manager',
+            'firewall' => 'Cloud Firewall',
             'upgrades' => 'Yükseltmeler',
             'notifications' => 'Bildirimler',
             'news' => 'Duyurular',
@@ -152,6 +154,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'items' => [
                 'pricing' => ['icon' => 'fas fa-cubes', 'label' => $t['pricing'], 'url' => 'pricing.php', 'count' => 0, 'warn' => false],
                 'order_manager' => ['icon' => 'fas fa-exchange-alt', 'label' => $t['order_manager'], 'url' => 'order_manager.php', 'count' => 0, 'warn' => false],
+                'firewall' => ['icon' => 'fas fa-shield-alt', 'label' => $t['firewall'], 'url' => 'firewall.php', 'count' => 0, 'warn' => false],
                 'linked_services' => ['icon' => 'fas fa-link', 'label' => $t['linked_services'], 'url' => 'linked_services.php', 'count' => $counts['linked_services'], 'warn' => false],
             ],
         ],
@@ -580,6 +583,26 @@ function wls_render_page_guide($pageKey, $lang = 'en') {
                     'Click "Add Funds" anytime or use the Wallet Runway card to top up exact upcoming renewal shortfalls.',
                     'Pay open WLS invoices directly with wallet credit, generate 24h shareable pay-links, or download PDFs.',
                     'Click any recent support ticket to jump straight into the conversation.',
+                ],
+            ],
+        ],
+        'firewall' => [
+            'tr' => [
+                'title' => 'Bu Sayfa Ne İşe Yarar? — Cloud Firewall',
+                'summary' => 'Tüm müşteri sunucularınız için bulut tabanlı güvenlik duvarı gruplarını, IPv4/IPv6 gelen izin kurallarını (IN ACCEPT) ve sunucu koruma haritasını yönetirsiniz.',
+                'points' => [
+                    'Varsayılan gelen politika DROP olarak çalışır; yalnızca tanımladığınız port ve IP/CIDR kurallarına izin verilir.',
+                    'Müşteriler kendi panellerinden tek tıkla sunucuya özel izole firewall açabilir; birden fazla sunucuya bağlı paylaşımlı gruplar müşteride salt-okunur görünür.',
+                    'Giden TCP 25 (SMTP) spam koruması gereği sistem düzeyinde kilitlidir; tek hesapta en fazla 50 grup, grup başına 50 kural desteklenir.',
+                ],
+            ],
+            'en' => [
+                'title' => 'What Is This Page For? — Cloud Firewall',
+                'summary' => 'Manage cluster-wide Cloud Firewall security groups, inbound IPv4/IPv6 allow rules (IN ACCEPT), and fleet server protection status across your WHMCS clients.',
+                'points' => [
+                    'Default inbound policy is DROP — only explicitly allowed services, ports, and IP/CIDR sources reach the VM.',
+                    'End-users can enable dedicated per-server firewall profiles safely isolated to their own VM; shared fleet groups appear read-only to clients.',
+                    'Outbound TCP 25 (SMTP) remains locked at cluster level; quota supports up to 50 groups per reseller and 50 rules per group.',
                 ],
             ],
         ],

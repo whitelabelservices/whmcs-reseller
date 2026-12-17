@@ -222,7 +222,7 @@ class WlsClientUiConfig {
         $out['density'] = in_array($density, ['comfortable', 'compact'], true) ? $density : $def['density'];
 
         $defaultTab = isset($input['default_tab']) ? strtolower(trim((string) $input['default_tab'])) : $def['default_tab'];
-        $allowedTabs = ['overview', 'performance', 'snapshots', 'network', 'storage', 'rebuild', 'settings'];
+        $allowedTabs = ['overview', 'performance', 'snapshots', 'firewall', 'network', 'storage', 'rebuild', 'settings'];
         $out['default_tab'] = in_array($defaultTab, $allowedTabs, true) ? $defaultTab : $def['default_tab'];
 
         $inColors = isset($input['colors']) && is_array($input['colors']) ? $input['colors'] : [];

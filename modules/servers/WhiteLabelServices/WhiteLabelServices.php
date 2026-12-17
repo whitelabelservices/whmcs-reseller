@@ -37,6 +37,9 @@ if (!class_exists('WlsFeaturePolicy')) {
 if (!class_exists('WlsVmMetrics')) {
     require_once __DIR__ . '/lib/WlsVmMetrics.php';
 }
+if (!class_exists('WlsCloudFirewall')) {
+    require_once __DIR__ . '/lib/WlsCloudFirewall.php';
+}
 if (!class_exists('WlsVmSnapshots')) {
     require_once __DIR__ . '/lib/WlsVmSnapshots.php';
 }
@@ -3800,6 +3803,12 @@ function WhiteLabelServices_ClientArea($params) {
             'createSnapshot' => 'can_snapshots',
             'rollbackSnapshot' => 'can_snapshots',
             'deleteSnapshot' => 'can_snapshots',
+            'getFirewall' => 'can_firewall',
+            'enableFirewall' => 'can_firewall',
+            'addFirewallRule' => 'can_firewall',
+            'deleteFirewallRule' => 'can_firewall',
+            'reapplyFirewall' => 'can_firewall',
+            'disableFirewall' => 'can_firewall',
         ];
         if (isset($actionPolicyMap[$requestedAction]) && class_exists('WlsFeaturePolicy') && !WlsFeaturePolicy::isAllowed($actionPolicyMap[$requestedAction], $policyPid)) {
             http_response_code(403);
@@ -4113,6 +4122,92 @@ function WhiteLabelServices_ClientArea($params) {
                     $response = ['success' => true, 'data' => $tRes];
                 } else {
                     $response = ['success' => false, 'error' => (string) ($tRes['error'] ?? 'Task lookup failed')];
+                }
+                break;
+
+            case 'getFirewall':
+                if (strtolower((string) ($params['status'] ?? '')) !== 'active') {
+                    $response = ['success' => false, 'error' => 'Cloud Firewall is available for active services only.'];
+                    break;
+                }
+                $fwRes = WlsCloudFirewall::getClientServiceFirewall($params);
+                if (!empty($fwRes['ok'])) {
+                    $response = ['success' => true, 'data' => $fwRes['data']];
+                } else {
+                    $response = ['success' => false, 'error' => (string) ($fwRes['error'] ?? 'Unable to load Cloud Firewall')];
+                }
+                break;
+
+            case 'enableFirewall':
+                if (strtolower((string) ($params['status'] ?? '')) !== 'active') {
+                    $response = ['success' => false, 'error' => 'Service is not active.'];
+                    break;
+                }
+                $fwTpl = trim((string) ($_POST['template'] ?? 'basic'));
+                $enRes = WlsCloudFirewall::clientEnableFirewall($params, $fwTpl);
+                if (!empty($enRes['ok'])) {
+                    $response = ['success' => true, 'data' => $enRes, 'message' => (string) ($enRes['message'] ?? 'Cloud Firewall enabled.')];
+                } else {
+                    $response = ['success' => false, 'code' => $enRes['error_code'] ?? '', 'error' => (string) ($enRes['error'] ?? 'Failed to enable Cloud Firewall')];
+                }
+                break;
+
+            case 'addFirewallRule':
+                if (strtolower((string) ($params['status'] ?? '')) !== 'active') {
+                    $response = ['success' => false, 'error' => 'Service is not active.'];
+                    break;
+                }
+                $arRes = WlsCloudFirewall::clientAddRule($params, [
+                    'family' => $_POST['family'] ?? 4,
+                    'preset' => $_POST['preset'] ?? '',
+                    'port' => $_POST['port'] ?? '',
+                    'source_type' => $_POST['source_type'] ?? 'any',
+                    'source' => $_POST['source'] ?? '',
+                    'note' => $_POST['note'] ?? '',
+                ]);
+                if (!empty($arRes['ok'])) {
+                    $response = ['success' => true, 'data' => $arRes, 'message' => (string) ($arRes['message'] ?? 'Rule added.')];
+                } else {
+                    $response = ['success' => false, 'code' => $arRes['error_code'] ?? '', 'error' => (string) ($arRes['error'] ?? 'Failed to add rule')];
+                }
+                break;
+
+            case 'deleteFirewallRule':
+                if (strtolower((string) ($params['status'] ?? '')) !== 'active') {
+                    $response = ['success' => false, 'error' => 'Service is not active.'];
+                    break;
+                }
+                $drRes = WlsCloudFirewall::clientDeleteRule($params, (int) ($_POST['rule_id'] ?? 0));
+                if (!empty($drRes['ok'])) {
+                    $response = ['success' => true, 'data' => $drRes, 'message' => (string) ($drRes['message'] ?? 'Rule deleted.')];
+                } else {
+                    $response = ['success' => false, 'code' => $drRes['error_code'] ?? '', 'error' => (string) ($drRes['error'] ?? 'Failed to delete rule')];
+                }
+                break;
+
+            case 'reapplyFirewall':
+                if (strtolower((string) ($params['status'] ?? '')) !== 'active') {
+                    $response = ['success' => false, 'error' => 'Service is not active.'];
+                    break;
+                }
+                $raRes = WlsCloudFirewall::clientReapplyFirewall($params);
+                if (!empty($raRes['ok'])) {
+                    $response = ['success' => true, 'data' => $raRes, 'message' => (string) ($raRes['message'] ?? 'Firewall reapplied.')];
+                } else {
+                    $response = ['success' => false, 'code' => $raRes['error_code'] ?? '', 'error' => (string) ($raRes['error'] ?? 'Failed to reapply firewall')];
+                }
+                break;
+
+            case 'disableFirewall':
+                if (strtolower((string) ($params['status'] ?? '')) !== 'active') {
+                    $response = ['success' => false, 'error' => 'Service is not active.'];
+                    break;
+                }
+                $disRes = WlsCloudFirewall::clientDisableFirewall($params);
+                if (!empty($disRes['ok'])) {
+                    $response = ['success' => true, 'data' => $disRes, 'message' => (string) ($disRes['message'] ?? 'Firewall disabled.')];
+                } else {
+                    $response = ['success' => false, 'code' => $disRes['error_code'] ?? '', 'error' => (string) ($disRes['error'] ?? 'Failed to disable firewall')];
                 }
                 break;
         }
@@ -5079,6 +5174,10 @@ function WhiteLabelServices_TerminateAccount(array $params) {
     $serviceId = (int) ($params['serviceid'] ?? 0);
     try {
         WLS_debugLog("Terminate - Terminating service: " . $serviceId);
+
+        if (class_exists('WlsCloudFirewall')) {
+            WlsCloudFirewall::cleanupOnServiceTerminate($params, $serviceId);
+        }
 
         $token = WLSTokenManager::getToken($params);
         if (!$token) {
