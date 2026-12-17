@@ -36,6 +36,11 @@ try {
         throw new RuntimeException('Service not found');
     }
 
+    if (class_exists('WlsFeaturePolicy') && !WlsFeaturePolicy::isAllowed('can_console', (int) ($params['packageid'] ?? 0))) {
+        http_response_code(403);
+        throw new RuntimeException('Console access is disabled for this plan');
+    }
+
     WhiteLabelServices_renderConsolePage($params);
 } catch (Throwable $e) {
     while (ob_get_level()) {

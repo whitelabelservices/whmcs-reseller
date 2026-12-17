@@ -88,6 +88,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'grp_ops' => 'Operations & Support',
             'grp_system' => 'System',
             'dashboard' => 'Dashboard',
+            'analytics' => 'P&L & MRR',
             'tickets' => 'Tickets',
             'ticket_management' => 'Ticket Queue',
             'cancel_management' => 'Cancellations',
@@ -113,6 +114,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'grp_ops' => 'Operasyon & Destek',
             'grp_system' => 'Sistem',
             'dashboard' => 'Kontrol Paneli',
+            'analytics' => 'Kâr & MRR',
             'tickets' => 'Destek Talepleri',
             'ticket_management' => 'Talep Kuyruğu',
             'cancel_management' => 'İptal Yönetimi',
@@ -140,6 +142,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'label' => $t['grp_overview'],
             'items' => [
                 'dashboard' => ['icon' => 'fas fa-th-large', 'label' => $t['dashboard'], 'url' => 'index.php', 'count' => 0, 'warn' => false],
+                'analytics' => ['icon' => 'fas fa-chart-pie', 'label' => $t['analytics'], 'url' => 'analytics.php', 'count' => 0, 'warn' => false],
             ],
         ],
         [
@@ -563,17 +566,37 @@ function wls_render_page_guide($pageKey, $lang = 'en') {
                 'summary' => 'Bayi hesabınızın özet komuta merkezidir. Kaç aktif sunucunuz olduğunu, bakiyenizi, borcunuzu ve son hareketleri tek bakışta görürsünüz.',
                 'points' => [
                     'Bakiyeniz azaldığında üstteki "Bakiye Yükle" ile anında bakiye faturası kesebilirsiniz.',
-                    'Son Faturalar tablosundan tek tıkla PDF fatura indirebilirsiniz.',
-                    'Bekleyen destek taleplerine tıklayıp doğrudan yanıt ekranına gidebilirsiniz.',
+                    'Son Faturalar tablosundan tek tıkla PDF fatura indirebilir, ödenmemiş faturaları kredinizle ödeyebilir veya 24 saatlik ödeme linki paylaşabilirsiniz.',
+                    'Cüzdan Ömrü (Runway) kartından 7/14/30 günlük yenileme yükümlülüklerinizi görüp eksik tutarı tek tıkla yükleyebilirsiniz.',
                 ],
             ],
             'en' => [
                 'title' => 'What Is This Page For? — Dashboard',
-                'summary' => 'Your reseller command center. See active servers, wallet credit, debt, recent invoices, and support tickets at a single glance.',
+                'summary' => 'Your reseller command center. See active servers, wallet credit, runway cashflow, recent invoices, and support tickets at a single glance.',
                 'points' => [
-                    'Click "Add Funds" anytime to top up your reseller wallet balance.',
-                    'Download official PDF invoices with one click from Recent Invoices.',
+                    'Click "Add Funds" anytime or use the Wallet Runway card to top up exact upcoming renewal shortfalls.',
+                    'Pay open WLS invoices directly with wallet credit, generate 24h shareable pay-links, or download PDFs.',
                     'Click any recent support ticket to jump straight into the conversation.',
+                ],
+            ],
+        ],
+        'analytics' => [
+            'tr' => [
+                'title' => 'Bu Sayfa Ne İşe Yarar? — Kâr, MRR & Teklif Simülatörü',
+                'summary' => 'Aktif WHMCS hizmetlerinizden elde ettiğiniz aylık geliri (MRR), WLS toptan maliyetinizle canlı karşılaştırarak lokasyon ve paket bazlı net kârınızı gösterir.',
+                'points' => [
+                    'Zararda veya düşük marjda kalan aktif müşteri hizmetlerini en üstte kırmızı/sarı rozetle anında yakalarsınız.',
+                    'Sağdaki Canlı Teklif Simülatörü ile yeni bir müşteri teklifi vermeden önce gerçek WLS maliyetini ve kârınızı görürsünüz.',
+                    '"CSV İndir" düğmesiyle muhasebe ve Excel raporlamanız için tüm verileri tek tıkla dışa aktarabilirsiniz.',
+                ],
+            ],
+            'en' => [
+                'title' => 'What Is This Page For? — P&L, MRR & Quote Simulator',
+                'summary' => 'Compares live WHMCS monthly recurring revenue (MRR) against your actual WLS wholesale costs per location, plan, and active service.',
+                'points' => [
+                    'Unprofitable or low-margin active services surface automatically at the top of the P&L breakdown.',
+                    'Use the Live Quote Simulator to check exact wholesale cost and gateway fees before quoting custom deals.',
+                    'Click "Export CSV" to download a full accounting snapshot for Excel or bookkeeping.',
                 ],
             ],
         ],

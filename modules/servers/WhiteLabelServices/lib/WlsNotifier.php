@@ -1,0 +1,285 @@
+<?php
+
+if (!defined('WHMCS')) {
+    die('This file cannot be accessed directly');
+}
+
+use WHMCS\Database\Capsule;
+
+class WlsNotifier {
+    const CONFIG_KEY = 'wls_notifier_config';
+
+    public static function defaultConfig() {
+        return [
+            'enabled' => false,
+            'slack_webhook' => '',
+            'discord_webhook' => '',
+            'telegram_bot_token' => '',
+            'telegram_chat_id' => '',
+            'custom_webhook_url' => '',
+            'custom_webhook_secret' => '',
+            'events' => [
+                'low_balance' => true,
+                'delayed_provision' => true,
+                'failed_upgrade' => true,
+                'cancel_request' => true,
+                'renewal_risk' => true,
+                'fx_drift' => true,
+                'auto_renew' => true,
+            ],
+        ];
+    }
+
+    public static function getConfig($decryptSecrets = true) {
+        $cfg = self::defaultConfig();
+        try {
+            if (!Capsule::schema()->hasTable('mod_wls_settings')) {
+                return $cfg;
+            }
+            $raw = Capsule::table('mod_wls_settings')
+                ->where('setting_key', self::CONFIG_KEY)
+                ->value('setting_value');
+            if (!is_string($raw) || trim($raw) === '') {
+                return $cfg;
+            }
+            $decoded = json_decode($raw, true);
+            if (!is_array($decoded)) {
+                return $cfg;
+            }
+            $cfg['enabled'] = !empty($decoded['enabled']);
+            $secretKeys = ['slack_webhook', 'discord_webhook', 'telegram_bot_token', 'custom_webhook_secret'];
+            foreach ($secretKeys as $sk) {
+                $val = (string) ($decoded[$sk] ?? '');
+                if ($decryptSecrets && $val !== '' && class_exists('WLSTokenManager')) {
+                    $val = (string) WLSTokenManager::decryptSecret($val);
+                }
+                $cfg[$sk] = $val;
+            }
+            $cfg['telegram_chat_id'] = trim((string) ($decoded['telegram_chat_id'] ?? ''));
+            $cfg['custom_webhook_url'] = trim((string) ($decoded['custom_webhook_url'] ?? ''));
+            if (isset($decoded['events']) && is_array($decoded['events'])) {
+                foreach ($cfg['events'] as $ek => $def) {
+                    $cfg['events'][$ek] = !empty($decoded['events'][$ek]);
+                }
+            }
+        } catch (Throwable $e) {
+        }
+        return $cfg;
+    }
+
+    public static function saveConfig(array $input) {
+        if (class_exists('WLSTokenManager')) {
+            WLSTokenManager::ensureTablesExist();
+        }
+        $existing = self::getConfig(true);
+        $out = self::defaultConfig();
+        $out['enabled'] = !empty($input['enabled']);
+
+        $keepOrSet = function ($key) use ($input, $existing) {
+            if (!array_key_exists($key, $input)) {
+                return $existing[$key] ?? '';
+            }
+            $v = trim((string) $input[$key]);
+            if ($v === '__KEEP__') {
+                return $existing[$key] ?? '';
+            }
+            return $v;
+        };
+
+        $slack = $keepOrSet('slack_webhook');
+        $discord = $keepOrSet('discord_webhook');
+        $tgTok = $keepOrSet('telegram_bot_token');
+        $customUrl = trim((string) ($input['custom_webhook_url'] ?? ($existing['custom_webhook_url'] ?? '')));
+        $customSec = $keepOrSet('custom_webhook_secret');
+        $tgChat = trim((string) ($input['telegram_chat_id'] ?? ($existing['telegram_chat_id'] ?? '')));
+
+        // Validate HTTPS URLs strictly
+        foreach ([&$slack, &$discord, &$customUrl] as &$u) {
+            if ($u !== '' && !self::isSafeWebhookUrl($u)) {
+                $u = '';
+            }
+        }
+        unset($u);
+
+        $enc = function ($val) {
+            if ($val === '') return '';
+            return class_exists('WLSTokenManager') ? (string) WLSTokenManager::encryptSecret($val) : $val;
+        };
+
+        $out['slack_webhook'] = $enc($slack);
+        $out['discord_webhook'] = $enc($discord);
+        $out['telegram_bot_token'] = $enc($tgTok);
+        $out['telegram_chat_id'] = $tgChat;
+        $out['custom_webhook_url'] = $customUrl;
+        $out['custom_webhook_secret'] = $enc($customSec);
+
+        foreach ($out['events'] as $ek => $def) {
+            $out['events'][$ek] = isset($input['events'][$ek]) ? !empty($input['events'][$ek]) : false;
+        }
+
+        Capsule::table('mod_wls_settings')->updateOrInsert(
+            ['setting_key' => self::CONFIG_KEY],
+            ['setting_value' => json_encode($out, JSON_UNESCAPED_SLASHES), 'updated_at' => date('Y-m-d H:i:s')]
+        );
+        return true;
+    }
+
+    public static function isSafeWebhookUrl($url) {
+        $url = trim((string) $url);
+        if ($url === '' || !filter_var($url, FILTER_VALIDATE_URL)) {
+            return false;
+        }
+        $parts = parse_url($url);
+        if (!$parts || strtolower((string) ($parts['scheme'] ?? '')) !== 'https') {
+            return false;
+        }
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        if ($host === '' || $host === 'localhost' || substr($host, -6) === '.local') {
+            return false;
+        }
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            return (bool) filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+        }
+        return true;
+    }
+
+    public static function notify($eventKey, $title, $message, $severity = 'info', array $context = [], $cooldownSeconds = 300) {
+        try {
+            $cfg = self::getConfig(true);
+            if (empty($cfg['enabled']) && $eventKey !== 'test') {
+                return ['sent' => 0, 'skipped' => 'disabled'];
+            }
+            if ($eventKey !== 'test' && empty($cfg['events'][$eventKey])) {
+                return ['sent' => 0, 'skipped' => 'event_disabled'];
+            }
+
+            // Cooldown deduplication for automated cron events
+            if ($eventKey !== 'test' && $cooldownSeconds > 0 && Capsule::schema()->hasTable('mod_wls_settings')) {
+                $dedupeKey = 'wls_alert_cd_' . substr(md5($eventKey . '|' . $title), 0, 16);
+                $lastSent = Capsule::table('mod_wls_settings')->where('setting_key', $dedupeKey)->value('setting_value');
+                if ($lastSent && strtotime((string) $lastSent) && (time() - strtotime((string) $lastSent)) < $cooldownSeconds) {
+                    return ['sent' => 0, 'skipped' => 'cooldown'];
+                }
+                Capsule::table('mod_wls_settings')->updateOrInsert(
+                    ['setting_key' => $dedupeKey],
+                    ['setting_value' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]
+                );
+            }
+
+            $results = [];
+            $sent = 0;
+            $sevTag = strtoupper((string) $severity);
+            $emoji = $severity === 'error' ? '🚨' : ($severity === 'warning' ? '⚠️' : ($severity === 'success' ? '✅' : 'ℹ️'));
+            $plainText = $emoji . ' [WLS ' . $sevTag . '] ' . $title . "\n" . $message;
+
+            // 1. Slack Incoming Webhook
+            if ($cfg['slack_webhook'] !== '' && self::isSafeWebhookUrl($cfg['slack_webhook'])) {
+                $color = $severity === 'error' ? '#ef4444' : ($severity === 'warning' ? '#f59e0b' : ($severity === 'success' ? '#10b981' : '#6366f1'));
+                $ok = self::postJson($cfg['slack_webhook'], [
+                    'text' => $plainText,
+                    'attachments' => [[
+                        'color' => $color,
+                        'title' => $title,
+                        'text' => $message,
+                        'footer' => 'WLS Reseller Panel',
+                        'ts' => time(),
+                    ]],
+                ]);
+                $results['slack'] = $ok;
+                if ($ok) $sent++;
+            }
+
+            // 2. Discord Webhook
+            if ($cfg['discord_webhook'] !== '' && self::isSafeWebhookUrl($cfg['discord_webhook'])) {
+                $decColor = $severity === 'error' ? 15680580 : ($severity === 'warning' ? 16096779 : ($severity === 'success' ? 1096065 : 6514417));
+                $ok = self::postJson($cfg['discord_webhook'], [
+                    'content' => null,
+                    'embeds' => [[
+                        'title' => $emoji . ' ' . $title,
+                        'description' => substr((string) $message, 0, 3800),
+                        'color' => $decColor,
+                        'timestamp' => gmdate('c'),
+                        'footer' => ['text' => 'WLS Reseller Panel'],
+                    ]],
+                ]);
+                $results['discord'] = $ok;
+                if ($ok) $sent++;
+            }
+
+            // 3. Telegram Bot API
+            if ($cfg['telegram_bot_token'] !== '' && $cfg['telegram_chat_id'] !== '') {
+                $tgUrl = 'https://api.telegram.org/bot' . rawurlencode($cfg['telegram_bot_token']) . '/sendMessage';
+                $ok = self::postJson($tgUrl, [
+                    'chat_id' => $cfg['telegram_chat_id'],
+                    'text' => substr($plainText, 0, 3900),
+                    'disable_web_page_preview' => true,
+                ]);
+                $results['telegram'] = $ok;
+                if ($ok) $sent++;
+            }
+
+            // 4. Custom Signed JSON Webhook (HMAC-SHA256)
+            if ($cfg['custom_webhook_url'] !== '' && self::isSafeWebhookUrl($cfg['custom_webhook_url'])) {
+                $payload = [
+                    'event' => (string) $eventKey,
+                    'severity' => (string) $severity,
+                    'title' => (string) $title,
+                    'message' => (string) $message,
+                    'context' => $context,
+                    'timestamp' => gmdate('c'),
+                ];
+                $jsonBody = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                $extraHeaders = [];
+                if ($cfg['custom_webhook_secret'] !== '' && is_string($jsonBody)) {
+                    $sig = hash_hmac('sha256', $jsonBody, $cfg['custom_webhook_secret']);
+                    $extraHeaders[] = 'X-WLS-Signature: sha256=' . $sig;
+                }
+                $ok = self::postJson($cfg['custom_webhook_url'], $payload, $extraHeaders);
+                $results['webhook'] = $ok;
+                if ($ok) $sent++;
+            }
+
+            return ['sent' => $sent, 'channels' => $results];
+        } catch (Throwable $e) {
+            if (function_exists('WLS_debugLog')) {
+                WLS_debugLog('WlsNotifier error: ' . $e->getMessage());
+            }
+            return ['sent' => 0, 'error' => $e->getMessage()];
+        }
+    }
+
+    private static function postJson($url, array $payload, array $extraHeaders = []) {
+        $host = parse_url($url, PHP_URL_HOST);
+        if (!$host) return false;
+        $ips = @gethostbynamel($host);
+        if (is_array($ips) && !empty($ips)) {
+            foreach ($ips as $ip) {
+                if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                    return false;
+                }
+            }
+        }
+        $body = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (!is_string($body)) return false;
+
+        $ch = curl_init($url);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        if (defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 8);
+        $headers = array_merge(['Content-Type: application/json', 'Accept: application/json'], $extraHeaders);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+        curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+        return ($err === '' && $code >= 200 && $code < 300);
+    }
+}

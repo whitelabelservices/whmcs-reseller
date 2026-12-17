@@ -86,6 +86,24 @@ $t = [
     'audit_empty' => $lang === 'tr' ? 'Bu hizmet için henüz kayıtlı işlem geçmişi yok.' : 'No recorded actions for this service yet.',
     'iss_due_soon' => $lang === 'tr' ? 'WLS bitişine kalan gün: ' : 'WLS days remaining: ',
     'iss_due_drift' => $lang === 'tr' ? 'WHMCS ↔ WLS tarih sapması (gün): ' : 'WHMCS ↔ WLS due date drift (days): ',
+    'bulk_selected' => $lang === 'tr' ? 'seçili' : 'selected',
+    'bulk_sync' => $lang === 'tr' ? 'Toplu Senkronla' : 'Bulk Sync',
+    'bulk_reconcile' => $lang === 'tr' ? 'Toplu Güç Eşitle' : 'Bulk Reconcile',
+    'bulk_clear' => $lang === 'tr' ? 'Seçimi Temizle' : 'Clear',
+    'confirm_bulk_reconcile' => $lang === 'tr' ? 'Seçili tüm hizmetlerin WLS VM güç durumu WHMCS durumuna (Active=Start / Suspended=Stop) göre topluca hizalansın mı?' : 'Align live WLS VM power state for all selected services to match their WHMCS status?',
+    'btn_sync_cycle' => $lang === 'tr' ? 'Döngüyü Eşitle' : 'Sync Cycle',
+    'confirm_sync_cycle' => $lang === 'tr' ? 'WLS Portal fatura döngüsü WHMCS hizmetinin mevcut döngüsüne göre güncellensin mi?' : 'Update WLS Portal billing cycle to match this WHMCS service cycle?',
+    'import_btn' => $lang === 'tr' ? 'WHMCS\'e Aktar' : 'Import to WHMCS',
+    'cancel_orphan_btn' => $lang === 'tr' ? 'WLS\'te İptal' : 'Cancel on WLS',
+    'import_modal_title' => $lang === 'tr' ? 'Eşleşmemiş WLS Servisini WHMCS\'e Aktar' : 'Import Orphan WLS Service into WHMCS',
+    'import_client' => $lang === 'tr' ? 'WHMCS Müşterisi' : 'WHMCS Client',
+    'import_product' => $lang === 'tr' ? 'WLS Ürün Paketi' : 'WLS Product Package',
+    'import_domain' => $lang === 'tr' ? 'Hostname / Domain' : 'Hostname / Domain',
+    'import_amount' => $lang === 'tr' ? 'Satış Tutarı' : 'Recurring Amount',
+    'import_cycle' => $lang === 'tr' ? 'Fatura Döngüsü' : 'Billing Cycle',
+    'import_due' => $lang === 'tr' ? 'Sonraki Bitiş Tarihi' : 'Next Due Date',
+    'import_save' => $lang === 'tr' ? 'WHMCS Hizmeti Oluştur & Bağla' : 'Create WHMCS Service & Link',
+    'confirm_cancel_orphan' => $lang === 'tr' ? 'DİKKAT: Bu eşleşmemiş WLS servisi (#ID) için WLS Portal üzerinden dönem sonu iptal talebi gönderilecek. Devam edilsin mi?' : 'WARNING: Submit an end-of-period cancellation request on WLS Portal for orphan service #ID?',
 ];
 
 $extraStyles = '
@@ -269,10 +287,28 @@ $extraStyles = '
                 <input type="text" id="omSearch" class="wls-input" style="max-width:290px;" placeholder="<?= wls_e($t['search_ph']) ?>" oninput="renderOmTable()">
             </div>
 
+            <div id="omBulkBar" style="display:none;margin-bottom:14px;padding:10px 14px;border-radius:11px;background:var(--wls-accent-soft);border:1px solid var(--wls-accent-border);align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                <div style="font-size:0.84rem;font-weight:700;color:var(--wls-accent-text);">
+                    <i class="fas fa-check-square"></i> <span id="omBulkCount">0</span> <?= wls_e($t['bulk_selected']) ?>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="wls-btn wls-btn-primary wls-btn-sm" id="btnBulkSync" onclick="runBulkOmAction('bulk_sync', this)">
+                        <i class="fas fa-sync"></i> <?= wls_e($t['bulk_sync']) ?>
+                    </button>
+                    <button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" id="btnBulkReconcile" onclick="runBulkOmAction('bulk_reconcile', this)">
+                        <i class="fas fa-sliders-h"></i> <?= wls_e($t['bulk_reconcile']) ?>
+                    </button>
+                    <button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" onclick="clearOmSelection()">
+                        <i class="fas fa-times"></i> <?= wls_e($t['bulk_clear']) ?>
+                    </button>
+                </div>
+            </div>
+
             <div class="table-responsive">
                 <table class="wls-table">
                     <thead>
                         <tr>
+                            <th style="width:34px;text-align:center;"><input type="checkbox" id="omSelectAll" onchange="toggleAllOmRows(this.checked)"></th>
                             <th><?= wls_e($t['th_whmcs']) ?></th>
                             <th><?= wls_e($t['th_wls']) ?></th>
                             <th><?= wls_e($t['th_vm']) ?></th>
@@ -281,7 +317,7 @@ $extraStyles = '
                         </tr>
                     </thead>
                     <tbody id="omTableBody">
-                        <tr><td colspan="5"><div class="wls-skeleton" style="height:44px;margin:8px 0;"></div><div class="wls-skeleton" style="height:44px;"></div></td></tr>
+                        <tr><td colspan="6"><div class="wls-skeleton" style="height:44px;margin:8px 0;"></div><div class="wls-skeleton" style="height:44px;"></div></td></tr>
                     </tbody>
                 </table>
             </div>
@@ -303,6 +339,7 @@ $extraStyles = '
                             <th>Status</th>
                             <th>Billing / Total</th>
                             <th>Next Due</th>
+                            <th style="text-align:right;"><?= wls_e($t['th_actions']) ?></th>
                         </tr>
                     </thead>
                     <tbody id="omOrphanBody"></tbody>
@@ -374,10 +411,67 @@ $extraStyles = '
         </div>
     </div>
 
+    <!-- Import Orphan WLS Service Modal -->
+    <div class="wls-modal-backdrop" id="omImportOrphanModal" onclick="if(event.target===this) closeImportOrphanModal()">
+        <div class="wls-modal-panel">
+            <div class="wls-modal-head">
+                <h3><i class="fas fa-file-import" style="color:var(--wls-emerald);"></i> <?= wls_e($t['import_modal_title']) ?></h3>
+                <button type="button" class="wls-modal-close" onclick="closeImportOrphanModal()"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="wls-modal-body">
+                <input type="hidden" id="importOrphanWlsId" value="">
+                <div id="importOrphanSummary" class="wls-alert wls-alert-info" style="margin-bottom:14px;"></div>
+                <div class="wls-form-group">
+                    <label for="importOrphanClient"><?= wls_e($t['import_client']) ?></label>
+                    <select id="importOrphanClient"></select>
+                </div>
+                <div class="wls-form-group">
+                    <label for="importOrphanProduct"><?= wls_e($t['import_product']) ?></label>
+                    <select id="importOrphanProduct"></select>
+                </div>
+                <div class="wls-grid-2" style="gap:12px;">
+                    <div class="wls-form-group">
+                        <label for="importOrphanDomain"><?= wls_e($t['import_domain']) ?></label>
+                        <input type="text" id="importOrphanDomain" placeholder="vps.example.com">
+                    </div>
+                    <div class="wls-form-group">
+                        <label for="importOrphanAmount"><?= wls_e($t['import_amount']) ?></label>
+                        <input type="number" step="0.01" min="0" id="importOrphanAmount" class="wls-tabular">
+                    </div>
+                </div>
+                <div class="wls-grid-2" style="gap:12px;">
+                    <div class="wls-form-group">
+                        <label for="importOrphanCycle"><?= wls_e($t['import_cycle']) ?></label>
+                        <select id="importOrphanCycle">
+                            <option value="Monthly">Monthly</option>
+                            <option value="Quarterly">Quarterly</option>
+                            <option value="Semi-Annually">Semi-Annually</option>
+                            <option value="Annually">Annually</option>
+                            <option value="Biennially">Biennially</option>
+                            <option value="Triennially">Triennially</option>
+                        </select>
+                    </div>
+                    <div class="wls-form-group">
+                        <label for="importOrphanDue"><?= wls_e($t['import_due']) ?></label>
+                        <input type="date" id="importOrphanDue" class="wls-tabular">
+                    </div>
+                </div>
+            </div>
+            <div class="wls-modal-foot">
+                <button type="button" class="wls-btn wls-btn-secondary" onclick="closeImportOrphanModal()"><?= wls_e($t['close']) ?></button>
+                <button type="button" class="wls-btn wls-btn-success" id="btnConfirmImportOrphan" onclick="submitImportOrphan()">
+                    <i class="fas fa-check"></i> <?= wls_e($t['import_save']) ?>
+                </button>
+            </div>
+        </div>
+    </div>
+
 <script>
 var omLang = <?= json_encode($t, JSON_UNESCAPED_UNICODE) ?>;
 var omData = { items: [], orphan_portal: [], all_portal_services: [], summary: {}, api: {} };
 var omFilter = 'all';
+var omSelectedIds = {};
+var omImportTargetsCache = null;
 
 function statusBadge(st) {
     var s = String(st || '').toLowerCase().trim();
@@ -502,11 +596,14 @@ function renderOmTable() {
     });
 
     if (!rows.length) {
-        $('#omTableBody').html('<tr><td colspan="5" style="text-align:center;padding:42px;color:var(--wls-text-muted);">' + wlsEsc(omLang.no_items) + '</td></tr>');
+        $('#omTableBody').html('<tr><td colspan="6" style="text-align:center;padding:42px;color:var(--wls-text-muted);">' + wlsEsc(omLang.no_items) + '</td></tr>');
+        updateOmBulkBar();
         return;
     }
 
     var html = rows.map(function(it) {
+        var isChecked = !!omSelectedIds[it.service_id];
+        var checkCell = '<td style="text-align:center;"><input type="checkbox" class="om-row-cb" data-sid="' + it.service_id + '"' + (isChecked ? ' checked' : '') + ' onchange="toggleOmRow(' + it.service_id + ', this.checked)"></td>';
         var portal = it.wls.portal;
         var whmcsHtml = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
             + '<strong class="wls-tabular">#' + it.service_id + '</strong> '
@@ -554,26 +651,33 @@ function renderOmTable() {
         }
         acts += '</div>';
 
-        return '<tr><td>' + whmcsHtml + '</td><td>' + wlsHtml + '</td><td>' + vmHtml + '</td><td>' + autoHtml + '</td><td>' + acts + '</td></tr>';
+        return '<tr>' + checkCell + '<td>' + whmcsHtml + '</td><td>' + wlsHtml + '</td><td>' + vmHtml + '</td><td>' + autoHtml + '</td><td>' + acts + '</td></tr>';
     }).join('');
 
     $('#omTableBody').html(html);
+    updateOmBulkBar();
 }
 
 function renderOrphanTable() {
     var list = omData.orphan_portal || [];
     if (!list.length) {
-        $('#omOrphanBody').html('<tr><td colspan="6" style="text-align:center;padding:42px;color:var(--wls-emerald);"><i class="fas fa-check-circle" style="margin-right:6px;"></i>' + wlsEsc(omLang.no_orphans) + '</td></tr>');
+        $('#omOrphanBody').html('<tr><td colspan="7" style="text-align:center;padding:42px;color:var(--wls-emerald);"><i class="fas fa-check-circle" style="margin-right:6px;"></i>' + wlsEsc(omLang.no_orphans) + '</td></tr>');
         return;
     }
     var html = list.map(function(p) {
+        var idStr = String(p.id || '');
+        var acts = '<div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;">'
+            + '<button type="button" class="wls-btn wls-btn-success wls-btn-sm" onclick="openImportOrphanModal(\'' + wlsEsc(idStr) + '\')"><i class="fas fa-file-import"></i> ' + wlsEsc(omLang.import_btn) + '</button>'
+            + '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm" onclick="cancelOrphanService(\'' + wlsEsc(idStr) + '\', this)"><i class="fas fa-ban"></i> ' + wlsEsc(omLang.cancel_orphan_btn) + '</button>'
+            + '</div>';
         return '<tr>'
-            + '<td class="wls-tabular"><code>#' + wlsEsc(p.id) + '</code></td>'
+            + '<td class="wls-tabular"><code>#' + wlsEsc(idStr) + '</code></td>'
             + '<td style="font-weight:600;">' + wlsEsc(p.domain || '—') + '</td>'
             + '<td>' + wlsEsc(p.name || '—') + '</td>'
             + '<td>' + statusBadge(p.status) + '</td>'
             + '<td class="wls-tabular">' + wlsEsc(p.billingcycle || '') + ' &bull; <strong>' + wlsEsc(p.total || '0') + '</strong></td>'
             + '<td class="wls-tabular" style="color:var(--wls-text-secondary);">' + wlsEsc(p.next_due || '—') + '</td>'
+            + '<td>' + acts + '</td>'
             + '</tr>';
     }).join('');
     $('#omOrphanBody').html(html);
@@ -667,6 +771,7 @@ function openInspectModal(sid) {
         }
         if (it.whmcs_status === 'Active') {
             foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="confirmOmIntervention(\'renew_wls\', ' + it.service_id + ', omLang.confirm_renew, this)"><i class="fas fa-redo"></i> ' + wlsEsc(omLang.btn_renew_wls) + '</button>';
+            foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="syncServiceCycle(' + it.service_id + ', this)"><i class="fas fa-calendar-check"></i> ' + wlsEsc(omLang.btn_sync_cycle) + '</button>';
         }
         foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="runOmAction(\'check_provision\', ' + it.service_id + ', this)"><i class="fas fa-heartbeat"></i> ' + wlsEsc(omLang.check) + '</button>';
         foot += '<button type="button" class="wls-btn wls-btn-primary" onclick="runOmAction(\'sync_vm\', ' + it.service_id + ', this)"><i class="fas fa-sync"></i> ' + wlsEsc(omLang.sync) + '</button>';
@@ -781,8 +886,199 @@ function runOmAction(action, sid, btnEl) {
     });
 }
 
+function toggleOmRow(sid, checked) {
+    if (checked) omSelectedIds[sid] = true;
+    else delete omSelectedIds[sid];
+    updateOmBulkBar();
+}
+
+function toggleAllOmRows(checked) {
+    document.querySelectorAll('.om-row-cb').forEach(function(cb) {
+        var sid = Number(cb.getAttribute('data-sid'));
+        cb.checked = checked;
+        if (checked) omSelectedIds[sid] = true;
+        else delete omSelectedIds[sid];
+    });
+    updateOmBulkBar();
+}
+
+function clearOmSelection() {
+    omSelectedIds = {};
+    var allCb = document.getElementById('omSelectAll');
+    if (allCb) allCb.checked = false;
+    document.querySelectorAll('.om-row-cb').forEach(function(cb) { cb.checked = false; });
+    updateOmBulkBar();
+}
+
+function updateOmBulkBar() {
+    var ids = Object.keys(omSelectedIds);
+    var bar = document.getElementById('omBulkBar');
+    if (!bar) return;
+    if (ids.length > 0) {
+        bar.style.display = 'flex';
+        $('#omBulkCount').text(ids.length);
+    } else {
+        bar.style.display = 'none';
+    }
+}
+
+function runBulkOmAction(action, btnEl) {
+    var ids = Object.keys(omSelectedIds).map(Number).filter(Boolean);
+    if (!ids.length) return;
+    if (action === 'bulk_reconcile' && !window.confirm(omLang.confirm_bulk_reconcile)) return;
+    var $b = $(btnEl);
+    var orig = $b.html();
+    $b.prop('disabled', true).html('<i class="fas fa-spinner fa-spin"></i>');
+    $.post('ajax/order_manager.php', { action: action, service_ids: ids.join(',') }, function(res) {
+        $b.prop('disabled', false).html(orig);
+        if (res && res.status === 'success') {
+            if (window.wlsToast) wlsToast(res.message || 'Done', 'success');
+            clearOmSelection();
+            loadOrderManager();
+        } else {
+            if (window.wlsToast) wlsToast((res && res.message) || 'Bulk action failed', 'error');
+        }
+    }, 'json').fail(function() {
+        $b.prop('disabled', false).html(orig);
+        if (window.wlsToast) wlsToast('Connection error', 'error');
+    });
+}
+
+function mapWhmcsCycleToWls(cycle) {
+    var c = String(cycle || '').toLowerCase();
+    if (c.indexOf('quarter') !== -1) return 'q';
+    if (c.indexOf('semi') !== -1) return 's';
+    if (c.indexOf('bienn') !== -1) return 'b';
+    if (c.indexOf('trienn') !== -1) return 't';
+    if (c.indexOf('annual') !== -1) return 'a';
+    return 'm';
+}
+
+function syncServiceCycle(sid, btnEl) {
+    var it = findItem(sid);
+    if (!it) return;
+    if (!window.confirm(omLang.confirm_sync_cycle)) return;
+    var code = mapWhmcsCycleToWls(it.billingcycle);
+    var $b = $(btnEl);
+    $b.prop('disabled', true);
+    $.post('ajax/billing_actions.php', { action: 'change_cycle', service_id: sid, wls_service_id: it.wls.service_id || '', cycle: code }, function(res) {
+        $b.prop('disabled', false);
+        if (res && res.status === 'success') {
+            if (window.wlsToast) wlsToast(res.message || 'Cycle synced', 'success');
+            closeInspectModal();
+            loadOrderManager();
+        } else {
+            if (window.wlsToast) wlsToast((res && res.message) || 'Cycle sync failed', 'error');
+        }
+    }, 'json').fail(function() {
+        $b.prop('disabled', false);
+        if (window.wlsToast) wlsToast('Connection error', 'error');
+    });
+}
+
+function populateImportTargets(cb) {
+    if (omImportTargetsCache) {
+        cb(omImportTargetsCache);
+        return;
+    }
+    $.post('ajax/order_manager.php', { action: 'import_targets' }, function(res) {
+        if (res && res.status === 'success') {
+            omImportTargetsCache = res;
+            cb(res);
+        } else {
+            if (window.wlsToast) wlsToast((res && res.message) || 'Failed to load clients/products', 'error');
+        }
+    }, 'json').fail(function() {
+        if (window.wlsToast) wlsToast('Connection error', 'error');
+    });
+}
+
+function openImportOrphanModal(wlsId) {
+    var p = (omData.orphan_portal || []).find(function(x) { return String(x.id) === String(wlsId); });
+    if (!p) return;
+    $('#importOrphanWlsId').val(p.id);
+    $('#importOrphanSummary').html('<i class="fas fa-cloud"></i> <span>WLS <strong>#' + wlsEsc(p.id) + '</strong> — ' + wlsEsc(p.name || '') + ' (' + wlsEsc(p.status || '') + ')</span>');
+    $('#importOrphanDomain').val(p.domain || ('vps-' + p.id + '.local'));
+    $('#importOrphanAmount').val(parseFloat(p.total || 0).toFixed(2));
+    var dueStr = String(p.next_due || '').slice(0, 10);
+    $('#importOrphanDue').val(/^\d{4}-\d{2}-\d{2}$/.test(dueStr) ? dueStr : '');
+    var cyc = String(p.billingcycle || 'Monthly');
+    if ($('#importOrphanCycle option[value="' + cyc + '"]').length) {
+        $('#importOrphanCycle').val(cyc);
+    } else {
+        $('#importOrphanCycle').val('Monthly');
+    }
+    $('#importOrphanClient').html('<option value="">Loading...</option>');
+    $('#importOrphanProduct').html('<option value="">Loading...</option>');
+    $('#omImportOrphanModal').addClass('open');
+
+    populateImportTargets(function(data) {
+        var cOpts = (data.clients || []).map(function(c) {
+            return '<option value="' + c.id + '">#' + c.id + ' — ' + wlsEsc(c.name) + ' (' + wlsEsc(c.email) + ')</option>';
+        }).join('');
+        var pOpts = (data.products || []).map(function(pr) {
+            return '<option value="' + pr.id + '">#' + pr.id + ' — ' + wlsEsc(pr.name) + '</option>';
+        }).join('');
+        $('#importOrphanClient').html(cOpts || '<option value="">No active clients</option>');
+        $('#importOrphanProduct').html(pOpts || '<option value="">No WLS products</option>');
+    });
+}
+
+function closeImportOrphanModal() {
+    $('#omImportOrphanModal').removeClass('open');
+}
+
+function submitImportOrphan() {
+    var payload = {
+        action: 'import_orphan',
+        wls_service_id: $('#importOrphanWlsId').val(),
+        client_id: $('#importOrphanClient').val(),
+        product_id: $('#importOrphanProduct').val(),
+        domain: $('#importOrphanDomain').val(),
+        amount: $('#importOrphanAmount').val(),
+        billingcycle: $('#importOrphanCycle').val(),
+        nextduedate: $('#importOrphanDue').val()
+    };
+    if (!payload.wls_service_id || !payload.client_id || !payload.product_id) {
+        if (window.wlsToast) wlsToast('Please select client and product', 'error');
+        return;
+    }
+    var $btn = $('#btnConfirmImportOrphan').prop('disabled', true);
+    $.post('ajax/order_manager.php', payload, function(res) {
+        $btn.prop('disabled', false);
+        if (res && res.status === 'success') {
+            if (window.wlsToast) wlsToast(res.message || 'Imported', 'success');
+            closeImportOrphanModal();
+            loadOrderManager();
+        } else {
+            if (window.wlsToast) wlsToast((res && res.message) || 'Import failed', 'error');
+        }
+    }, 'json').fail(function() {
+        $btn.prop('disabled', false);
+        if (window.wlsToast) wlsToast('Connection error', 'error');
+    });
+}
+
+function cancelOrphanService(wlsId, btnEl) {
+    var msg = omLang.confirm_cancel_orphan.replace('#ID', '#' + wlsId);
+    if (!window.confirm(msg)) return;
+    var $b = $(btnEl).prop('disabled', true);
+    $.post('ajax/order_manager.php', { action: 'cancel_orphan', wls_service_id: wlsId, immediate: 0 }, function(res) {
+        $b.prop('disabled', false);
+        if (res && res.status === 'success') {
+            if (window.wlsToast) wlsToast(res.message || 'Cancellation requested', 'success');
+            loadOrderManager();
+        } else {
+            if (window.wlsToast) wlsToast((res && res.message) || 'Cancel failed', 'error');
+        }
+    }, 'json').fail(function() {
+        $b.prop('disabled', false);
+        if (window.wlsToast) wlsToast('Connection error', 'error');
+    });
+}
+
 $(document).keyup(function(e) {
-    if (e.key === 'Escape') { closeInspectModal(); closeLinkModal(); closeUnlinkModal(); }
+    if (e.key === 'Escape') { closeInspectModal(); closeLinkModal(); closeUnlinkModal(); closeImportOrphanModal(); }
 });
 
 $(document).ready(function() {

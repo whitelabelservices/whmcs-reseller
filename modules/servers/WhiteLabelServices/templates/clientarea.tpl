@@ -2047,6 +2047,17 @@
     </div>
 
     <div class="vps-container">
+        {if !empty($wlsClientBanners)}
+            {foreach from=$wlsClientBanners item=wBanner}
+            <div class="vps-alert alert-{if $wBanner.severity == 'danger'}danger{elseif $wBanner.severity == 'warning'}warning{elseif $wBanner.severity == 'success'}success{else}info{/if}" style="margin-bottom:14px;">
+                <i class="fas {if $wBanner.severity == 'danger'}fa-exclamation-circle{elseif $wBanner.severity == 'warning'}fa-exclamation-triangle{elseif $wBanner.severity == 'success'}fa-check-circle{else}fa-bullhorn{/if}"></i>
+                <div class="vps-alert-content">
+                    <h4>{$wBanner.title|escape:'html'}</h4>
+                    <p>{$wBanner.message|escape:'html'}</p>
+                </div>
+            </div>
+            {/foreach}
+        {/if}
          
         {if $serviceStatus == 'Terminated' || $serviceStatus == 'Cancelled'}
             <div class="vps-state-card">

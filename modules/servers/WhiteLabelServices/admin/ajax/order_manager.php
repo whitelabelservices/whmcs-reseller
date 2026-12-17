@@ -712,6 +712,300 @@ try {
         exit;
     }
 
+    if ($action === 'bulk_sync') {
+        $rawIds = isset($_POST['service_ids']) ? $_POST['service_ids'] : [];
+        if (is_string($rawIds)) {
+            $rawIds = array_filter(array_map('trim', explode(',', $rawIds)));
+        }
+        if (!is_array($rawIds) || empty($rawIds)) {
+            echo json_encode(['status' => 'error', 'message' => 'No service IDs selected']);
+            exit;
+        }
+        $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', $rawIds)))), 0, 25);
+        $synced = 0;
+        $failed = 0;
+        $errors = [];
+        foreach ($ids as $sid) {
+            try {
+                $params = WhiteLabelServices_BuildModuleParamsFromHostingId($sid);
+                if (!$params) {
+                    $failed++;
+                    $errors[] = '#' . $sid . ': not found';
+                    continue;
+                }
+                $ok = WhiteLabelServices_SyncVMFromAPI($sid, $params);
+                if ($ok) {
+                    $synced++;
+                    WlsAuditLog::record($sid, 'bulk_sync', 'ok', 'Bulk VM sync from Order Manager');
+                } else {
+                    $failed++;
+                    $errors[] = '#' . $sid . ': sync returned false';
+                    WlsAuditLog::record($sid, 'bulk_sync', 'error', 'Bulk VM sync returned false');
+                }
+            } catch (Throwable $ex) {
+                $failed++;
+                $errors[] = '#' . $sid . ': ' . $ex->getMessage();
+                WlsAuditLog::record($sid, 'bulk_sync', 'error', $ex->getMessage());
+            }
+        }
+        echo json_encode([
+            'status' => $synced > 0 || $failed === 0 ? 'success' : 'error',
+            'synced' => $synced,
+            'failed' => $failed,
+            'errors' => $errors,
+            'message' => sprintf('Bulk sync finished: %d synced, %d failed.', $synced, $failed),
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'bulk_reconcile') {
+        $rawIds = isset($_POST['service_ids']) ? $_POST['service_ids'] : [];
+        if (is_string($rawIds)) {
+            $rawIds = array_filter(array_map('trim', explode(',', $rawIds)));
+        }
+        if (!is_array($rawIds) || empty($rawIds)) {
+            echo json_encode(['status' => 'error', 'message' => 'No service IDs selected']);
+            exit;
+        }
+        $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', $rawIds)))), 0, 25);
+        $okCount = 0;
+        $failed = 0;
+        $skipped = 0;
+        $errors = [];
+        foreach ($ids as $sid) {
+            try {
+                $params = WhiteLabelServices_BuildModuleParamsFromHostingId($sid);
+                if (!$params) {
+                    $failed++;
+                    $errors[] = '#' . $sid . ': not found';
+                    continue;
+                }
+                $st = strtolower((string) ($params['status'] ?? ''));
+                if ($st === 'suspended') {
+                    $res = WhiteLabelServices_SuspendAccount($params);
+                    $actName = 'bulk_reconcile_suspend';
+                } elseif ($st === 'active') {
+                    $res = WhiteLabelServices_UnsuspendAccount($params);
+                    $actName = 'bulk_reconcile_unsuspend';
+                } else {
+                    $skipped++;
+                    continue;
+                }
+                if ($res === 'success') {
+                    $okCount++;
+                    WlsAuditLog::record($sid, $actName, 'ok', 'Bulk reconcile aligned to ' . $st);
+                } else {
+                    $failed++;
+                    $errors[] = '#' . $sid . ': ' . (string) $res;
+                    WlsAuditLog::record($sid, $actName, 'error', (string) $res);
+                }
+            } catch (Throwable $ex) {
+                $failed++;
+                $errors[] = '#' . $sid . ': ' . $ex->getMessage();
+            }
+        }
+        echo json_encode([
+            'status' => $okCount > 0 || $failed === 0 ? 'success' : 'error',
+            'aligned' => $okCount,
+            'skipped' => $skipped,
+            'failed' => $failed,
+            'errors' => $errors,
+            'message' => sprintf('Bulk reconcile finished: %d aligned, %d skipped, %d failed.', $okCount, $skipped, $failed),
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'import_targets') {
+        $clients = Capsule::table('tblclients')
+            ->select('id', 'firstname', 'lastname', 'companyname', 'email', 'status')
+            ->where('status', '!=', 'Closed')
+            ->orderBy('id', 'desc')
+            ->limit(250)
+            ->get();
+        $clientList = [];
+        foreach ($clients as $c) {
+            $name = trim(((string) $c->firstname) . ' ' . ((string) $c->lastname));
+            if ($name === '') {
+                $name = (string) ($c->companyname ?: ('Client #' . $c->id));
+            }
+            $clientList[] = [
+                'id' => (int) $c->id,
+                'name' => $name,
+                'email' => (string) $c->email,
+            ];
+        }
+
+        $products = Capsule::table('tblproducts')
+            ->select('id', 'name', 'configoption1')
+            ->where('servertype', 'WhiteLabelServices')
+            ->orderBy('id', 'asc')
+            ->get();
+        $prodList = [];
+        foreach ($products as $p) {
+            $prodList[] = [
+                'id' => (int) $p->id,
+                'name' => (string) $p->name,
+                'wls_product_id' => (string) ($p->configoption1 ?? ''),
+            ];
+        }
+
+        echo json_encode([
+            'status' => 'success',
+            'clients' => $clientList,
+            'products' => $prodList,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'import_orphan') {
+        $wlsServiceId = wls_sanitize_api_segment($_POST['wls_service_id'] ?? '', true);
+        $clientId = (int) ($_POST['client_id'] ?? 0);
+        $productId = (int) ($_POST['product_id'] ?? 0);
+        $domain = trim((string) ($_POST['domain'] ?? ''));
+        $amount = max(0.0, (float) ($_POST['amount'] ?? 0));
+        $billingCycle = trim((string) ($_POST['billingcycle'] ?? 'Monthly'));
+        $nextDue = trim((string) ($_POST['nextduedate'] ?? ''));
+
+        if ($wlsServiceId === '' || $clientId <= 0 || $productId <= 0) {
+            echo json_encode(['status' => 'error', 'message' => 'WLS Service ID, Client, and Product are required.']);
+            exit;
+        }
+        $allowedCycles = ['Monthly', 'Quarterly', 'Semi-Annually', 'Annually', 'Biennially', 'Triennially', 'Free Account', 'One Time'];
+        if (!in_array($billingCycle, $allowedCycles, true)) {
+            $billingCycle = 'Monthly';
+        }
+        if ($nextDue === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $nextDue)) {
+            $nextDue = date('Y-m-d', strtotime('+1 month'));
+        }
+
+        $clientRow = Capsule::table('tblclients')->where('id', $clientId)->first();
+        if (!$clientRow) {
+            echo json_encode(['status' => 'error', 'message' => 'Selected WHMCS client not found.']);
+            exit;
+        }
+        $productRow = Capsule::table('tblproducts')
+            ->where('id', $productId)
+            ->where('servertype', 'WhiteLabelServices')
+            ->first();
+        if (!$productRow) {
+            echo json_encode(['status' => 'error', 'message' => 'Selected WHMCS product is not a WhiteLabelServices product.']);
+            exit;
+        }
+
+        WLSTokenManager::ensureTablesExist();
+        $alreadyLinked = Capsule::table('mod_wls_vps')->where('wls_service_id', $wlsServiceId)->first();
+        if ($alreadyLinked) {
+            echo json_encode(['status' => 'error', 'message' => 'WLS #' . $wlsServiceId . ' is already linked to WHMCS #' . $alreadyLinked->id]);
+            exit;
+        }
+
+        $serverParams = wls_om_get_server_params();
+        $serverId = $serverParams ? (int) $serverParams['serverid'] : 0;
+
+        $paymentMethod = Capsule::table('tblpaymentgateways')->where('setting', 'visible')->where('value', 'on')->value('gateway');
+        if (!$paymentMethod) {
+            $paymentMethod = Capsule::table('tblpaymentgateways')->value('gateway') ?: 'banktransfer';
+        }
+
+        $today = date('Y-m-d');
+        $newServiceId = (int) Capsule::table('tblhosting')->insertGetId([
+            'userid' => $clientId,
+            'orderid' => 0,
+            'packageid' => $productId,
+            'server' => $serverId,
+            'regdate' => $today,
+            'domain' => substr($domain !== '' ? $domain : ('vps-' . $wlsServiceId . '.local'), 0, 255),
+            'paymentmethod' => (string) $paymentMethod,
+            'firstpaymentamount' => $amount,
+            'amount' => $amount,
+            'billingcycle' => $billingCycle,
+            'nextduedate' => $nextDue,
+            'nextinvoicedate' => $nextDue,
+            'domainstatus' => 'Active',
+            'username' => '',
+            'password' => '',
+            'notes' => 'Imported from Orphan WLS Service #' . $wlsServiceId . ' via WLS Order Manager on ' . date('Y-m-d H:i:s'),
+        ]);
+
+        Capsule::table('mod_wls_vps')->insert([
+            'id' => $newServiceId,
+            'wls_service_id' => $wlsServiceId,
+            'vm_status' => 'pending',
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $syncOk = false;
+        $params = WhiteLabelServices_BuildModuleParamsFromHostingId($newServiceId);
+        if ($params) {
+            $syncOk = (bool) WhiteLabelServices_SyncVMFromAPI($newServiceId, $params);
+        }
+
+        WlsAuditLog::record($newServiceId, 'import_orphan', 'ok', 'Imported WLS #' . $wlsServiceId . ' for client #' . $clientId . ' (sync=' . ($syncOk ? 'ok' : 'pending') . ')');
+
+        echo json_encode([
+            'status' => 'success',
+            'service_id' => $newServiceId,
+            'synced' => $syncOk,
+            'message' => 'Imported WLS #' . $wlsServiceId . ' as WHMCS Service #' . $newServiceId . ($syncOk ? ' and synced VM data.' : '.'),
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'cancel_orphan') {
+        $wlsServiceId = wls_sanitize_api_segment($_POST['wls_service_id'] ?? '', true);
+        $immediate = !empty($_POST['immediate']) && $_POST['immediate'] !== '0' && $_POST['immediate'] !== 'false';
+        if ($wlsServiceId === '') {
+            echo json_encode(['status' => 'error', 'message' => 'Valid numeric WLS Service ID is required.']);
+            exit;
+        }
+        $linked = Capsule::table('mod_wls_vps')->where('wls_service_id', $wlsServiceId)->first();
+        if ($linked) {
+            echo json_encode(['status' => 'error', 'message' => 'WLS #' . $wlsServiceId . ' is linked to WHMCS #' . $linked->id . '. Cancel it from WHMCS or Cancellations instead.']);
+            exit;
+        }
+        $serverParams = wls_om_get_server_params();
+        if (!$serverParams) {
+            echo json_encode(['status' => 'error', 'message' => 'No active WLS server configured.']);
+            exit;
+        }
+        $token = WLSTokenManager::getToken($serverParams);
+        if (!$token) {
+            echo json_encode(['status' => 'error', 'message' => 'Failed to authenticate with WLS Portal API.']);
+            exit;
+        }
+        $apiBase = WhiteLabelServices_getApiBaseUrl($serverParams);
+        $payload = [
+            'id' => (int) $wlsServiceId,
+            'immediate' => $immediate ? 1 : 0,
+            'reason' => 'Orphan service cancelled by reseller admin via WLS Order Manager',
+        ];
+        $res = WhiteLabelServices_ApiRequestWithTokenRefresh(
+            $apiBase . '/api/service/' . rawurlencode($wlsServiceId) . '/cancel',
+            $token,
+            $serverParams,
+            'POST',
+            $payload
+        );
+        if (!is_array($res) || !empty($res['_error']) || !empty($res['error'])) {
+            $errMsg = 'Failed to cancel WLS #' . $wlsServiceId;
+            if (is_array($res) && !empty($res['error'])) {
+                $errMsg = is_array($res['error']) ? implode('; ', $res['error']) : (string) $res['error'];
+            } elseif (is_array($res) && !empty($res['message'])) {
+                $errMsg = (string) $res['message'];
+            }
+            WlsAuditLog::record(0, 'cancel_orphan', 'error', 'WLS #' . $wlsServiceId . ': ' . $errMsg);
+            echo json_encode(['status' => 'error', 'message' => $errMsg]);
+            exit;
+        }
+        WlsAuditLog::record(0, 'cancel_orphan', 'ok', 'Cancelled orphan WLS #' . $wlsServiceId . ' (' . ($immediate ? 'immediate' : 'end_of_period') . ')');
+        echo json_encode([
+            'status' => 'success',
+            'message' => 'Cancellation submitted for orphan WLS #' . $wlsServiceId . '.',
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     echo json_encode(['status' => 'error', 'message' => 'Unknown action']);
 } catch (Throwable $e) {
     echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);

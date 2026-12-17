@@ -12,6 +12,8 @@ class WlsCapabilities {
 
     public static function defaults() {
         return [
+            'can_console' => true,
+            'can_reset' => true,
             'can_power' => true,
             'can_rebuild' => true,
             'can_hostname' => true,
@@ -84,13 +86,30 @@ class WlsCapabilities {
         ];
     }
 
+    private static function applyPolicy(array $caps, array $params) {
+        if (!class_exists('WlsFeaturePolicy')) {
+            $fp = __DIR__ . '/WlsFeaturePolicy.php';
+            if (is_file($fp)) require_once $fp;
+        }
+        if (class_exists('WlsFeaturePolicy')) {
+            $pid = (int) ($params['pid'] ?? $params['packageid'] ?? 0);
+            $policy = WlsFeaturePolicy::getEffectivePolicy($pid);
+            foreach ($policy as $k => $allowed) {
+                if (!$allowed) {
+                    $caps[$k] = false;
+                }
+            }
+        }
+        return $caps;
+    }
+
     public static function getForService(array $params, $vpsDetails = null, $forceRefresh = false) {
         $serviceId = (int) ($params['serviceid'] ?? 0);
         if (!$vpsDetails && $serviceId > 0) {
             $vpsDetails = WLSTokenManager::getVPSDetails($serviceId);
         }
         if (!$vpsDetails || empty($vpsDetails->wls_service_id)) {
-            return self::defaults();
+            return self::applyPolicy(self::defaults(), $params);
         }
 
         if (!$forceRefresh && !empty($vpsDetails->service_methods) && !empty($vpsDetails->methods_synced_at)) {
@@ -98,7 +117,7 @@ class WlsCapabilities {
             if ($syncedTs && (time() - $syncedTs) < self::CACHE_TTL) {
                 $cached = json_decode((string) $vpsDetails->service_methods, true);
                 if (is_array($cached)) {
-                    return array_merge(self::defaults(), $cached);
+                    return self::applyPolicy(array_merge(self::defaults(), $cached), $params);
                 }
             }
         }
@@ -106,7 +125,7 @@ class WlsCapabilities {
         try {
             $token = WLSTokenManager::getToken($params);
             if (!$token || !function_exists('WhiteLabelServices_getApiBaseUrl') || !function_exists('WhiteLabelServices_APIRequest')) {
-                return self::defaults();
+                return self::applyPolicy(self::defaults(), $params);
             }
             $base = rtrim(WhiteLabelServices_getApiBaseUrl($params), '/');
             $resp = WhiteLabelServices_APIRequest(
@@ -125,11 +144,11 @@ class WlsCapabilities {
                         'methods_synced_at' => date('Y-m-d H:i:s'),
                     ]);
                 }
-                return $caps;
+                return self::applyPolicy(array_merge(self::defaults(), $caps), $params);
             }
         } catch (Throwable $e) {
         }
 
-        return self::defaults();
+        return self::applyPolicy(self::defaults(), $params);
     }
 }

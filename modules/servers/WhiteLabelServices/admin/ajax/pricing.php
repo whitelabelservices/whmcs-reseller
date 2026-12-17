@@ -28,7 +28,7 @@ require_once dirname(dirname(__DIR__)) . '/lib/WlsCatalogHelper.php';
 require_once dirname(dirname(__DIR__)) . '/WhiteLabelServices.php';
 
 $action = $_POST['action'] ?? 'get_products';
-if (in_array($action, ['update_price', 'create_product', 'sync_config_options'], true)) {
+if (in_array($action, ['update_price', 'create_product', 'sync_config_options', 'auto_link_upgrades'], true)) {
     wls_require_admin_csrf(true);
 }
 
@@ -637,6 +637,7 @@ try {
         }
 
         $syncRes = wls_build_product_config_options($productId, $productName, $prod, $margin, $currencies, $defaultCurrencyId, $defaultCurrencyRate);
+        wls_auto_link_upgrade_ladders();
 
         echo json_encode([
             'status' => 'success',
@@ -648,6 +649,17 @@ try {
             'config_options' => $syncRes['count'],
             'config_group_id' => $syncRes['group_id'],
         ]);
+        exit;
+    }
+
+    if ($action === 'auto_link_upgrades') {
+        $linked = wls_auto_link_upgrade_ladders();
+        echo json_encode([
+            'status' => 'success',
+            'linked_products' => $linked['products'],
+            'linked_pairs' => $linked['pairs'],
+            'message' => "Aynı lokasyon yükseltme merdiveni bağlandı: {$linked['products']} ürün, {$linked['pairs']} yükseltme bağlantısı.",
+        ], JSON_UNESCAPED_UNICODE);
         exit;
     }
 
@@ -700,6 +712,66 @@ try {
     throw new Exception('Geçersiz işlem');
 } catch (Throwable $e) {
     echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
+}
+
+function wls_auto_link_upgrade_ladders() {
+    $productsLinked = 0;
+    $pairsCreated = 0;
+    try {
+        if (!Capsule::schema()->hasTable('tblproduct_upgrade_products')) {
+            return ['products' => 0, 'pairs' => 0];
+        }
+        $defaultCurr = Capsule::table('tblcurrencies')->where('default', 1)->first()
+            ?: Capsule::table('tblcurrencies')->orderBy('id', 'asc')->first();
+        $currId = $defaultCurr ? (int) $defaultCurr->id : 1;
+
+        $rawProds = Capsule::table('tblproducts')
+            ->where('servertype', 'WhiteLabelServices')
+            ->where('retired', 0)
+            ->get();
+        $prods = is_array($rawProds) ? $rawProds : (is_object($rawProds) && method_exists($rawProds, 'all') ? $rawProds->all() : []);
+
+        $buckets = [];
+        foreach ($prods as $p) {
+            $loc = WlsCatalogHelper::detectLocationCode((string) $p->name, (string) ($p->description ?? ''));
+            $isLxc = (stripos((string) $p->name, 'lxc') !== false || stripos((string) $p->name, 'container') !== false);
+            $bucketKey = $loc . '|' . ($isLxc ? 'lxc' : 'vds');
+            $pr = Capsule::table('tblpricing')->where('type', 'product')->where('relid', (int) $p->id)->where('currency', $currId)->first();
+            $sortPrice = 0.0;
+            if ($pr) {
+                $m = (float) ($pr->monthly ?? -1);
+                $a = (float) ($pr->annually ?? -1);
+                $sortPrice = $m > 0 ? $m : ($a > 0 ? ($a / 12.0) : 0.0);
+            }
+            $buckets[$bucketKey][] = ['id' => (int) $p->id, 'price' => $sortPrice];
+        }
+
+        foreach ($buckets as $bucketKey => $list) {
+            if (count($list) < 2) continue;
+            usort($list, function ($a, $b) {
+                if ($a['price'] == $b['price']) return $a['id'] <=> $b['id'];
+                return $a['price'] <=> $b['price'];
+            });
+            $ids = array_column($list, 'id');
+            foreach ($ids as $srcId) {
+                $targets = array_values(array_filter($ids, function ($tid) use ($srcId) {
+                    return $tid !== $srcId;
+                }));
+                Capsule::table('tblproduct_upgrade_products')->where('product_id', $srcId)->delete();
+                foreach ($targets as $tid) {
+                    Capsule::table('tblproduct_upgrade_products')->insert([
+                        'product_id' => $srcId,
+                        'upgrade_product_id' => $tid,
+                    ]);
+                    $pairsCreated++;
+                }
+                Capsule::table('tblproducts')->where('id', $srcId)->update(['upgradepackages' => 1]);
+                $productsLinked++;
+            }
+        }
+    } catch (Throwable $e) {
+    }
+    return ['products' => $productsLinked, 'pairs' => $pairsCreated];
 }
 
 function wls_build_product_config_options($productId, $productName, array $prod, $margin, $currencies, $defaultCurrencyId, $defaultCurrencyRate, $reuseExistingGroup = false) {

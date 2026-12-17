@@ -67,6 +67,15 @@ Paket, `modules/addons/wlsportal` altında bir yönetim paneli kısayolu içerir
 2. Yönetici rollerine eklenti erişim yetkisi verin.
 3. Paneli WHMCS addon sayfasından açın.
 
+### Öne çıkan Bayi (Reseller) Yönetim Yetenekleri
+- **Cüzdan Ömrü (Runway) & Fatura Merkezi:** 7/14/30 günlük yenileme nakit akışı tahmini, tek tıkla eksik bakiye tamamlama, WLS faturalarını krediyle ödeme, 24 saatlik paylaşılabilir ödeme linki (`pay-link`) ve isteğe bağlı kapalı döngü otomatik yenileme (`InvoicePaid` → `/renew` + `/credit`).
+- **Gerçek Zamanlı P&L, MRR & Canlı Teklif Simülatörü (`admin/analytics.php`):** Lokasyon (`TR/DE/US`), paket ve hizmet bazlı kâr/zarar, net marj, zarardaki hizmet tespiti, CSV dışa aktarma ve canlı toptan maliyet/komisyon simülasyonu.
+- **Kur Sapması (FX Drift) & Otomatik Fiyat Koruma:** Günlük cron ile WHMCS döviz kuru sapmalarını izler, uyarı gönderir ve isteğe bağlı `.99` yuvarlamalı otomatik fiyat güncellemesi yapar.
+- **WHMCS Yerel Yönetici Widget & Müşteri Özet Şeridi:** WHMCS Ana Sayfa özeti (`AdminHomeWidgets`), müşteri profilinde WLS sunucu şeridi (`AdminAreaClientSummaryPage`) ve modernize edilmiş hizmet detay sekmesi (`AdminServicesTabFields`).
+- **Çok Kanallı Bildirim Yönlendirici (`WlsNotifier`):** Slack, Discord, Telegram ve HMAC-SHA256 Webhook kanallarına gerçek zamanlı bakiye, iptal, kurulum gecikmesi, kur sapması ve destek yanıtı bildirimleri.
+- **Özellik Politikası & Bakım Duyuruları:** Global veya ürün bazlı müşteri yetki matrisi (Konsol, Rebuild, rDNS, Ağ, Hostname, Reset) ve lokasyon hedefli (`TR/DE/US/Tümü`) white-label bakım/durum banner yayıncısı.
+- **Order Manager Toplu İşlemler, Sahipsiz Servis Aktarımı & Çift Yönlü Destek Köprüsü:** Toplu senkron/güç eşitleme, eşleşmemiş WLS servislerini tek tıkla WHMCS müşterisine aktarma, fatura döngüsü eşitleme, kapalı destek taleplerini yeniden açma/ek indirme ve WLS NOC yanıtlarının son kullanıcıya görünmeden özel WHMCS Admin Notu (`AddTicketNote`) olarak senkronlanması.
+
 ## Ürünleri WLS Admin Portal'dan içe aktarma (3 Lokasyon Desteği)
 
 WHMCS tarafında elle ürün açmanız veya ürünün modül alanlarını tek tek doldurmanız gerekmez.

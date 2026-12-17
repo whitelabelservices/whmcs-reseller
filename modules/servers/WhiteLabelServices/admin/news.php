@@ -100,12 +100,29 @@ $extraStyles = '
     <main class="wls-main">
         <div class="wls-page-header">
             <div>
-                <div class="wls-page-kicker"><?= $lang === 'tr' ? 'Platform Duyuruları' : 'Platform Updates' ?></div>
+                <div class="wls-page-kicker"><?= $lang === 'tr' ? 'Platform Duyuruları & Müşteri Bildirimleri' : 'Platform Updates & Client Banners' ?></div>
                 <h1><i class="fas fa-bullhorn"></i> <?= $t['news'] ?></h1>
+            </div>
+            <div class="wls-page-actions">
+                <button type="button" class="wls-btn wls-btn-primary" onclick="openBannerModal('', '')">
+                    <i class="fas fa-plus"></i> <?= $lang === 'tr' ? 'Yeni Müşteri Duyurusu Yayınla' : 'Publish Client Banner' ?>
+                </button>
             </div>
         </div>
 
         <?php wls_render_page_guide('news', $lang); ?>
+
+        <!-- White-Label Client Banners Manager -->
+        <div class="wls-card" style="margin-bottom:22px;">
+            <div class="wls-card-header">
+                <div class="wls-card-header-left">
+                    <i class="fas fa-broadcast-tower"></i>
+                    <h2><?= $lang === 'tr' ? 'Aktif Müşteri Paneli Duyuruları (White-Label)' : 'Active Client Area Banners (White-Label)' ?></h2>
+                </div>
+                <span class="wls-badge wls-badge-info" id="bannerActiveCount">0</span>
+            </div>
+            <div id="clientBannersList" style="font-size:0.84rem;color:var(--wls-text-muted);"><?= $lang === 'tr' ? 'Yükleniyor...' : 'Loading...' ?></div>
+        </div>
         
         <div id="newsList">
             <div class="empty-state">
@@ -117,12 +134,152 @@ $extraStyles = '
         <div id="newsDetail" style="display: none;"></div>
     </main>
 
+    <!-- Publish White-Label Client Banner Modal -->
+    <div class="wls-modal-backdrop" id="bannerModal" onclick="if(event.target===this) closeBannerModal();">
+        <div class="wls-modal-panel" style="max-width:560px;">
+            <div class="wls-modal-head">
+                <h3><i class="fas fa-broadcast-tower" style="color:var(--wls-accent-text);"></i> <?= $lang === 'tr' ? 'Müşteri Panelinde Duyuru Yayınla' : 'Publish White-Label Client Banner' ?></h3>
+                <button type="button" class="wls-modal-close" onclick="closeBannerModal()"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="wls-modal-body">
+                <div class="wls-form-group">
+                    <label><?= $lang === 'tr' ? 'Başlık (Müşterinin Göreceği)' : 'Banner Title (Customer Facing)' ?></label>
+                    <input type="text" id="bnTitle" maxlength="200" placeholder="<?= $lang === 'tr' ? 'Örn: Planlı Ağ Bakımı (Frankfurt)' : 'e.g. Scheduled Network Maintenance (Frankfurt)' ?>">
+                </div>
+                <div class="wls-form-group">
+                    <label><?= $lang === 'tr' ? 'Mesaj' : 'Message' ?></label>
+                    <textarea id="bnMessage" rows="4" maxlength="2000" placeholder="<?= $lang === 'tr' ? 'Kendi markanızla sade ve net duyuru metni...' : 'Clear, brand-neutral notice for affected clients...' ?>"></textarea>
+                </div>
+                <div class="wls-grid-2" style="gap:12px;">
+                    <div class="wls-form-group">
+                        <label><?= $lang === 'tr' ? 'Önem Derecesi' : 'Severity' ?></label>
+                        <select id="bnSeverity">
+                            <option value="info"><?= $lang === 'tr' ? 'Bilgi (Mavi)' : 'Info (Blue)' ?></option>
+                            <option value="warning"><?= $lang === 'tr' ? 'Bakım / Uyarı (Sarı)' : 'Maintenance / Warning (Amber)' ?></option>
+                            <option value="danger"><?= $lang === 'tr' ? 'Kesinti / Kritik (Kırmızı)' : 'Incident / Critical (Red)' ?></option>
+                            <option value="success"><?= $lang === 'tr' ? 'Çözüldü / Bilgi (Yeşil)' : 'Resolved / Success (Green)' ?></option>
+                        </select>
+                    </div>
+                    <div class="wls-form-group">
+                        <label><?= $lang === 'tr' ? 'Hedef Lokasyonlar' : 'Target Locations' ?></label>
+                        <select id="bnLocations">
+                            <option value="all"><?= $lang === 'tr' ? 'Tüm Lokasyonlar (TR + DE + US)' : 'All Locations (TR + DE + US)' ?></option>
+                            <option value="tr"><?= $lang === 'tr' ? 'Sadece Türkiye (İstanbul)' : 'Türkiye (Istanbul) Only' ?></option>
+                            <option value="de"><?= $lang === 'tr' ? 'Sadece Almanya (Frankfurt)' : 'Germany (Frankfurt) Only' ?></option>
+                            <option value="us"><?= $lang === 'tr' ? 'Sadece ABD (New York)' : 'USA (New York) Only' ?></option>
+                        </select>
+                    </div>
+                </div>
+                <div class="wls-form-group">
+                    <label><?= $lang === 'tr' ? 'Bitiş Zamanı (Opsiyonel)' : 'Auto-Expire At (Optional)' ?></label>
+                    <input type="datetime-local" id="bnEndsAt">
+                </div>
+            </div>
+            <div class="wls-modal-foot">
+                <button type="button" class="wls-btn wls-btn-secondary" onclick="closeBannerModal()"><?= $lang === 'tr' ? 'İptal' : 'Cancel' ?></button>
+                <button type="button" class="wls-btn wls-btn-primary" id="btnPublishBanner" onclick="submitClientBanner()"><i class="fas fa-paper-plane"></i> <?= $lang === 'tr' ? 'Yayınla' : 'Publish' ?></button>
+            </div>
+        </div>
+    </div>
+
 <script>
 var lang = <?= json_encode($t) ?>;
+var isTr = <?= $lang === 'tr' ? 'true' : 'false' ?>;
+var cachedNewsItems = [];
 
 $(document).ready(function() {
     loadNews();
+    loadClientBanners();
 });
+
+function loadClientBanners() {
+    $.post("ajax/banners.php", {action: "list"}, function(d) {
+        if (!d || d.status !== "success") return;
+        var list = d.banners || [];
+        var activeCnt = list.filter(function(b) { return b.active; }).length;
+        $("#bannerActiveCount").text(activeCnt + (isTr ? ' aktif' : ' active'));
+        if (!list.length) {
+            $("#clientBannersList").html('<div style="padding:12px 0;color:var(--wls-text-muted);">' + (isTr ? 'Henüz yayınlanmış müşteri duyurusu yok.' : 'No client banners published yet.') + '</div>');
+            return;
+        }
+        var html = '<div style="display:flex;flex-direction:column;gap:10px;">';
+        list.forEach(function(b) {
+            var sevCls = b.severity === 'danger' ? 'wls-badge-danger' : (b.severity === 'warning' ? 'wls-badge-warning' : (b.severity === 'success' ? 'wls-badge-success' : 'wls-badge-info'));
+            html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);flex-wrap:wrap;">';
+            html += '<div style="min-width:0;flex:1;">';
+            html += '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">';
+            html += '<span class="wls-badge ' + sevCls + '">' + wlsEsc(b.severity.toUpperCase()) + '</span>';
+            html += '<span class="wls-badge wls-badge-neutral">' + wlsEsc(b.target_locations.toUpperCase()) + '</span>';
+            if (!b.active) html += '<span class="wls-badge wls-badge-terminated">' + (isTr ? 'Duraklatıldı' : 'Paused') + '</span>';
+            html += '<strong style="color:var(--wls-text);">' + wlsEsc(b.title) + '</strong>';
+            html += '</div>';
+            html += '<div style="font-size:0.8rem;color:var(--wls-text-secondary);">' + wlsEsc(b.message) + '</div>';
+            if (b.ends_at) html += '<div style="font-size:0.72rem;color:var(--wls-text-muted);margin-top:3px;">' + (isTr ? 'Bitiş: ' : 'Expires: ') + wlsEsc(b.ends_at) + '</div>';
+            html += '</div>';
+            html += '<div style="display:flex;gap:6px;">';
+            html += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" onclick="toggleClientBanner(' + b.id + ', ' + (b.active ? 0 : 1) + ')">' + (b.active ? (isTr ? 'Duraklat' : 'Pause') : (isTr ? 'Aktif Et' : 'Resume')) + '</button>';
+            html += '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm" onclick="deleteClientBanner(' + b.id + ')"><i class="fas fa-trash"></i></button>';
+            html += '</div></div>';
+        });
+        html += '</div>';
+        $("#clientBannersList").html(html);
+    }, "json");
+}
+
+function openBannerModal(prefillTitle, prefillMsg) {
+    $("#bnTitle").val(prefillTitle || '');
+    $("#bnMessage").val(prefillMsg || '');
+    $("#bnSeverity").val('warning');
+    $("#bnLocations").val('all');
+    $("#bnEndsAt").val('');
+    $("#bannerModal").addClass("open");
+}
+
+function closeBannerModal() {
+    $("#bannerModal").removeClass("open");
+}
+
+function submitClientBanner() {
+    var title = $("#bnTitle").val().trim();
+    var msg = $("#bnMessage").val().trim();
+    if (!title || !msg) {
+        if (typeof window.wlsToast === 'function') window.wlsToast(isTr ? 'Başlık ve mesaj zorunludur.' : 'Title and message are required.', 'error');
+        return;
+    }
+    var $btn = $("#btnPublishBanner").prop("disabled", true);
+    $.post("ajax/banners.php", {
+        action: "create",
+        title: title,
+        message: msg,
+        severity: $("#bnSeverity").val(),
+        target_locations: $("#bnLocations").val(),
+        ends_at: $("#bnEndsAt").val()
+    }, function(d) {
+        $btn.prop("disabled", false);
+        if (d && d.status === "success") {
+            closeBannerModal();
+            loadClientBanners();
+            if (typeof window.wlsToast === 'function') window.wlsToast(isTr ? 'Müşteri duyurusu yayınlandı!' : 'Client banner published!', 'success');
+        } else {
+            if (typeof window.wlsToast === 'function') window.wlsToast((d && d.message) || 'Error', 'error');
+        }
+    }, "json").fail(function() {
+        $btn.prop("disabled", false);
+    });
+}
+
+function toggleClientBanner(id, active) {
+    $.post("ajax/banners.php", {action: "toggle", id: id, active: active}, function() {
+        loadClientBanners();
+    }, "json");
+}
+
+function deleteClientBanner(id) {
+    if (!confirm(isTr ? 'Bu duyuru silinsin mi?' : 'Delete this client banner?')) return;
+    $.post("ajax/banners.php", {action: "delete", id: id}, function() {
+        loadClientBanners();
+    }, "json");
+}
 
 function newsHtmlToPlainExcerpt(raw, maxLen) {
     var str = String(raw || '')
@@ -161,8 +318,9 @@ function loadNews() {
     
     $.post("ajax/notifications.php", {action: "news"}, function(d) {
         if(d.status == "success" && d.data && d.data.news && d.data.news.length > 0) {
+            cachedNewsItems = d.data.news;
             var html = '';
-            d.data.news.forEach(function(n) {
+            d.data.news.forEach(function(n, idx) {
                 var excerpt = newsHtmlToPlainExcerpt(n.body || n.content || '', 200);
                 html += '<div class="news-card">';
                 html += '<div class="news-header">';
@@ -171,13 +329,22 @@ function loadNews() {
                 html += '</div>';
                 html += '<div class="news-body">';
                 html += '<p>' + wlsEsc(excerpt) + '</p>';
+                html += '<div style="display:flex;gap:8px;flex-wrap:wrap;">';
                 html += '<button type="button" class="btn-read-more js-read-news" data-news-id="' + wlsEsc(n.id) + '"><i class="fas fa-arrow-right"></i> ' + wlsEsc(lang.read_more) + '</button>';
+                html += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm js-republish-news" data-idx="' + idx + '"><i class="fas fa-broadcast-tower"></i> ' + (isTr ? 'Müşteri Duyurusu Yap' : 'Republish as Banner') + '</button>';
+                html += '</div>';
                 html += '</div>';
                 html += '</div>';
             });
             $("#newsList").html(html);
             $("#newsList").off("click", ".js-read-news").on("click", ".js-read-news", function() {
                 viewNews($(this).attr("data-news-id"));
+            });
+            $("#newsList").off("click", ".js-republish-news").on("click", ".js-republish-news", function() {
+                var item = cachedNewsItems[parseInt($(this).attr("data-idx"), 10)];
+                if (item) {
+                    openBannerModal(item.title || '', newsHtmlToPlainExcerpt(item.body || item.content || '', 500));
+                }
             });
         } else {
             $("#newsList").html('<div class="empty-state"><i class="fas fa-newspaper"></i><p>' + wlsEsc(lang.no_news) + '</p></div>');

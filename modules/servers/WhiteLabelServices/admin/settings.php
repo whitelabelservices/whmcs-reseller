@@ -19,8 +19,11 @@ use WHMCS\Database\Capsule;
 wls_redirect_if_not_admin_session('client_home');
 
 require_once __DIR__ . '/includes/layout.php';
+require_once dirname(__DIR__) . '/lib/TokenManager.php';
 require_once dirname(__DIR__) . '/lib/WlsTelemetry.php';
 require_once dirname(__DIR__) . '/lib/WlsClusterConsole.php';
+require_once dirname(__DIR__) . '/lib/WlsNotifier.php';
+require_once dirname(__DIR__) . '/lib/WlsFeaturePolicy.php';
 
 $lang = wls_resolve_lang(true);
 
@@ -42,6 +45,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         if (!in_array($cancelForwardMode, ['manual', 'auto', 'disabled'], true)) {
             $cancelForwardMode = 'manual';
         }
+        $autoRenewOnPaid = isset($_POST['auto_renew_on_paid']) ? 1 : 0;
+        $autoApplyCreditCap = max(0.0, min(100000.0, (float) ($_POST['auto_apply_credit_cap'] ?? 100)));
+        $fxDriftAlertPct = max(0.0, min(50.0, (float) ($_POST['fx_drift_alert_pct'] ?? 3)));
+        $fxAutoRepriceMode = strtolower(trim((string) ($_POST['fx_auto_reprice_mode'] ?? 'notify')));
+        if (!in_array($fxAutoRepriceMode, ['notify', 'auto', 'disabled'], true)) {
+            $fxAutoRepriceMode = 'notify';
+        }
+        $fxFloorMargin = max(0.0, min(200.0, (float) ($_POST['fx_floor_margin'] ?? 15)));
         $rawConsoleCustomDomain = trim((string) ($_POST['console_custom_domain'] ?? ''));
         $portalTicketDeptId = trim((string) ($_POST['portal_ticket_dept_id'] ?? ''));
         if ($portalTicketDeptId !== '' && !preg_match('/^[0-9]+$/', $portalTicketDeptId)) {
@@ -118,6 +129,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     ['setting_value' => $portalTicketDeptId, 'updated_at' => date('Y-m-d H:i:s')]
                 );
 
+                Capsule::table('mod_wls_settings')->updateOrInsert(
+                    ['setting_key' => 'auto_renew_on_paid'],
+                    ['setting_value' => $autoRenewOnPaid, 'updated_at' => date('Y-m-d H:i:s')]
+                );
+                Capsule::table('mod_wls_settings')->updateOrInsert(
+                    ['setting_key' => 'auto_apply_credit_cap'],
+                    ['setting_value' => $autoApplyCreditCap, 'updated_at' => date('Y-m-d H:i:s')]
+                );
+                Capsule::table('mod_wls_settings')->updateOrInsert(
+                    ['setting_key' => 'fx_drift_alert_pct'],
+                    ['setting_value' => $fxDriftAlertPct, 'updated_at' => date('Y-m-d H:i:s')]
+                );
+                Capsule::table('mod_wls_settings')->updateOrInsert(
+                    ['setting_key' => 'fx_auto_reprice_mode'],
+                    ['setting_value' => $fxAutoRepriceMode, 'updated_at' => date('Y-m-d H:i:s')]
+                );
+                Capsule::table('mod_wls_settings')->updateOrInsert(
+                    ['setting_key' => 'fx_floor_margin'],
+                    ['setting_value' => $fxFloorMargin, 'updated_at' => date('Y-m-d H:i:s')]
+                );
+
+                // Save Global Client Feature Policy
+                $policyInput = [];
+                foreach (WlsFeaturePolicy::defaultFlags() as $fk => $def) {
+                    $policyInput[$fk] = isset($_POST['fp_' . $fk]);
+                }
+                WlsFeaturePolicy::saveGlobalPolicy($policyInput);
+
+                // Save Multi-Channel Notifier Config (preserve existing encrypted secrets when left blank)
+                $notifierEvents = [];
+                foreach (WlsNotifier::defaultConfig()['events'] as $ek => $def) {
+                    $notifierEvents[$ek] = isset($_POST['ntf_ev_' . $ek]);
+                }
+                WlsNotifier::saveConfig([
+                    'enabled' => isset($_POST['ntf_enabled']),
+                    'slack_webhook' => trim((string) ($_POST['ntf_slack'] ?? '')) !== '' ? trim((string) $_POST['ntf_slack']) : '__KEEP__',
+                    'discord_webhook' => trim((string) ($_POST['ntf_discord'] ?? '')) !== '' ? trim((string) $_POST['ntf_discord']) : '__KEEP__',
+                    'telegram_bot_token' => trim((string) ($_POST['ntf_tg_token'] ?? '')) !== '' ? trim((string) $_POST['ntf_tg_token']) : '__KEEP__',
+                    'telegram_chat_id' => trim((string) ($_POST['ntf_tg_chat'] ?? '')),
+                    'custom_webhook_url' => trim((string) ($_POST['ntf_webhook_url'] ?? '')),
+                    'custom_webhook_secret' => trim((string) ($_POST['ntf_webhook_secret'] ?? '')) !== '' ? trim((string) $_POST['ntf_webhook_secret']) : '__KEEP__',
+                    'events' => $notifierEvents,
+                ]);
+
                 $message = $lang === 'tr' ? 'Ayarlar başarıyla kaydedildi!' : 'Settings saved successfully!';
                 $messageType = 'success';
                 
@@ -140,11 +195,21 @@ $currentAutoForwardTickets = 0;
 $currentCancelForwardMode = 'manual';
 $currentConsoleCustomDomain = '';
 $currentTicketDeptId = '';
+$currentAutoRenewOnPaid = 0;
+$currentAutoApplyCreditCap = 100;
+$currentFxDriftAlertPct = 3;
+$currentFxAutoRepriceMode = 'notify';
+$currentFxFloorMargin = 15;
 
 try {
     if (Capsule::schema()->hasTable('mod_wls_settings')) {
         $rows = Capsule::table('mod_wls_settings')
-            ->whereIn('setting_key', ['promo_code', 'promo_fallback_retry', 'provisioning_alert_hours', 'low_balance_threshold', 'default_margin', 'debug_mode', 'auto_forward_tickets', 'cancel_forward_mode', 'console_custom_domain', 'portal_ticket_dept_id'])
+            ->whereIn('setting_key', [
+                'promo_code', 'promo_fallback_retry', 'provisioning_alert_hours', 'low_balance_threshold',
+                'default_margin', 'debug_mode', 'auto_forward_tickets', 'cancel_forward_mode',
+                'console_custom_domain', 'portal_ticket_dept_id',
+                'auto_renew_on_paid', 'auto_apply_credit_cap', 'fx_drift_alert_pct', 'fx_auto_reprice_mode', 'fx_floor_margin',
+            ])
             ->get();
         foreach ($rows as $row) {
             if ($row->setting_key === 'promo_code') $currentPromoCode = (string) $row->setting_value;
@@ -157,9 +222,17 @@ try {
             if ($row->setting_key === 'cancel_forward_mode' && in_array($row->setting_value, ['manual', 'auto', 'disabled'], true)) $currentCancelForwardMode = (string) $row->setting_value;
             if ($row->setting_key === 'console_custom_domain') $currentConsoleCustomDomain = (string) $row->setting_value;
             if ($row->setting_key === 'portal_ticket_dept_id') $currentTicketDeptId = (string) $row->setting_value;
+            if ($row->setting_key === 'auto_renew_on_paid') $currentAutoRenewOnPaid = intval($row->setting_value);
+            if ($row->setting_key === 'auto_apply_credit_cap') $currentAutoApplyCreditCap = max(0.0, floatval($row->setting_value));
+            if ($row->setting_key === 'fx_drift_alert_pct') $currentFxDriftAlertPct = max(0.0, floatval($row->setting_value));
+            if ($row->setting_key === 'fx_auto_reprice_mode' && in_array($row->setting_value, ['notify', 'auto', 'disabled'], true)) $currentFxAutoRepriceMode = (string) $row->setting_value;
+            if ($row->setting_key === 'fx_floor_margin') $currentFxFloorMargin = max(0.0, floatval($row->setting_value));
         }
     }
-} catch (Exception $e) {}
+} catch (Throwable $e) {}
+
+$globalPolicy = WlsFeaturePolicy::getGlobalPolicy();
+$notifierCfg = WlsNotifier::getConfig(true);
 
 $defaultTunnelHost = parse_url(WLS_CONFIG_ENDPOINT, PHP_URL_HOST) ?: 'whmcs.whitelabelservices.us';
 $activeConsoleWsHost = $defaultTunnelHost;
@@ -383,7 +456,168 @@ $t = [
                     </div>
                 </div>
             </div>
+
+            <!-- Row 2: Closed-Loop Auto-Renew & FX Guard + Global Client Feature Policy -->
+            <div class="wls-grid-2" style="margin-top:20px;">
+                <div class="wls-card">
+                    <div class="wls-card-header">
+                        <div class="wls-card-header-left">
+                            <i class="fas fa-sync-alt"></i>
+                            <h2><?= $lang === 'tr' ? 'Otomatik Yenileme & Kur (FX) Koruması' : 'Auto-Renewal & FX Margin Guard' ?></h2>
+                        </div>
+                        <span class="wls-badge wls-badge-info">Finance</span>
+                    </div>
+
+                    <div class="wls-form-group">
+                        <label for="auto_renew_on_paid" style="display:flex;align-items:flex-start;gap:11px;cursor:pointer;padding:12px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);">
+                            <input type="checkbox" id="auto_renew_on_paid" name="auto_renew_on_paid" value="1" <?= $currentAutoRenewOnPaid ? 'checked' : '' ?> style="width:18px;height:18px;margin-top:2px;cursor:pointer;flex-shrink:0;">
+                            <span>
+                                <strong style="display:block;color:var(--wls-text);font-size:0.84rem;"><?= $lang === 'tr' ? 'Ödenen Yenileme Faturasında WLS Otomatik Yenile & Krediyle Öde' : 'Auto-Renew & Settle With Wallet Credit on Paid Hosting Invoice' ?></strong>
+                                <span style="display:block;color:var(--wls-text-muted);font-weight:400;font-size:0.78rem;margin-top:3px;"><?= $lang === 'tr' ? 'Müşteri WHMCS yenileme faturasını ödediğinde WLS\'te otomatik yenileme başlatır ve tutar aşağıdaki güvenlik tavanı altındaysa bayi bakiyesinden öder.' : 'When a client pays their WHMCS renewal invoice, renews on WLS and settles the WLS invoice from wallet credit up to the safety cap below.' ?></span>
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="wls-grid-2" style="gap:12px;">
+                        <div class="wls-form-group">
+                            <label for="auto_apply_credit_cap"><?= $lang === 'tr' ? 'Oto Kredi Ödeme Tavanı (USD)' : 'Auto Credit Settlement Cap (USD)' ?></label>
+                            <input type="number" id="auto_apply_credit_cap" name="auto_apply_credit_cap" value="<?= wls_e((string) $currentAutoApplyCreditCap) ?>" min="0" max="100000" step="1" class="wls-tabular">
+                            <div class="hint"><?= $lang === 'tr' ? '0 = sadece yenileme faturası açar, kredi uygulamaz.' : '0 = create renewal invoice only without auto-credit.' ?></div>
+                        </div>
+                        <div class="wls-form-group">
+                            <label for="fx_drift_alert_pct"><?= $lang === 'tr' ? 'Kur (FX) Kayma Eşiği (%)' : 'FX Drift Alert Threshold (%)' ?></label>
+                            <input type="number" id="fx_drift_alert_pct" name="fx_drift_alert_pct" value="<?= wls_e((string) $currentFxDriftAlertPct) ?>" min="0" max="50" step="0.5" class="wls-tabular">
+                            <div class="hint"><?= $lang === 'tr' ? 'Döviz kuru bu yüzdenin üstünde kayarsa günlük cron uyarır.' : 'Daily cron alerts when exchange rates shift beyond this %.' ?></div>
+                        </div>
+                    </div>
+
+                    <div class="wls-grid-2" style="gap:12px;">
+                        <div class="wls-form-group">
+                            <label for="fx_auto_reprice_mode"><?= $lang === 'tr' ? 'Kur Kaymasında Aksiyon' : 'FX Drift Action Mode' ?></label>
+                            <select id="fx_auto_reprice_mode" name="fx_auto_reprice_mode">
+                                <option value="notify" <?= $currentFxAutoRepriceMode === 'notify' ? 'selected' : '' ?>><?= $lang === 'tr' ? 'Sadece Uyar (Güvenli)' : 'Notify Only (Safe)' ?></option>
+                                <option value="auto" <?= $currentFxAutoRepriceMode === 'auto' ? 'selected' : '' ?>><?= $lang === 'tr' ? 'Taban Marj Altındakileri Otomatik Güncelle (.99)' : 'Auto-Reprice Plans Below Floor (.99)' ?></option>
+                                <option value="disabled" <?= $currentFxAutoRepriceMode === 'disabled' ? 'selected' : '' ?>><?= $lang === 'tr' ? 'Kapalı' : 'Disabled' ?></option>
+                            </select>
+                        </div>
+                        <div class="wls-form-group">
+                            <label for="fx_floor_margin"><?= $lang === 'tr' ? 'Minimum Taban Kâr Marjı (%)' : 'Minimum Floor Margin (%)' ?></label>
+                            <input type="number" id="fx_floor_margin" name="fx_floor_margin" value="<?= wls_e((string) $currentFxFloorMargin) ?>" min="0" max="200" step="1" class="wls-tabular">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="wls-card">
+                    <div class="wls-card-header">
+                        <div class="wls-card-header-left">
+                            <i class="fas fa-user-shield"></i>
+                            <h2><?= $lang === 'tr' ? 'Müşteri Paneli Özellik Politikası (Global)' : 'Client Feature Permissions Policy (Global)' ?></h2>
+                        </div>
+                        <span class="wls-badge wls-badge-neutral"><?= $lang === 'tr' ? 'Sunucu Korumalı' : 'Server-Enforced' ?></span>
+                    </div>
+                    <p style="font-size:0.8rem;color:var(--wls-text-muted);margin:0 0 12px;">
+                        <?= $lang === 'tr' ? 'Managed VPS veya kurumsal paketlerde son kullanıcının hangi işlemlere erişebileceğini buradan yönetin. Paket bazlı istisnalar Ürün Yönetimi ekranından yapılabilir.' : 'Control which self-service actions end-users may perform. Per-product overrides can be configured in Products Manager.' ?>
+                    </p>
+                    <div class="wls-grid-2" style="gap:10px;">
+                        <?php
+                        $policyLabels = [
+                            'can_console' => $lang === 'tr' ? 'HTML5 noVNC Konsol' : 'HTML5 noVNC Console',
+                            'can_rebuild' => $lang === 'tr' ? 'OS Yeniden Kurulum (Rebuild)' : 'OS Reinstall (Rebuild)',
+                            'can_rdns' => $lang === 'tr' ? 'Reverse DNS (rDNS)' : 'Reverse DNS (rDNS)',
+                            'can_interfaces' => $lang === 'tr' ? 'Ağ Kartı Ekle / Sil' : 'Add / Delete NICs',
+                            'can_hostname' => $lang === 'tr' ? 'Hostname Düzenleme' : 'Edit Hostname',
+                            'can_reset' => $lang === 'tr' ? 'Hard Reset (Sert Sıfırlama)' : 'Hard Reset',
+                        ];
+                        foreach ($policyLabels as $pk => $plbl): ?>
+                        <label style="display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);cursor:pointer;font-size:0.82rem;font-weight:500;">
+                            <input type="checkbox" name="fp_<?= wls_e($pk) ?>" value="1" <?= !empty($globalPolicy[$pk]) ? 'checked' : '' ?> style="width:16px;height:16px;cursor:pointer;">
+                            <span><?= wls_e($plbl) ?></span>
+                        </label>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Row 3: Multi-Channel Real-Time Alert Router (Slack / Discord / Telegram / Webhook) -->
+            <div class="wls-card" style="margin-top:20px;">
+                <div class="wls-card-header">
+                    <div class="wls-card-header-left">
+                        <i class="fas fa-bell"></i>
+                        <h2><?= $lang === 'tr' ? 'Çok Kanallı Anlık Alarm Merkezi (Slack / Discord / Telegram / Webhook)' : 'Multi-Channel Real-Time Alert Router (Slack / Discord / Telegram / Webhook)' ?></h2>
+                    </div>
+                    <button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" id="btnTestNotifier" onclick="sendNotifierTest()">
+                        <i class="fas fa-paper-plane"></i> <?= $lang === 'tr' ? 'Test Alarmı Gönder' : 'Send Test Alert' ?>
+                    </button>
+                </div>
+
+                <div class="wls-form-group">
+                    <label style="display:flex;align-items:center;gap:10px;cursor:pointer;padding:11px 14px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);">
+                        <input type="checkbox" name="ntf_enabled" value="1" <?= !empty($notifierCfg['enabled']) ? 'checked' : '' ?> style="width:18px;height:18px;cursor:pointer;">
+                        <strong style="font-size:0.85rem;"><?= $lang === 'tr' ? 'Anlık Çok Kanallı Alarmları Etkinleştir (Tüm webhook/token değerleri WHMCS ile şifreli saklanır)' : 'Enable Multi-Channel Real-Time Alerts (All webhooks & tokens are stored encrypted)' ?></strong>
+                    </label>
+                </div>
+
+                <div class="wls-grid-2" style="gap:14px;">
+                    <div class="wls-form-group">
+                        <label>Slack Incoming Webhook (HTTPS) <?php if ($notifierCfg['slack_webhook'] !== ''): ?><span class="wls-badge wls-badge-success"><?= $lang === 'tr' ? 'Kayıtlı' : 'Configured' ?></span><?php endif; ?></label>
+                        <input type="password" name="ntf_slack" autocomplete="off" placeholder="<?= $notifierCfg['slack_webhook'] !== '' ? '••••••••' : 'https://hooks.slack.com/services/...' ?>">
+                    </div>
+                    <div class="wls-form-group">
+                        <label>Discord Webhook (HTTPS) <?php if ($notifierCfg['discord_webhook'] !== ''): ?><span class="wls-badge wls-badge-success"><?= $lang === 'tr' ? 'Kayıtlı' : 'Configured' ?></span><?php endif; ?></label>
+                        <input type="password" name="ntf_discord" autocomplete="off" placeholder="<?= $notifierCfg['discord_webhook'] !== '' ? '••••••••' : 'https://discord.com/api/webhooks/...' ?>">
+                    </div>
+                    <div class="wls-form-group">
+                        <label>Telegram Bot Token <?php if ($notifierCfg['telegram_bot_token'] !== ''): ?><span class="wls-badge wls-badge-success"><?= $lang === 'tr' ? 'Kayıtlı' : 'Configured' ?></span><?php endif; ?></label>
+                        <input type="password" name="ntf_tg_token" autocomplete="off" placeholder="<?= $notifierCfg['telegram_bot_token'] !== '' ? '••••••••' : '123456:ABC-DEF...' ?>">
+                    </div>
+                    <div class="wls-form-group">
+                        <label>Telegram Chat ID</label>
+                        <input type="text" name="ntf_tg_chat" value="<?= wls_e($notifierCfg['telegram_chat_id']) ?>" placeholder="-1001234567890" class="wls-tabular">
+                    </div>
+                    <div class="wls-form-group">
+                        <label><?= $lang === 'tr' ? 'Özel JSON Webhook URL (HTTPS)' : 'Custom JSON Webhook URL (HTTPS)' ?></label>
+                        <input type="url" name="ntf_webhook_url" value="<?= wls_e($notifierCfg['custom_webhook_url']) ?>" placeholder="https://ops.yourdomain.com/wls-hook">
+                    </div>
+                    <div class="wls-form-group">
+                        <label>Webhook HMAC-SHA256 Secret <?php if ($notifierCfg['custom_webhook_secret'] !== ''): ?><span class="wls-badge wls-badge-success"><?= $lang === 'tr' ? 'Kayıtlı' : 'Configured' ?></span><?php endif; ?></label>
+                        <input type="password" name="ntf_webhook_secret" autocomplete="off" placeholder="<?= $notifierCfg['custom_webhook_secret'] !== '' ? '••••••••' : 'Optional signing secret' ?>">
+                    </div>
+                </div>
+
+                <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;">
+                    <?php
+                    $evLabels = [
+                        'low_balance' => $lang === 'tr' ? 'Düşük Bakiye / Runway' : 'Low Balance / Runway',
+                        'delayed_provision' => $lang === 'tr' ? 'Gecikmeli Kurulum' : 'Delayed Provisioning',
+                        'failed_upgrade' => $lang === 'tr' ? 'Başarısız Yükseltme' : 'Failed Upgrade',
+                        'cancel_request' => $lang === 'tr' ? 'Yeni İptal Talebi' : 'New Cancel Request',
+                        'renewal_risk' => $lang === 'tr' ? 'Yenileme Riski & Yetim' : 'Renewal Risk & Orphans',
+                        'fx_drift' => $lang === 'tr' ? 'Kur (FX) Kayması' : 'FX Rate Drift',
+                        'auto_renew' => $lang === 'tr' ? 'Oto Yenileme Özeti' : 'Auto-Renew Events',
+                    ];
+                    foreach ($evLabels as $ek => $el): ?>
+                    <label style="display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:8px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.78rem;cursor:pointer;">
+                        <input type="checkbox" name="ntf_ev_<?= wls_e($ek) ?>" value="1" <?= !empty($notifierCfg['events'][$ek]) ? 'checked' : '' ?>>
+                        <span><?= wls_e($el) ?></span>
+                    </label>
+                    <?php endforeach; ?>
+                </div>
+            </div>
         </form>
     </main>
+<script>
+function sendNotifierTest() {
+    var $btn = $("#btnTestNotifier").prop("disabled", true);
+    $.post("ajax/banners.php", {action: "test_notifier"}, function(d) {
+        $btn.prop("disabled", false);
+        if (typeof window.wlsToast === "function") {
+            window.wlsToast((d && d.message) ? d.message : "Done", (d && d.status === "success") ? "success" : "error");
+        }
+    }, "json").fail(function() {
+        $btn.prop("disabled", false);
+        if (typeof window.wlsToast === "function") window.wlsToast("Connection error", "error");
+    });
+}
+</script>
 </body>
 </html>

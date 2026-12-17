@@ -290,6 +290,43 @@ $extraStyles = '
             </div>
         </div>
 
+        <!-- Wallet Runway Forecaster & 7/14/30-Day Cashflow Strip -->
+        <div class="wls-card" id="runwayCard" style="margin-bottom:20px;">
+            <div class="wls-card-header">
+                <div class="wls-card-header-left">
+                    <i class="fas fa-chart-line"></i>
+                    <h2><?= $lang === 'tr' ? 'Cüzdan Ömrü (Runway) & 7 / 14 / 30 Günlük Yenileme Nakit Akışı' : 'Wallet Runway & 7 / 14 / 30-Day Renewal Cashflow' ?></h2>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span class="wls-badge wls-badge-neutral wls-tabular" id="runwayDaysBadge">...</span>
+                    <button type="button" class="wls-btn wls-btn-success wls-btn-sm" id="btnTopupShortfall" style="display:none;" onclick="openTopupShortfall()">
+                        <i class="fas fa-plus-circle"></i> <span id="btnTopupShortfallTxt"></span>
+                    </button>
+                    <a href="analytics.php?lang=<?= wls_e($lang) ?>" class="wls-btn wls-btn-secondary wls-btn-sm">
+                        <i class="fas fa-chart-pie"></i> <?= $lang === 'tr' ? 'Kâr / MRR Raporu' : 'P&L & MRR Report' ?>
+                    </a>
+                </div>
+            </div>
+            <div class="wls-stat-grid" style="margin-bottom:0;" id="runwayMetrics">
+                <div style="padding:12px 14px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);">
+                    <div style="font-size:0.72rem;color:var(--wls-text-muted);text-transform:uppercase;font-weight:600;"><?= $lang === 'tr' ? 'Ödenmemiş WLS Faturaları' : 'Open Unpaid WLS Invoices' ?></div>
+                    <div class="wls-tabular" id="rwUnpaid" style="font-size:1.15rem;font-weight:700;margin-top:4px;color:var(--wls-text);">-</div>
+                </div>
+                <div style="padding:12px 14px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);">
+                    <div style="font-size:0.72rem;color:var(--wls-text-muted);text-transform:uppercase;font-weight:600;"><?= $lang === 'tr' ? '7 Gün İçinde Yenileme' : 'Due Within 7 Days' ?></div>
+                    <div class="wls-tabular" id="rwDue7" style="font-size:1.15rem;font-weight:700;margin-top:4px;color:var(--wls-amber);">-</div>
+                </div>
+                <div style="padding:12px 14px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);">
+                    <div style="font-size:0.72rem;color:var(--wls-text-muted);text-transform:uppercase;font-weight:600;"><?= $lang === 'tr' ? '14 Gün İçinde Yenileme' : 'Due Within 14 Days' ?></div>
+                    <div class="wls-tabular" id="rwDue14" style="font-size:1.15rem;font-weight:700;margin-top:4px;color:var(--wls-text);">-</div>
+                </div>
+                <div style="padding:12px 14px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);">
+                    <div style="font-size:0.72rem;color:var(--wls-text-muted);text-transform:uppercase;font-weight:600;"><?= $lang === 'tr' ? '30 Gün İçinde Yenileme' : 'Due Within 30 Days' ?></div>
+                    <div class="wls-tabular" id="rwDue30" style="font-size:1.15rem;font-weight:700;margin-top:4px;color:var(--wls-text);">-</div>
+                </div>
+            </div>
+        </div>
+
         <div class="wls-grid-2">
             <div class="wls-card">
                 <div class="wls-card-header">
@@ -528,24 +565,117 @@ $(document).ready(function() {
         }
     }, "json").fail(function() { $("[id^=stats-]").text("!"); });
 
-    $.post("ajax/get_invoices.php", {}, function(data) {
-        if (data && data.status == "success" && data.invoices && data.invoices.length > 0) {
-            var baseUrl = (data.endpoint_url && /^https?:\/\//i.test(data.endpoint_url)) ? data.endpoint_url.replace(/\/+$/, '') : '';
-            var h = "<div class='table-responsive'><table class='wls-table'><thead><tr><th>#</th><th>" + wlsEsc(dashLang.th_amount) + "</th><th>" + wlsEsc(dashLang.th_status) + "</th><th>" + wlsEsc(dashLang.th_date) + "</th><th>PDF</th></tr></thead><tbody>";
-            data.invoices.forEach(function(i) {
-                var safeId = encodeURIComponent(String(i.id || ''));
-                var link = baseUrl ? (baseUrl + "/clientarea/invoice/" + safeId + "/") : "#";
-                var pdfLink = "ajax/invoice_pdf.php?id=" + safeId;
-                var sc = i.status == "Paid" ? "wls-badge-success" : "wls-badge-danger";
-                h += "<tr><td class='wls-tabular'><a href='" + wlsEsc(link) + "' target='_blank' rel='noopener noreferrer' style='font-weight:600;'>#" + wlsEsc(i.id) + "</a></td><td class='wls-tabular' style='font-weight:600;'>" + wlsEsc(i.total) + "</td><td><span class='wls-badge " + sc + "'>" + wlsEsc(i.status) + "</span></td><td class='wls-tabular' style='color:var(--wls-text-secondary);'>" + wlsEsc(i.date) + "</td><td><a href='" + wlsEsc(pdfLink) + "' class='wls-pdf-btn' title='Download PDF'><i class='fas fa-file-pdf'></i> PDF</a></td></tr>";
-            });
-            $("#recent-invoices").html(h + "</tbody></table></div>");
-        } else {
-            $("#recent-invoices").html("<div class='wls-empty-state'>" + wlsEsc(dashLang.no_invoices) + "</div>");
+    var wlsShortfallAmount = 0;
+    var isTrDash = <?= $lang === 'tr' ? 'true' : 'false' ?>;
+
+    window.openTopupShortfall = function() {
+        openAddFundsModal();
+        if (wlsShortfallAmount > 0) {
+            $("#addFundsAmount").val(Math.ceil(wlsShortfallAmount));
         }
-    }, "json").fail(function() {
-        $("#recent-invoices").html("<div class='wls-empty-state'>" + wlsEsc(dashLang.no_invoices) + "</div>");
-    });
+    };
+
+    window.payWlsInvoiceWithCredit = function(invId, btn) {
+        if (!confirm(isTrDash ? ('WLS Fatura #' + invId + ' bayi kredinizle hemen ödensin mi?') : ('Pay WLS Invoice #' + invId + ' immediately from your wallet credit?'))) return;
+        var $b = $(btn).prop("disabled", true);
+        $.post("ajax/billing_actions.php", {action: "pay_with_credit", invoice_id: invId}, function(d) {
+            if (d && d.status === "success") {
+                if (typeof window.wlsToast === "function") window.wlsToast(d.message || "Paid!", "success");
+                loadDashboardInvoices();
+                loadRunwayForecast();
+            } else {
+                $b.prop("disabled", false);
+                if (typeof window.wlsToast === "function") window.wlsToast((d && d.message) || "Payment failed", "error");
+            }
+        }, "json").fail(function() {
+            $b.prop("disabled", false);
+            if (typeof window.wlsToast === "function") window.wlsToast("Connection error", "error");
+        });
+    };
+
+    window.shareWlsPayLink = function(invId, btn) {
+        var $b = $(btn).prop("disabled", true);
+        $.post("ajax/billing_actions.php", {action: "create_pay_link", invoice_id: invId, ttl_minutes: 1440}, function(d) {
+            $b.prop("disabled", false);
+            if (d && d.status === "success" && d.pay_url) {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(d.pay_url);
+                }
+                if (typeof window.wlsToast === "function") {
+                    window.wlsToast((isTrDash ? '24 saatlik ödeme linki kopyalandı: ' : '24h Pay-Link copied: ') + d.pay_url, "success");
+                } else {
+                    prompt("Pay Link (24h):", d.pay_url);
+                }
+            } else {
+                if (typeof window.wlsToast === "function") window.wlsToast((d && d.message) || "Could not create pay link", "error");
+            }
+        }, "json").fail(function() {
+            $b.prop("disabled", false);
+        });
+    };
+
+    function loadRunwayForecast() {
+        $.post("ajax/billing_actions.php", {action: "runway_forecast"}, function(d) {
+            if (!d || d.status !== "success") return;
+            var cur = d.currency || 'USD';
+            $("#rwUnpaid").html(Number(d.unpaid_total || 0).toFixed(2) + ' <small>' + wlsEsc(cur) + ' (' + (d.unpaid_count || 0) + ')</small>')
+                .css("color", (d.unpaid_total > 0) ? "var(--wls-rose)" : "var(--wls-emerald)");
+            $("#rwDue7").html(Number(d.due_7d || 0).toFixed(2) + ' <small>' + wlsEsc(cur) + ' (' + (d.cnt_7d || 0) + ')</small>');
+            $("#rwDue14").html(Number(d.due_14d || 0).toFixed(2) + ' <small>' + wlsEsc(cur) + ' (' + (d.cnt_14d || 0) + ')</small>');
+            $("#rwDue30").html(Number(d.due_30d || 0).toFixed(2) + ' <small>' + wlsEsc(cur) + ' (' + (d.cnt_30d || 0) + ')</small>');
+
+            var days = Number(d.runway_days || 0);
+            var $rb = $("#runwayDaysBadge");
+            if (days >= 90) {
+                $rb.attr("class", "wls-badge wls-badge-success wls-tabular").text(isTrDash ? 'Runway: 90+ gün' : 'Runway: 90+ days');
+            } else if (days >= 14) {
+                $rb.attr("class", "wls-badge wls-badge-info wls-tabular").text((isTrDash ? 'Runway: ' : 'Runway: ') + days + (isTrDash ? ' gün' : ' days'));
+            } else {
+                $rb.attr("class", "wls-badge wls-badge-danger wls-tabular").text((isTrDash ? 'Kritik Runway: ' : 'Critical Runway: ') + days + (isTrDash ? ' gün' : ' days'));
+            }
+
+            wlsShortfallAmount = Number(d.shortfall_30d || d.shortfall_14d || 0);
+            if (wlsShortfallAmount > 0) {
+                $("#btnTopupShortfallTxt").text((isTrDash ? 'Eksik Yükle: +' : 'Top Up Shortfall: +') + Math.ceil(wlsShortfallAmount) + ' ' + cur);
+                $("#btnTopupShortfall").show();
+            } else {
+                $("#btnTopupShortfall").hide();
+            }
+        }, "json");
+    }
+
+    function loadDashboardInvoices() {
+        $.post("ajax/get_invoices.php", {}, function(data) {
+            if (data && data.status == "success" && data.invoices && data.invoices.length > 0) {
+                var baseUrl = (data.endpoint_url && /^https?:\/\//i.test(data.endpoint_url)) ? data.endpoint_url.replace(/\/+$/, '') : '';
+                var h = "<div class='table-responsive'><table class='wls-table'><thead><tr><th>#</th><th>" + wlsEsc(dashLang.th_amount) + "</th><th>" + wlsEsc(dashLang.th_status) + "</th><th>" + wlsEsc(dashLang.th_date) + "</th><th style='text-align:right;'>" + (isTrDash ? "İşlem" : "Actions") + "</th></tr></thead><tbody>";
+                data.invoices.forEach(function(i) {
+                    var safeId = encodeURIComponent(String(i.id || ''));
+                    var numId = String(i.id || '').replace(/[^0-9]/g, '');
+                    var link = baseUrl ? (baseUrl + "/clientarea/invoice/" + safeId + "/") : "#";
+                    var pdfLink = "ajax/invoice_pdf.php?id=" + safeId;
+                    var isUnpaid = String(i.status || '').toLowerCase() === 'unpaid';
+                    var sc = !isUnpaid ? "wls-badge-success" : "wls-badge-danger";
+                    var acts = "<div style='display:inline-flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;'>";
+                    if (isUnpaid && numId) {
+                        acts += "<button type='button' class='wls-btn wls-btn-success wls-btn-sm' style='padding:4px 8px;font-size:0.72rem;' onclick='payWlsInvoiceWithCredit(\"" + wlsEsc(numId) + "\", this)' title='" + (isTrDash ? "Bayi Kredisiyle Öde" : "Pay with Wallet Credit") + "'><i class='fas fa-wallet'></i> " + (isTrDash ? "Öde" : "Pay") + "</button>";
+                        acts += "<button type='button' class='wls-btn wls-btn-secondary wls-btn-sm' style='padding:4px 8px;font-size:0.72rem;' onclick='shareWlsPayLink(\"" + wlsEsc(numId) + "\", this)' title='" + (isTrDash ? "24 Saatlik Ödeme Linki Oluştur" : "Create 24h Share Pay-Link") + "'><i class='fas fa-share-alt'></i></button>";
+                    }
+                    acts += "<a href='" + wlsEsc(pdfLink) + "' class='wls-pdf-btn' title='Download PDF'><i class='fas fa-file-pdf'></i> PDF</a>";
+                    acts += "</div>";
+                    h += "<tr><td class='wls-tabular'><a href='" + wlsEsc(link) + "' target='_blank' rel='noopener noreferrer' style='font-weight:600;'>#" + wlsEsc(i.id) + "</a></td><td class='wls-tabular' style='font-weight:600;'>" + wlsEsc(i.total) + "</td><td><span class='wls-badge " + sc + "'>" + wlsEsc(i.status) + "</span></td><td class='wls-tabular' style='color:var(--wls-text-secondary);'>" + wlsEsc(i.date) + "</td><td style='text-align:right;'>" + acts + "</td></tr>";
+                });
+                $("#recent-invoices").html(h + "</tbody></table></div>");
+            } else {
+                $("#recent-invoices").html("<div class='wls-empty-state'>" + wlsEsc(dashLang.no_invoices) + "</div>");
+            }
+        }, "json").fail(function() {
+            $("#recent-invoices").html("<div class='wls-empty-state'>" + wlsEsc(dashLang.no_invoices) + "</div>");
+        });
+    }
+
+    loadRunwayForecast();
+    loadDashboardInvoices();
 
     $.post("ajax/get_logs.php", {}, function(data) {
         if (data && data.status == "success" && data.logs && data.logs.length) {

@@ -28,6 +28,15 @@ if (!class_exists('WlsLang')) {
 if (!class_exists('WlsAuditLog')) {
     require_once __DIR__ . '/lib/WlsAuditLog.php';
 }
+if (!class_exists('WlsNotifier')) {
+    require_once __DIR__ . '/lib/WlsNotifier.php';
+}
+if (!class_exists('WlsFeaturePolicy')) {
+    require_once __DIR__ . '/lib/WlsFeaturePolicy.php';
+}
+if (!class_exists('WlsClientBanners')) {
+    require_once __DIR__ . '/lib/WlsClientBanners.php';
+}
 
 
  
@@ -3034,6 +3043,9 @@ function WhiteLabelServices_CheckLowBalanceAlert() {
             if (function_exists('logActivity')) {
                 logActivity($msg);
             }
+            if (class_exists('WlsNotifier')) {
+                WlsNotifier::notify('low_balance', 'WLS Low Reseller Balance Warning', $msg, 'warning', ['credit' => $credit, 'threshold' => $threshold, 'currency' => $currency], 3600);
+            }
             $notifiedOk = true;
             if (function_exists('sendAdminNotification')) {
                 try {
@@ -3177,6 +3189,17 @@ function WhiteLabelServices_AddCancelTaskIfWLS($vars) {
         $added = WLSTokenManager::addCancelTask($relid, $vps->wls_service_id, $immediate, $reason);
         if ($added) {
             WLS_debugLog("AddCancelTaskIfWLS - Cancel task added Pending for service #" . $relid . ", wls_service_id " . $vps->wls_service_id);
+            if (class_exists('WlsNotifier')) {
+                $modeLabel = WhiteLabelServices_GetCancelForwardMode();
+                WlsNotifier::notify(
+                    'cancel_request',
+                    'New Cancellation Request — Service #' . $relid,
+                    'WHMCS Service #' . $relid . ' (WLS #' . $vps->wls_service_id . ') requested ' . ($immediate ? 'Immediate' : 'End of Period') . ' cancellation. Mode: ' . strtoupper($modeLabel) . ($reason !== '' ? ("\nReason: " . substr($reason, 0, 200)) : ''),
+                    'warning',
+                    ['service_id' => $relid, 'wls_service_id' => $vps->wls_service_id, 'mode' => $modeLabel],
+                    60
+                );
+            }
         }
     } catch (Exception $e) {
         WLS_debugLog("AddCancelTaskIfWLS error: " . $e->getMessage());
@@ -3293,6 +3316,187 @@ function WhiteLabelServices_ProcessTicketTasks() {
         }
     }
     return $processed;
+}
+
+/**
+ * Two-Way Ticket Bridge: Poll WLS Portal for NOC/Staff replies on forwarded tickets
+ * and append them strictly as private WHMCS Admin Notes (100% white-label isolated).
+ */
+function WhiteLabelServices_SyncPortalTicketReplies() {
+    $syncedNotes = 0;
+    $lockToken = null;
+    try {
+        WLSTokenManager::ensureTablesExist();
+        if (!Capsule::schema()->hasTable('mod_wls_ticket_tasks') || !Capsule::schema()->hasTable('mod_wls_settings')) {
+            return 0;
+        }
+        $lockToken = WLSTokenManager::acquireCronLock('wls_ticket_reply_sync', 120);
+        if (!$lockToken) {
+            return 0;
+        }
+
+        // Throttle to once per 5 minutes
+        $lastRunRaw = Capsule::table('mod_wls_settings')->where('setting_key', 'wls_ticket_reply_sync_at')->value('setting_value');
+        if ($lastRunRaw && strtotime((string) $lastRunRaw) && (time() - strtotime((string) $lastRunRaw)) < 300) {
+            return 0;
+        }
+
+        $tasks = Capsule::table('mod_wls_ticket_tasks as tt')
+            ->join('tbltickets as t', 't.id', '=', 'tt.whmcs_ticket_id')
+            ->where('tt.status', 'Completed')
+            ->whereNotNull('tt.portal_ticket_id')
+            ->where('tt.portal_ticket_id', '!=', '')
+            ->where('t.status', '!=', 'Closed')
+            ->select('tt.id as task_id', 'tt.whmcs_ticket_id', 'tt.portal_ticket_id', 't.tid as ticket_mask', 't.title as ticket_subject')
+            ->orderBy('tt.id', 'desc')
+            ->limit(15)
+            ->get();
+
+        Capsule::table('mod_wls_settings')->updateOrInsert(
+            ['setting_key' => 'wls_ticket_reply_sync_at'],
+            ['setting_value' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]
+        );
+
+        if (!$tasks || count($tasks) === 0) {
+            return 0;
+        }
+
+        $server = Capsule::table('tblservers')->where('type', 'WhiteLabelServices')->where('disabled', 0)->orderBy('active', 'desc')->first();
+        if (!$server) {
+            return 0;
+        }
+        $params = [
+            'serverid' => (int) $server->id,
+            'serverhostname' => (string) $server->hostname,
+            'serverusername' => (string) $server->username,
+            'serverpassword' => decrypt((string) $server->password),
+        ];
+        $token = WLSTokenManager::getToken($params);
+        if (!$token) {
+            return 0;
+        }
+        $apiBase = rtrim(WhiteLabelServices_getApiBaseUrl($params), '/');
+
+        $adminUser = (string) Capsule::table('tbladmins')->where('disabled', 0)->orderBy('id', 'asc')->value('username');
+        if ($adminUser === '') {
+            $adminUser = 'System';
+        }
+
+        foreach ($tasks as $task) {
+            $portalTicketId = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) $task->portal_ticket_id);
+            if ($portalTicketId === '') {
+                continue;
+            }
+            $resp = WhiteLabelServices_ApiRequestWithTokenRefresh(
+                $apiBase . '/api/tickets/' . rawurlencode($portalTicketId),
+                $token,
+                $params,
+                'GET',
+                null
+            );
+            if (!is_array($resp) || empty($resp['replies']) || !is_array($resp['replies'])) {
+                continue;
+            }
+
+            $stateKey = 'wls_ticket_synced_replies_' . (int) $task->task_id;
+            $rawSynced = Capsule::table('mod_wls_settings')->where('setting_key', $stateKey)->value('setting_value');
+            $syncedHashes = $rawSynced ? json_decode((string) $rawSynced, true) : [];
+            if (!is_array($syncedHashes)) {
+                $syncedHashes = [];
+            }
+
+            $dirty = false;
+            foreach ($resp['replies'] as $reply) {
+                if (!is_array($reply)) {
+                    continue;
+                }
+                $rType = strtolower(trim((string) ($reply['type'] ?? '')));
+                if ($rType !== 'admin' && $rType !== 'staff') {
+                    continue;
+                }
+                $rBody = trim((string) ($reply['body'] ?? ''));
+                if ($rBody === '') {
+                    continue;
+                }
+                $rDate = (string) ($reply['date'] ?? date('Y-m-d H:i:s'));
+                $rHash = !empty($reply['id'])
+                    ? ('id:' . (string) $reply['id'])
+                    : ('h:' . md5($rDate . '|' . $rBody));
+
+                if (in_array($rHash, $syncedHashes, true)) {
+                    continue;
+                }
+
+                $noteMessage = sprintf(
+                    "[WLS NOC Private Reply — Portal Ticket #%s | %s]\n%s\n\n(Synced automatically as a private admin note; end-user does not see this.)",
+                    $portalTicketId,
+                    $rDate,
+                    $rBody
+                );
+
+                $noteAdded = false;
+                if (function_exists('localAPI')) {
+                    try {
+                        $apiRes = localAPI('AddTicketNote', [
+                            'ticketid' => (int) $task->whmcs_ticket_id,
+                            'message' => $noteMessage,
+                        ], $adminUser);
+                        if (is_array($apiRes) && ($apiRes['result'] ?? '') === 'success') {
+                            $noteAdded = true;
+                        }
+                    } catch (Throwable $e) {
+                        WLS_debugLog('SyncPortalTicketReplies localAPI error: ' . $e->getMessage());
+                    }
+                }
+                if (!$noteAdded) {
+                    try {
+                        Capsule::table('tblticketnotes')->insert([
+                            'ticketid' => (int) $task->whmcs_ticket_id,
+                            'admin' => $adminUser,
+                            'date' => date('Y-m-d H:i:s'),
+                            'message' => $noteMessage,
+                        ]);
+                        $noteAdded = true;
+                    } catch (Throwable $e) {
+                        WLS_debugLog('SyncPortalTicketReplies DB insert error: ' . $e->getMessage());
+                    }
+                }
+
+                if ($noteAdded) {
+                    $syncedHashes[] = $rHash;
+                    if (count($syncedHashes) > 100) {
+                        $syncedHashes = array_slice($syncedHashes, -100);
+                    }
+                    $dirty = true;
+                    $syncedNotes++;
+                    if (class_exists('WlsNotifier')) {
+                        WlsNotifier::notify(
+                            'ticket_reply',
+                            'WLS NOC Replied on Ticket #' . ($task->ticket_mask ?: $task->whmcs_ticket_id),
+                            'Portal Ticket #' . $portalTicketId . ' received a new staff reply (added as private WHMCS Admin Note): ' . substr($rBody, 0, 260),
+                            'info',
+                            ['whmcs_ticket_id' => (int) $task->whmcs_ticket_id, 'portal_ticket_id' => $portalTicketId],
+                            60
+                        );
+                    }
+                }
+            }
+
+            if ($dirty) {
+                Capsule::table('mod_wls_settings')->updateOrInsert(
+                    ['setting_key' => $stateKey],
+                    ['setting_value' => json_encode(array_values($syncedHashes)), 'updated_at' => date('Y-m-d H:i:s')]
+                );
+            }
+        }
+    } catch (Throwable $e) {
+        WLS_debugLog('SyncPortalTicketReplies error: ' . $e->getMessage());
+    } finally {
+        if ($lockToken) {
+            WLSTokenManager::releaseCronLock('wls_ticket_reply_sync', $lockToken);
+        }
+    }
+    return $syncedNotes;
 }
 
  
@@ -3557,6 +3761,22 @@ function WhiteLabelServices_ClientArea($params) {
         } catch (Throwable $e) {
             http_response_code(403);
             echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+            die();
+        }
+
+        $policyPid = (int) ($params['pid'] ?? $params['packageid'] ?? 0);
+        $actionPolicyMap = [
+            'reset' => 'can_reset',
+            'rebuild' => 'can_rebuild',
+            'updateRDNS' => 'can_rdns',
+            'addInterface' => 'can_interfaces',
+            'deleteInterface' => 'can_interfaces',
+            'updateLabel' => 'can_hostname',
+            'getConsole' => 'can_console',
+        ];
+        if (isset($actionPolicyMap[$requestedAction]) && class_exists('WlsFeaturePolicy') && !WlsFeaturePolicy::isAllowed($actionPolicyMap[$requestedAction], $policyPid)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'error' => 'This action is disabled by your hosting plan policy.']);
             die();
         }
 
@@ -3857,6 +4077,7 @@ function WhiteLabelServices_ClientArea($params) {
             'provisioningStage' => $provisioningStage,
             'provisioningElapsedMin' => $provisioningElapsedMin,
             'locationMeta' => $locMeta,
+            'wlsClientBanners' => class_exists('WlsClientBanners') ? WlsClientBanners::getActiveForLocation($locMeta['code'] ?? 'tr') : [],
             'wlsLang' => $wlsLangStrings,
             'wlsActiveLang' => $wlsActiveLang,
             'wlsLangJson' => $wlsLangJson !== false ? $wlsLangJson : '{}',
@@ -4601,10 +4822,112 @@ function WhiteLabelServices_Renew(array $params) {
         }
 
         WLS_debugLog("Renew - Renewal requested successfully for service: " . $params['serviceid']);
+        if (class_exists('WlsAuditLog')) {
+            WlsAuditLog::record((int) $params['serviceid'], 'renew_wls', 'ok', 'Renewal invoice generated on WLS #' . $vpsDetails->wls_service_id);
+        }
         return 'success';
     } catch (Throwable $e) {
         WLS_debugLog("Renew Error: " . $e->getMessage());
         return $e->getMessage();
+    }
+}
+
+function WhiteLabelServices_HandlePaidHostingRenewal($invoiceId, $serviceId) {
+    try {
+        $invoiceId = (int) $invoiceId;
+        $serviceId = (int) $serviceId;
+        if ($invoiceId <= 0 || $serviceId <= 0) {
+            return false;
+        }
+        WLSTokenManager::ensureTablesExist();
+        if (!Capsule::schema()->hasTable('mod_wls_settings')) {
+            return false;
+        }
+        $autoRenew = (int) Capsule::table('mod_wls_settings')
+            ->where('setting_key', 'auto_renew_on_paid')
+            ->value('setting_value');
+        if ($autoRenew !== 1) {
+            return false;
+        }
+
+        // Idempotency guard per WHMCS invoice + service
+        $dedupeKey = 'wls_autorenew_inv_' . $invoiceId . '_' . $serviceId;
+        if (Capsule::table('mod_wls_settings')->where('setting_key', $dedupeKey)->exists()) {
+            return false;
+        }
+
+        // Skip initial order invoices (only renew existing active built VMs!)
+        $hosting = Capsule::table('tblhosting')->where('id', $serviceId)->first();
+        if (!$hosting || strtolower((string) ($hosting->domainstatus ?? '')) !== 'active') {
+            return false;
+        }
+        $product = Capsule::table('tblproducts')->where('id', (int) $hosting->packageid)->first();
+        if (!$product || $product->servertype !== 'WhiteLabelServices') {
+            return false;
+        }
+        $vps = Capsule::table('mod_wls_vps')->where('id', $serviceId)->first();
+        if (!$vps || empty($vps->wls_service_id) || empty($vps->vm_built)) {
+            return false;
+        }
+        // Check if this invoice was the original initial order invoice
+        $isInitialOrder = Capsule::table('tblorders')
+            ->where('invoiceid', $invoiceId)
+            ->where('id', (int) ($hosting->orderid ?? 0))
+            ->exists();
+        if ($isInitialOrder) {
+            return false;
+        }
+
+        // Record idempotency marker before issuing API call
+        Capsule::table('mod_wls_settings')->updateOrInsert(
+            ['setting_key' => $dedupeKey],
+            ['setting_value' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]
+        );
+
+        $params = WhiteLabelServices_BuildModuleParamsFromHostingId($serviceId);
+        if (!$params) {
+            return false;
+        }
+        $token = WLSTokenManager::getToken($params);
+        if (!$token) {
+            return false;
+        }
+        $apiBaseUrl = rtrim(WhiteLabelServices_getApiBaseUrl($params), '/');
+        $wlsId = (int) $vps->wls_service_id;
+
+        $renewRes = WhiteLabelServices_ApiCall($apiBaseUrl . '/api/service/' . $wlsId . '/renew', $token, 'POST', ['id' => $wlsId], 'auto_renew');
+        if (!$renewRes['ok']) {
+            $err = (string) ($renewRes['api_error'] ?: $renewRes['curl_error'] ?: 'Renew API failed');
+            WlsAuditLog::record($serviceId, 'auto_renew', 'error', 'WHMCS Inv #' . $invoiceId . ': ' . $err);
+            WlsNotifier::notify('auto_renew', 'Auto-Renew Failed — Service #' . $serviceId, "WHMCS Inv #{$invoiceId} (WLS #{$wlsId}): {$err}", 'error', ['service_id' => $serviceId, 'invoice_id' => $invoiceId], 60);
+            return false;
+        }
+
+        $wlsInvoiceId = (int) ($renewRes['decoded']['invoice_id'] ?? $renewRes['decoded']['invoice']['id'] ?? 0);
+        $creditCap = (float) (Capsule::table('mod_wls_settings')->where('setting_key', 'auto_apply_credit_cap')->value('setting_value') ?? 100);
+        $settledNote = 'WLS renewal invoice generated';
+
+        if ($wlsInvoiceId > 0 && $creditCap > 0) {
+            $invDetail = WhiteLabelServices_ApiRequestWithTokenRefresh($apiBaseUrl . '/api/invoice/' . $wlsInvoiceId, $token, $params, 'GET', null);
+            $invTotal = (float) ($invDetail['invoice']['total'] ?? $invDetail['total'] ?? 0);
+            if ($invTotal > 0 && $invTotal <= $creditCap) {
+                $credRes = WhiteLabelServices_ApiCall($apiBaseUrl . '/api/invoice/' . $wlsInvoiceId . '/credit', $token, 'POST', (object) [], 'auto_renew_credit');
+                if ($credRes['ok']) {
+                    $settledNote = "WLS Inv #{$wlsInvoiceId} (\${$invTotal}) settled automatically with wallet credit";
+                } else {
+                    $settledNote = "WLS Inv #{$wlsInvoiceId} created, auto-credit failed: " . (string) ($credRes['api_error'] ?: 'check balance');
+                }
+            } elseif ($invTotal > $creditCap) {
+                $settledNote = "WLS Inv #{$wlsInvoiceId} (\${$invTotal}) exceeds auto-credit cap (\${$creditCap}); pay manually";
+            }
+        }
+
+        WlsAuditLog::record($serviceId, 'auto_renew', 'ok', "WHMCS Inv #{$invoiceId} -> {$settledNote}");
+        WlsNotifier::notify('auto_renew', 'Auto-Renew Processed — Service #' . $serviceId, "WHMCS Inv #{$invoiceId} (WLS #{$wlsId}): {$settledNote}", 'success', ['service_id' => $serviceId, 'wls_invoice_id' => $wlsInvoiceId], 30);
+        return true;
+    } catch (Throwable $e) {
+        WLS_debugLog('HandlePaidHostingRenewal error: ' . $e->getMessage());
+        return false;
     }
 }
 
@@ -5017,89 +5340,66 @@ function WhiteLabelServices_AdminServicesTabFields($params) {
                         <div style="display: flex; align-items: center; gap: 10px;">
                             <i class="fas fa-exclamation-triangle" style="color: #dc3545; font-size: 1.2rem;"></i>
                             <div>
-                                <strong style="color: #c53030;">AÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€¦Ã‚Â¸ÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â±rÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â± Trafik UyarÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â±sÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â±</strong>
+                                <strong style="color: #c53030;">Fair-Use Traffic Warning (&gt; 4 TB)</strong>
                                 <p style="margin: 5px 0 0 0; color: #742a2a; font-size: 0.9rem;">
-                                    Bu VM\'in toplam trafik kullanÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â±mÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â± 4 TB\'ÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â± aÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€¦Ã‚Â¸mÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â±ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€¦Ã‚Â¸tÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â±r. Adil kullanÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â±m politikasÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â±na aykÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â±rÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â± trafik kullanÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â±mÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â± tespit edilmesi durumunda, 
-                                    VM\'in network portu rate limit uygulanarak sÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â±nÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â±rlandÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â±rÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â±labilir.
+                                    Total monthly traffic has exceeded 4 TB. Network port rate limiting may apply under fair-use policy.
                                 </p>
                             </div>
                         </div>
                     </div>' : '') . '
                 </div>
-            </div>
+            </div>';
+
+        // Recent Service Action Audit Log (Last 5) + Order Manager deep link
+        $sysUrlTab = rtrim((string) Capsule::table('tblconfiguration')->where('setting', 'SystemURL')->value('value'), '/');
+        $omTabUrl = $sysUrlTab . '/modules/servers/WhiteLabelServices/admin/order_manager.php';
+        $auditRows = class_exists('WlsAuditLog') ? WlsAuditLog::recentForService((int) $params['serviceid'], 5) : [];
+        $auditHtml = '';
+        if (!empty($auditRows)) {
+            $auditHtml .= '<div style="margin-top:14px;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;">';
+            $auditHtml .= '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">'
+                . '<strong style="font-size:12px;color:#334155;"><i class="fas fa-history"></i> Recent WLS Audit Log (Last 5)</strong>'
+                . '<a href="' . $e($omTabUrl) . '" target="_blank" class="btn btn-default btn-xs"><i class="fas fa-exchange-alt"></i> Open Order Manager</a>'
+                . '</div>';
+            foreach ($auditRows as $al) {
+                $stBadge = ($al['status'] === 'error')
+                    ? '<span class="label label-danger">ERR</span>'
+                    : '<span class="label label-success">OK</span>';
+                $auditHtml .= '<div style="font-size:12px;padding:4px 0;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">'
+                    . '<span>' . $stBadge . ' <strong>' . $e($al['action']) . '</strong> — ' . $e($al['detail']) . '</span>'
+                    . '<span style="color:#64748b;">' . $e($al['actor_label'] . ' · ' . $al['created_at']) . '</span>'
+                    . '</div>';
+            }
+            $auditHtml .= '</div>';
+        } else {
+            $auditHtml = '<div style="margin-top:12px;"><a href="' . $e($omTabUrl) . '" target="_blank" class="btn btn-default btn-xs"><i class="fas fa-exchange-alt"></i> Open in WLS Order Manager</a></div>';
+        }
+        $output .= $auditHtml . '
         </div>
 
         <script>
-        function vmAction(serviceId, action) {
-            if (!confirm("Are you sure you want to " + action + " this VM?")) {
-                return;
-            }
-            
-             
-            WHMCS.http.jqClient.post("addonmodules.php?module=WLS", {
-                action: action,
-                service_id: serviceId,
-                token: csrfToken
-            }, function(data) {
-                if (data.success) {
-                    alert("Action " + action + " initiated successfully");
-                    setTimeout(function() {
-                        refreshVMInfo(serviceId);
-                    }, 5000);
-                } else {
-                    alert("Error: " + (data.message || "Unknown error occurred"));
-                }
-            }, "json").fail(function() {
-                alert("Connection error occurred");
-            });
-        }
-
         function refreshVMInfo(serviceId) {
-             
             var refreshBtn = document.querySelector(".vm-refresh i");
-            refreshBtn.className = "fas fa-sync-alt fa-spin";
-            
-             
-            WHMCS.http.jqClient.post("addonmodules.php?module=WLS", {
-                action: "refresh",
+            if (refreshBtn) refreshBtn.className = "fas fa-sync-alt fa-spin";
+            var omEndpoint = ' . json_encode($sysUrlTab . '/modules/servers/WhiteLabelServices/admin/ajax/order_manager.php') . ';
+            WHMCS.http.jqClient.post(omEndpoint, {
+                action: "sync_vm",
                 service_id: serviceId,
-                token: csrfToken
+                token: typeof csrfToken !== "undefined" ? csrfToken : ""
             }, function(data) {
-                if (data.success) {
-                     
+                if (data && data.status === "success") {
                     window.location.reload();
                 } else {
-                    alert("Error: " + (data.message || "Unknown error occurred"));
-                    refreshBtn.className = "fas fa-sync-alt";
+                    alert("Error: " + ((data && data.message) ? data.message : "Sync failed"));
+                    if (refreshBtn) refreshBtn.className = "fas fa-sync-alt";
                 }
             }, "json").fail(function() {
                 alert("Connection error occurred");
-                refreshBtn.className = "fas fa-sync-alt";
+                if (refreshBtn) refreshBtn.className = "fas fa-sync-alt";
             });
         }
-
-        function togglePassword(serviceId, event) {
-            event.preventDefault();
-            event.stopPropagation();
-            
-            var hiddenPwd = document.getElementById("pwd-hidden-" + serviceId);
-            var visiblePwd = document.getElementById("pwd-visible-" + serviceId);
-            var icon = event.target.tagName === "I" ? event.target : event.target.querySelector("i");
-            
-            if (visiblePwd.style.display === "none") {
-                 
-                hiddenPwd.style.display = "none";
-                visiblePwd.style.display = "inline";
-                icon.className = "fas fa-eye-slash";
-            } else {
-                 
-                hiddenPwd.style.display = "inline";
-                visiblePwd.style.display = "none";
-                icon.className = "fas fa-eye";
-            }
-        }
         </script>';
-        
+
         return [
             'VM Information' => $output
         ];
@@ -5878,6 +6178,9 @@ function WhiteLabelServices_ProcessUpdateTasks() {
                 if (class_exists('WlsAuditLog')) {
                     WlsAuditLog::record($whmcsServiceId, 'upgrade_wls', 'error', $errStr);
                 }
+                if (class_exists('WlsNotifier')) {
+                    WlsNotifier::notify('failed_upgrade', 'WLS Upgrade Failed — Service #' . $whmcsServiceId, 'Upgrade task #' . $task->id . ' failed: ' . $errStr, 'error', ['service_id' => $whmcsServiceId, 'task_id' => $task->id], 300);
+                }
                 continue;
             }
 
@@ -5995,6 +6298,9 @@ function WhiteLabelServices_ProcessUpgradeTasks() {
                 WLSTokenManager::setUpgradeTaskStatus($task->id, 'Failed', $errStr);
                 if (class_exists('WlsAuditLog')) {
                     WlsAuditLog::record($whmcsServiceId, 'upgrade_wls', 'error', $errStr);
+                }
+                if (class_exists('WlsNotifier')) {
+                    WlsNotifier::notify('failed_upgrade', 'WLS Upgrade Failed — Service #' . $whmcsServiceId, 'Upgrade task #' . $task->id . ' failed: ' . $errStr, 'error', ['service_id' => $whmcsServiceId, 'task_id' => $task->id], 300);
                 }
                 continue;
             }
@@ -6579,6 +6885,9 @@ function WhiteLabelServices_ProcessPendingVMChecks() {
                 }
                 if (function_exists('logActivity')) {
                     logActivity("WLS: Aktivasyon gecikme uyarısı - Service #{$serviceId} (WLS #{$row->wls_service_id}) {$elapsedHours} saattir tamamlanmadı (Durum: {$portalStatus}, {$attempts} kontrol). Saatlik izlemeye geçildi.");
+                }
+                if (class_exists('WlsNotifier')) {
+                    WlsNotifier::notify('delayed_provision', 'WLS Provisioning Delayed — Service #' . $serviceId, $alertBody, 'warning', ['service_id' => $serviceId, 'wls_service_id' => $row->wls_service_id], 3600);
                 }
                 Capsule::table('mod_wls_vps')
                     ->where('id', $serviceId)
@@ -9529,5 +9838,133 @@ function WhiteLabelServices_SyncAllVMData() {
         if ($syncLockToken) {
             WLSTokenManager::releaseCronLock('wls_vm_sync', $syncLockToken);
         }
+    }
+}
+
+function WhiteLabelServices_RunFxDriftGuard() {
+    try {
+        WLSTokenManager::ensureTablesExist();
+        if (!Capsule::schema()->hasTable('mod_wls_settings')) {
+            return;
+        }
+        $rawPluck = Capsule::table('mod_wls_settings')
+            ->whereIn('setting_key', ['fx_drift_alert_pct', 'fx_auto_reprice_mode', 'fx_floor_margin', 'wls_fx_baseline_json'])
+            ->pluck('setting_value', 'setting_key');
+        $cfg = is_array($rawPluck) ? $rawPluck : (is_object($rawPluck) && method_exists($rawPluck, 'all') ? $rawPluck->all() : []);
+
+        $mode = strtolower(trim((string) ($cfg['fx_auto_reprice_mode'] ?? 'notify')));
+        if ($mode === 'disabled') {
+            return;
+        }
+        $thresholdPct = isset($cfg['fx_drift_alert_pct']) ? (float) $cfg['fx_drift_alert_pct'] : 3.0;
+        $floorMargin = isset($cfg['fx_floor_margin']) ? (float) $cfg['fx_floor_margin'] : 15.0;
+        if ($thresholdPct <= 0.0) {
+            return;
+        }
+
+        $rawCurr = Capsule::table('tblcurrencies')->get();
+        $currRows = is_array($rawCurr) ? $rawCurr : (is_object($rawCurr) && method_exists($rawCurr, 'all') ? $rawCurr->all() : []);
+        $currentRates = [];
+        foreach ($currRows as $c) {
+            $code = strtoupper(trim((string) ($c->code ?? '')));
+            $rate = (float) ($c->rate ?? 1.0);
+            if ($code !== '' && $rate > 0) {
+                $currentRates[$code] = ['id' => (int) $c->id, 'rate' => $rate];
+            }
+        }
+        if (empty($currentRates)) {
+            return;
+        }
+
+        $baseline = !empty($cfg['wls_fx_baseline_json']) ? json_decode((string) $cfg['wls_fx_baseline_json'], true) : null;
+        if (!is_array($baseline) || empty($baseline)) {
+            $snap = [];
+            foreach ($currentRates as $code => $info) {
+                $snap[$code] = $info['rate'];
+            }
+            Capsule::table('mod_wls_settings')->updateOrInsert(
+                ['setting_key' => 'wls_fx_baseline_json'],
+                ['setting_value' => json_encode($snap), 'updated_at' => date('Y-m-d H:i:s')]
+            );
+            return;
+        }
+
+        $drifts = [];
+        foreach ($currentRates as $code => $info) {
+            if (!isset($baseline[$code]) || (float) $baseline[$code] <= 0) continue;
+            $oldR = (float) $baseline[$code];
+            $newR = (float) $info['rate'];
+            $pct = abs(($newR - $oldR) / $oldR) * 100.0;
+            if ($pct >= $thresholdPct) {
+                $drifts[$code] = ['old' => $oldR, 'new' => $newR, 'pct' => round($pct, 2), 'id' => $info['id']];
+            }
+        }
+
+        if (empty($drifts)) {
+            return;
+        }
+
+        $repricedCount = 0;
+        if ($mode === 'auto' && $floorMargin >= 0) {
+            // Reprice non-default drifted currency rows in tblpricing proportionally with .99 psychological rounding
+            $rawPids = Capsule::table('tblproducts')->where('servertype', 'WhiteLabelServices')->pluck('id');
+            $pids = is_array($rawPids) ? $rawPids : (is_object($rawPids) && method_exists($rawPids, 'all') ? $rawPids->all() : []);
+            $usdInfo = $currentRates['USD'] ?? reset($currentRates);
+            $usdId = (int) ($usdInfo['id'] ?? 1);
+            $usdRate = (float) ($usdInfo['rate'] ?? 1.0);
+            foreach ($pids as $pid) {
+                $basePricing = Capsule::table('tblpricing')->where('type', 'product')->where('relid', (int) $pid)->where('currency', $usdId)->first();
+                if (!$basePricing) continue;
+                foreach ($drifts as $code => $dr) {
+                    if ((int) $dr['id'] === $usdId) continue;
+                    $mult = $dr['new'] / max(0.0001, $usdRate);
+                    $upd = [];
+                    foreach (['monthly', 'quarterly', 'semiannually', 'annually', 'biennially', 'triennially'] as $col) {
+                        $val = (float) ($basePricing->{$col} ?? -1);
+                        if ($val > 0) {
+                            $conv = $val * $mult;
+                            // Psychological .99 rounding (ceil to nearest .99 without dropping below converted price)
+                            $psych = floor($conv) + 0.99;
+                            if ($psych < $conv) $psych += 1.00;
+                            $upd[$col] = number_format($psych, 2, '.', '');
+                        }
+                    }
+                    if (!empty($upd)) {
+                        Capsule::table('tblpricing')->where('type', 'product')->where('relid', (int) $pid)->where('currency', (int) $dr['id'])->update($upd);
+                        $repricedCount++;
+                    }
+                }
+            }
+        }
+
+        $lines = [];
+        foreach ($drifts as $code => $dr) {
+            $lines[] = "{$code}: {$dr['old']} -> {$dr['new']} ({$dr['pct']}% drift)";
+        }
+        $msg = 'FX Rate Drift Detected: ' . implode(', ', $lines) . ($repricedCount > 0 ? " | Auto-repriced {$repricedCount} product currency row(s)." : ' | Mode: Notify Only (check Products Manager / P&L).');
+        if (function_exists('logActivity')) {
+            logActivity('WLS: ' . $msg);
+        }
+        if (class_exists('WlsNotifier')) {
+            WlsNotifier::notify('fx_drift', 'WLS FX Exchange Rate Drift Alert', $msg, 'warning', ['drifts' => $drifts, 'repriced' => $repricedCount], 21600);
+        }
+        if (function_exists('sendAdminNotification')) {
+            try {
+                sendAdminNotification('system', 'WLS FX Rate Drift Alert', '<p>' . htmlspecialchars($msg, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>');
+            } catch (Throwable $e) {
+            }
+        }
+
+        // Refresh baseline after alerting/repricing
+        $newSnap = [];
+        foreach ($currentRates as $code => $info) {
+            $newSnap[$code] = $info['rate'];
+        }
+        Capsule::table('mod_wls_settings')->updateOrInsert(
+            ['setting_key' => 'wls_fx_baseline_json'],
+            ['setting_value' => json_encode($newSnap), 'updated_at' => date('Y-m-d H:i:s')]
+        );
+    } catch (Throwable $e) {
+        WLS_debugLog('RunFxDriftGuard error: ' . $e->getMessage());
     }
 }

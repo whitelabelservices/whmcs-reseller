@@ -46,6 +46,9 @@ $t = [
     'original_message' => $lang === 'tr' ? 'İlk Mesaj' : 'Original Message',
     'close_ticket' => $lang === 'tr' ? 'Ticketı Kapat' : 'Close Ticket',
     'confirm_close' => $lang === 'tr' ? 'Bu ticketı kapatmak istediğinizden emin misiniz?' : 'Are you sure you want to close this ticket?',
+    'reopen_ticket' => $lang === 'tr' ? 'Ticketı Yeniden Aç' : 'Re-Open Ticket',
+    'confirm_reopen' => $lang === 'tr' ? 'Bu kapalı ticket yeniden açılsın mı?' : 'Re-open this closed ticket?',
+    'attachments' => $lang === 'tr' ? 'Ekler' : 'Attachments',
 ];
 
 $extraStyles = '
@@ -215,7 +218,12 @@ $extraStyles = '
                     </div>
                     
                     <div class="closed-notice" id="closedNotice" style="display:none;">
-                        <i class="fas fa-lock"></i> <?= $t['closed_notice'] ?>
+                        <div style="display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;">
+                            <span><i class="fas fa-lock"></i> <?= $t['closed_notice'] ?></span>
+                            <button type="button" id="reopenTicketBtn" class="wls-btn wls-btn-primary wls-btn-sm" onclick="reopenTicket()">
+                                <i class="fas fa-unlock"></i> <?= $t['reopen_ticket'] ?>
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -355,14 +363,26 @@ function viewTicket(id, el, status) {
             $("#chatHeader h3").html('<i class="fas fa-ticket-alt"></i> #'+wlsEsc(t.ticket_number)+' - '+wlsEsc(t.subject));
             $("#chatStatus").attr("class", "ticket-status " + statusClass).text(t.status || '');
             
+            function renderAttachments(attList) {
+                if (!attList || !attList.length) return '';
+                var items = Array.isArray(attList) ? attList : [attList];
+                var links = items.map(function(a) {
+                    var fname = (typeof a === 'string') ? a : (a.filename || a.file || a.name || '');
+                    if (!fname) return '';
+                    var label = (typeof a === 'object' && a.original_name) ? a.original_name : fname;
+                    return '<a href="ajax/tickets.php?action=attachment&file=' + encodeURIComponent(fname) + '" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:7px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.75rem;color:var(--wls-accent-text);text-decoration:none;margin-right:6px;margin-top:6px;"><i class="fas fa-paperclip"></i> ' + wlsEsc(label) + '</a>';
+                }).filter(Boolean).join('');
+                return links ? ('<div style="margin-top:6px;">' + links + '</div>') : '';
+            }
+
             var safeBody = wlsEsc(t.body || '').replace(/\n/g,"<br>");
-            var h = '<div class="message message-original"><div class="message-content">'+safeBody+'</div><div class="message-meta"><i class="fas fa-user"></i> '+wlsEsc(lang.original_message)+' • '+wlsEsc(t.date)+'</div></div>';
+            var h = '<div class="message message-original"><div class="message-content">'+safeBody+renderAttachments(t.attachments || t.attachment)+'</div><div class="message-meta"><i class="fas fa-user"></i> '+wlsEsc(lang.original_message)+' • '+wlsEsc(t.date)+'</div></div>';
             
             if(d.data.replies) d.data.replies.forEach(function(r) {
                 var msgClass = r.type=="Admin" ? "message-admin" : "message-client";
                 var icon = r.type=="Admin" ? "fas fa-headset" : "fas fa-user";
                 var safeReply = wlsEsc(r.body || '').replace(/\n/g,"<br>");
-                h += '<div class="message '+msgClass+'"><div class="message-content">'+safeReply+'</div><div class="message-meta"><i class="'+icon+'"></i> '+wlsEsc(r.name)+' • '+wlsEsc(r.date)+'</div></div>';
+                h += '<div class="message '+msgClass+'"><div class="message-content">'+safeReply+renderAttachments(r.attachments || r.attachment)+'</div><div class="message-meta"><i class="'+icon+'"></i> '+wlsEsc(r.name)+' • '+wlsEsc(r.date)+'</div></div>';
             });
             
             $("#chatMessages").html(h);
@@ -461,6 +481,34 @@ function closeTicket() {
         }
     }, "json").fail(function() {
         btn.prop("disabled", false).html('<i class="fas fa-times-circle"></i> ' + wlsEsc(lang.close_ticket));
+        if (typeof window.wlsToast === "function") window.wlsToast("Connection error", "error");
+        else alert("Connection error");
+    });
+}
+
+function reopenTicket() {
+    if(!activeId) return;
+    if(!confirm(lang.confirm_reopen)) return;
+
+    var btn = $("#reopenTicketBtn");
+    btn.prop("disabled", true).html('<i class="fas fa-spinner fa-spin"></i>');
+
+    $.post("ajax/tickets.php", {action:"reopen", id:activeId}, function(d) {
+        btn.prop("disabled", false).html('<i class="fas fa-unlock"></i> ' + wlsEsc(lang.reopen_ticket));
+        if(d.status=="success") {
+            activeStatus = "Open";
+            $("#replyArea").show();
+            $("#closedNotice").hide();
+            $("#closeTicketBtn").show();
+            $("#chatStatus").attr("class", "ticket-status status-open").text("Open");
+            loadTickets();
+            if (typeof window.wlsToast === "function") window.wlsToast("Ticket re-opened", "success");
+        } else {
+            if (typeof window.wlsToast === "function") window.wlsToast(d.message || "Error", "error");
+            else alert(d.message || "Error");
+        }
+    }, "json").fail(function() {
+        btn.prop("disabled", false).html('<i class="fas fa-unlock"></i> ' + wlsEsc(lang.reopen_ticket));
         if (typeof window.wlsToast === "function") window.wlsToast("Connection error", "error");
         else alert("Connection error");
     });

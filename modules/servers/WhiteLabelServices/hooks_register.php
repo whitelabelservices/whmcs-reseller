@@ -131,6 +131,20 @@ add_hook('InvoicePaid', 1, function ($vars) {
                 WLS_debugLog('InvoicePaid - Queued canonical upgrade task for invoice #' . $invoiceId . ', service #' . $serviceId);
             }
         }
+
+        // Closed-Loop Auto-Renewal (Opt-in: auto_renew_on_paid = 1) for recurring Hosting renewal invoices
+        if (function_exists('WhiteLabelServices_HandlePaidHostingRenewal')) {
+            $hostingItems = Capsule::table('tblinvoiceitems')
+                ->where('invoiceid', $invoiceId)
+                ->where('type', 'Hosting')
+                ->get();
+            foreach ($hostingItems as $hItem) {
+                $svcId = (int) ($hItem->relid ?? 0);
+                if ($svcId > 0) {
+                    WhiteLabelServices_HandlePaidHostingRenewal($invoiceId, $svcId);
+                }
+            }
+        }
     } catch (Throwable $e) {
         if (function_exists('WLS_debugLog')) {
             WLS_debugLog('InvoicePaid hook error: ' . $e->getMessage());
@@ -218,6 +232,9 @@ add_hook('DailyCronJob', 1, function ($vars) {
         }
         if (function_exists('WhiteLabelServices_DailyPriceUpdate')) {
             WhiteLabelServices_DailyPriceUpdate();
+        }
+        if (function_exists('WhiteLabelServices_RunFxDriftGuard')) {
+            WhiteLabelServices_RunFxDriftGuard();
         }
         if (function_exists('WLS_debugLog')) {
             WLS_debugLog('Debug - Daily cron job completed');

@@ -461,9 +461,14 @@ $extraStyles = '
                             <i class="fas fa-calculator"></i> <?= $t['calculate'] ?>
                         </button>
                     </div>
-                    <button type="button" class="wls-btn wls-btn-success" onclick="savePrices()">
-                        <i class="fas fa-save"></i> <?= $t['save'] ?>
-                    </button>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button type="button" class="wls-btn wls-btn-secondary" id="btnLinkLadders" onclick="autoLinkUpgradeLadders()">
+                            <i class="fas fa-sitemap"></i> <?= $lang === 'tr' ? 'Yükseltme Merdivenlerini Bağla' : 'Auto-Link Upgrade Ladders' ?>
+                        </button>
+                        <button type="button" class="wls-btn wls-btn-success" onclick="savePrices()">
+                            <i class="fas fa-save"></i> <?= $t['save'] ?>
+                        </button>
+                    </div>
                 </div>
                 <div class="table-responsive">
                     <table class="pricing-table" id="matchedTable">
@@ -800,7 +805,7 @@ function renderMatched() {
         html += '<td class="wls-tabular"><strong style="color:var(--wls-emerald);">' + cost.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small></td>';
         html += '<td class="wls-tabular">' + curr.toFixed(2) + '<small style="color:var(--wls-text-muted);">' + wlsEsc(cyc) + '</small><div style="margin-top:4px;">' + marginBadge + '</div></td>';
         html += '<td><input type="number" class="price-input newp" value="' + curr.toFixed(2) + '" step="0.01" min="0"></td>';
-        html += '<td><button type="button" class="btn-sync-opt js-sync-opt" data-whmcs-id="' + wlsEsc(p.whmcs_id) + '" data-wls-id="' + wlsEsc(p.wls_id) + '"><i class="fas fa-sync-alt"></i> ' + wlsEsc(lang.sync_options) + '</button></td>';
+        html += '<td><div style="display:inline-flex;gap:5px;flex-wrap:wrap;"><button type="button" class="btn-sync-opt js-sync-opt" data-whmcs-id="' + wlsEsc(p.whmcs_id) + '" data-wls-id="' + wlsEsc(p.wls_id) + '"><i class="fas fa-sync-alt"></i> ' + wlsEsc(lang.sync_options) + '</button><button type="button" class="wls-btn wls-btn-secondary wls-btn-sm js-prod-policy" data-whmcs-id="' + wlsEsc(p.whmcs_id) + '" data-name="' + wlsEsc(p.whmcs_name) + '" title="' + (<?= $lang === 'tr' ? "'Müşteri İzin Politikası'" : "'Client Feature Policy'" ?>) + '"><i class="fas fa-user-shield"></i></button></div></td>';
         html += '</tr>';
     });
     if (belowCostCount > 0) {
@@ -812,6 +817,9 @@ function renderMatched() {
     $("#matchedTable tbody").html(html);
     $("#matchedTable tbody").off("click", ".js-sync-opt").on("click", ".js-sync-opt", function() {
         syncConfigOptions($(this).attr("data-whmcs-id"), $(this).attr("data-wls-id"), this);
+    });
+    $("#matchedTable tbody").off("click", ".js-prod-policy").on("click", ".js-prod-policy", function() {
+        openProductPolicyModal($(this).attr("data-whmcs-id"), $(this).attr("data-name"));
     });
 }
 
@@ -1032,6 +1040,59 @@ function savePrices() {
     });
 }
 
+function autoLinkUpgradeLadders() {
+    var $btn = $("#btnLinkLadders").prop("disabled", true);
+    $.post("ajax/pricing.php", {action: "auto_link_upgrades"}, function(d) {
+        $btn.prop("disabled", false);
+        if (d && d.status === "success") {
+            showToast(d.message || "Upgrade ladders linked!", "success");
+        } else {
+            showToast((d && d.message) || lang.save_error, "error");
+        }
+    }, "json").fail(function() {
+        $btn.prop("disabled", false);
+        showToast(lang.save_error, "error");
+    });
+}
+
+var activePolicyPid = 0;
+function openProductPolicyModal(pid, name) {
+    activePolicyPid = parseInt(pid, 10) || 0;
+    $("#policyModalTitle").text(name + ' (#' + activePolicyPid + ')');
+    $("#policyModal").addClass("open");
+    $.post("ajax/banners.php", {action: "get_product_policy", product_id: activePolicyPid}, function(d) {
+        if (!d || d.status !== "success") return;
+        var hasCustom = d.override !== null;
+        $("#policyUseCustom").prop("checked", hasCustom);
+        var eff = d.effective || {};
+        ["can_console", "can_rebuild", "can_rdns", "can_interfaces", "can_hostname", "can_reset"].forEach(function(k) {
+            $("#pol_" + k).prop("checked", !!eff[k]);
+        });
+        $("#policyFlagsWrap").css("opacity", hasCustom ? "1" : "0.55");
+    }, "json");
+}
+function closeProductPolicyModal() {
+    $("#policyModal").removeClass("open");
+}
+function saveProductPolicy() {
+    if (!activePolicyPid) return;
+    var useCustom = $("#policyUseCustom").is(":checked") ? 1 : 0;
+    var payload = {action: "save_product_policy", product_id: activePolicyPid, use_custom: useCustom};
+    if (useCustom) {
+        ["can_console", "can_rebuild", "can_rdns", "can_interfaces", "can_hostname", "can_reset"].forEach(function(k) {
+            payload["flags[" + k + "]"] = $("#pol_" + k).is(":checked") ? 1 : 0;
+        });
+    }
+    $.post("ajax/banners.php", payload, function(d) {
+        if (d && d.status === "success") {
+            closeProductPolicyModal();
+            showToast(<?= $lang === 'tr' ? "'Paket izin politikası kaydedildi.'" : "'Product feature policy saved.'" ?>, "success");
+        } else {
+            showToast((d && d.message) || lang.save_error, "error");
+        }
+    }, "json");
+}
+
 function syncConfigOptions(whmcsId, wlsId, btn) {
     $(btn).prop("disabled", true).html('<i class="fas fa-spinner fa-spin"></i> ' + wlsEsc(lang.syncing));
     $.post("ajax/pricing.php", {
@@ -1052,6 +1113,34 @@ function syncConfigOptions(whmcsId, wlsId, btn) {
     });
 }
 </script>
+
+<!-- Per-Product Client Feature Policy Modal -->
+<div class="wls-modal-backdrop" id="policyModal" onclick="if(event.target===this) closeProductPolicyModal();">
+    <div class="wls-modal-panel" style="max-width:480px;">
+        <div class="wls-modal-head">
+            <h3><i class="fas fa-user-shield" style="color:var(--wls-accent-text);"></i> <span id="policyModalTitle">Policy</span></h3>
+            <button type="button" class="wls-modal-close" onclick="closeProductPolicyModal()"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="wls-modal-body">
+            <label style="display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);cursor:pointer;margin-bottom:14px;">
+                <input type="checkbox" id="policyUseCustom" onchange="$('#policyFlagsWrap').css('opacity', this.checked ? '1' : '0.55');">
+                <strong style="font-size:0.83rem;"><?= $lang === 'tr' ? 'Bu paket için özel müşteri izinleri tanımla (kapalıysa Global Ayar kullanılır)' : 'Override global permissions for this specific plan' ?></strong>
+            </label>
+            <div id="policyFlagsWrap" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.8rem;"><input type="checkbox" id="pol_can_console"> noVNC Console</label>
+                <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.8rem;"><input type="checkbox" id="pol_can_rebuild"> OS Rebuild</label>
+                <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.8rem;"><input type="checkbox" id="pol_can_rdns"> Reverse DNS</label>
+                <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.8rem;"><input type="checkbox" id="pol_can_interfaces"> Add/Del NIC</label>
+                <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.8rem;"><input type="checkbox" id="pol_can_hostname"> Edit Hostname</label>
+                <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.8rem;"><input type="checkbox" id="pol_can_reset"> Hard Reset</label>
+            </div>
+        </div>
+        <div class="wls-modal-foot">
+            <button type="button" class="wls-btn wls-btn-secondary" onclick="closeProductPolicyModal()"><?= $lang === 'tr' ? 'İptal' : 'Cancel' ?></button>
+            <button type="button" class="wls-btn wls-btn-primary" onclick="saveProductPolicy()"><i class="fas fa-save"></i> <?= $lang === 'tr' ? 'Kaydet' : 'Save' ?></button>
+        </div>
+    </div>
+</div>
 
 </body>
 </html>

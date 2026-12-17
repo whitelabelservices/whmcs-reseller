@@ -146,6 +146,9 @@ add_hook('AfterCronJob', 1, function($vars) {
     $runCronStep('TicketTasks', function () {
         return function_exists('WhiteLabelServices_ProcessTicketTasks') ? WhiteLabelServices_ProcessTicketTasks() : 0;
     });
+    $runCronStep('PortalTicketReplies', function () {
+        return function_exists('WhiteLabelServices_SyncPortalTicketReplies') ? WhiteLabelServices_SyncPortalTicketReplies() : 0;
+    });
     $runCronStep('CancelTasks', function () {
         return function_exists('WhiteLabelServices_ProcessCancelTasks') ? WhiteLabelServices_ProcessCancelTasks() : 0;
     });
@@ -279,5 +282,73 @@ add_hook('AfterShoppingCartCheckout', 1, function ($vars) {
         if (function_exists('WLS_debugLog')) {
             WLS_debugLog("AfterShoppingCartCheckout error: " . $e->getMessage());
         }
+    }
+});
+
+// WHMCS Admin Home Executive Widget
+add_hook('AdminHomeWidgets', 1, function () {
+    $widgetFile = __DIR__ . '/lib/WlsAdminWidget.php';
+    if (is_file($widgetFile)) {
+        require_once $widgetFile;
+        if (class_exists('WlsAdminDashboardWidget')) {
+            return new WlsAdminDashboardWidget();
+        }
+    }
+    return null;
+});
+
+// WHMCS Admin Client Summary WLS Cloud Fleet Strip
+add_hook('AdminAreaClientSummaryPage', 1, function ($vars) {
+    $clientId = (int) ($vars['userid'] ?? 0);
+    if ($clientId <= 0) {
+        return '';
+    }
+    try {
+        if (!\WHMCS\Database\Capsule::schema()->hasTable('mod_wls_vps')) {
+            return '';
+        }
+        $raw = \WHMCS\Database\Capsule::table('tblhosting as h')
+            ->join('tblproducts as p', 'p.id', '=', 'h.packageid')
+            ->leftJoin('mod_wls_vps as v', 'v.id', '=', 'h.id')
+            ->where('h.userid', $clientId)
+            ->where('p.servertype', 'WhiteLabelServices')
+            ->whereIn('h.domainstatus', ['Active', 'Suspended', 'Pending'])
+            ->select('h.id', 'h.domain', 'h.domainstatus', 'p.name as product_name', 'v.wls_service_id', 'v.vm_status', 'v.ipv4', 'v.pve_cluster_id')
+            ->orderBy('h.id', 'desc')
+            ->limit(12)
+            ->get();
+        $rows = is_array($raw) ? $raw : (is_object($raw) && method_exists($raw, 'all') ? $raw->all() : []);
+        if (empty($rows)) {
+            return '';
+        }
+        require_once __DIR__ . '/lib/WlsCatalogHelper.php';
+        $sysUrl = rtrim((string) \WHMCS\Database\Capsule::table('tblconfiguration')->where('setting', 'SystemURL')->value('value'), '/');
+        $omUrl = $sysUrl . '/modules/servers/WhiteLabelServices/admin/order_manager.php';
+        $e = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); };
+
+        $chips = '';
+        foreach ($rows as $r) {
+            $loc = WlsCatalogHelper::detectLocationCode((string) $r->product_name, (string) ($r->pve_cluster_id ?? ''));
+            $flag = WlsCatalogHelper::getFlagSvg($loc, 16, 11);
+            $vmSt = strtolower((string) ($r->vm_status ?? ''));
+            $dotColor = $vmSt === 'running' ? '#10b981' : ($vmSt === 'stopped' ? '#ef4444' : '#f59e0b');
+            $svcHref = 'clientsservices.php?userid=' . $clientId . '&id=' . (int) $r->id;
+            $chips .= '<a href="' . $e($svcHref) . '" style="display:inline-flex;align-items:center;gap:7px;padding:6px 10px;border-radius:8px;background:#ffffff;border:1px solid #cbd5e1;text-decoration:none;color:#1e293b;font-size:12px;">'
+                . '<span style="width:8px;height:8px;border-radius:50%;background:' . $dotColor . ';display:inline-block;"></span>'
+                . $flag
+                . '<strong>#' . (int) $r->id . ' ' . $e($r->domain ?: $r->product_name) . '</strong>'
+                . (!empty($r->ipv4) ? ('<code style="font-size:11px;">' . $e($r->ipv4) . '</code>') : '')
+                . '<span class="label label-' . ($r->domainstatus === 'Active' ? 'success' : ($r->domainstatus === 'Pending' ? 'warning' : 'default')) . '">' . $e($r->domainstatus) . '</span>'
+                . '</a>';
+        }
+        return '<div style="margin:0 0 14px;padding:10px 14px;border-radius:8px;background:linear-gradient(135deg,#eef2ff 0%,#f8fafc 100%);border:1px solid #c7d2fe;">'
+            . '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:6px;">'
+            . '<strong style="color:#3730a3;font-size:12.5px;"><i class="fas fa-server"></i> WLS Cloud Fleet (' . count($rows) . ')</strong>'
+            . '<a href="' . $e($omUrl) . '" target="_blank" class="btn btn-default btn-xs"><i class="fas fa-exchange-alt"></i> Order Manager</a>'
+            . '</div>'
+            . '<div style="display:flex;flex-wrap:wrap;gap:8px;">' . $chips . '</div>'
+            . '</div>';
+    } catch (\Throwable $e) {
+        return '';
     }
 });
