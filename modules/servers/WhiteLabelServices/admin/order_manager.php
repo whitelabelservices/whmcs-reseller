@@ -104,6 +104,16 @@ $t = [
     'import_due' => $lang === 'tr' ? 'Sonraki Bitiş Tarihi' : 'Next Due Date',
     'import_save' => $lang === 'tr' ? 'WHMCS Hizmeti Oluştur & Bağla' : 'Create WHMCS Service & Link',
     'confirm_cancel_orphan' => $lang === 'tr' ? 'DİKKAT: Bu eşleşmemiş WLS servisi (#ID) için WLS Portal üzerinden dönem sonu iptal talebi gönderilecek. Devam edilsin mi?' : 'WARNING: Submit an end-of-period cancellation request on WLS Portal for orphan service #ID?',
+    'metrics_btn' => $lang === 'tr' ? 'Grafikler' : 'Graphs',
+    'metrics_title' => $lang === 'tr' ? 'Canlı VM Performans Grafikleri' : 'Live VM Performance Graphs',
+    'metrics_tf_hour' => $lang === 'tr' ? '1 Saat' : '1H',
+    'metrics_tf_day' => $lang === 'tr' ? '24 Saat' : '24H',
+    'metrics_tf_week' => $lang === 'tr' ? '7 Gün' : '7D',
+    'metrics_tf_month' => $lang === 'tr' ? '30 Gün' : '30D',
+    'metrics_tf_year' => $lang === 'tr' ? '1 Yıl' : '1Y',
+    'metrics_cf_avg' => $lang === 'tr' ? 'Ortalama' : 'Avg',
+    'metrics_cf_max' => $lang === 'tr' ? 'Tepe' : 'Peak',
+    'metrics_auto' => $lang === 'tr' ? 'Oto 30sn' : 'Auto 30s',
 ];
 
 $extraStyles = '
@@ -466,6 +476,48 @@ $extraStyles = '
         </div>
     </div>
 
+    <!-- Live VM Performance Telemetry Modal -->
+    <div class="wls-modal-backdrop" id="omMetricsModal" onclick="if(event.target===this) closeMetricsModal()">
+        <div class="wls-modal-panel" style="max-width:1080px;">
+            <div class="wls-modal-head">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <h3><i class="fas fa-chart-area" style="color:var(--wls-accent-text);"></i> <span id="omMetricsTitle"><?= wls_e($t['metrics_title']) ?></span></h3>
+                    <span class="wls-badge wls-badge-info wls-tabular" id="omMetricsNodeBadge" style="display:none;"></span>
+                </div>
+                <button type="button" class="wls-modal-close" onclick="closeMetricsModal()"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="wls-modal-body" style="max-height:78vh;overflow-y:auto;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+                    <div class="wls-tf-pills" id="omTfPills">
+                        <button type="button" class="wls-tf-pill active" data-tf="hour" onclick="setOmMetricsTf('hour')"><?= wls_e($t['metrics_tf_hour']) ?></button>
+                        <button type="button" class="wls-tf-pill" data-tf="day" onclick="setOmMetricsTf('day')"><?= wls_e($t['metrics_tf_day']) ?></button>
+                        <button type="button" class="wls-tf-pill" data-tf="week" onclick="setOmMetricsTf('week')"><?= wls_e($t['metrics_tf_week']) ?></button>
+                        <button type="button" class="wls-tf-pill" data-tf="month" onclick="setOmMetricsTf('month')"><?= wls_e($t['metrics_tf_month']) ?></button>
+                        <button type="button" class="wls-tf-pill" data-tf="year" onclick="setOmMetricsTf('year')"><?= wls_e($t['metrics_tf_year']) ?></button>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <div class="wls-tf-pills" id="omCfPills">
+                            <button type="button" class="wls-tf-pill active" data-cf="AVERAGE" onclick="setOmMetricsCf('AVERAGE')"><?= wls_e($t['metrics_cf_avg']) ?></button>
+                            <button type="button" class="wls-tf-pill" data-cf="MAX" onclick="setOmMetricsCf('MAX')"><?= wls_e($t['metrics_cf_max']) ?></button>
+                        </div>
+                        <label style="display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:8px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.76rem;color:var(--wls-text-secondary);cursor:pointer;margin:0;">
+                            <input type="checkbox" id="omMetricsAutoCb" onchange="toggleOmMetricsAuto(this.checked)">
+                            <span><?= wls_e($t['metrics_auto']) ?></span>
+                        </label>
+                        <button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" id="btnOmMetricsRefresh" onclick="loadOmMetrics(true)">
+                            <i class="fas fa-sync-alt"></i> <?= wls_e($t['refresh']) ?>
+                        </button>
+                    </div>
+                </div>
+                <div id="omMetricsBody"></div>
+            </div>
+            <div class="wls-modal-foot">
+                <button type="button" class="wls-btn wls-btn-secondary" onclick="closeMetricsModal()"><?= wls_e($t['close']) ?></button>
+            </div>
+        </div>
+    </div>
+
+<script src="../assets/wls-metrics-charts.js?v=1.0.0"></script>
 <script>
 var omLang = <?= json_encode($t, JSON_UNESCAPED_UNICODE) ?>;
 var omData = { items: [], orphan_portal: [], all_portal_services: [], summary: {}, api: {} };
@@ -644,6 +696,9 @@ function renderOmTable() {
         var acts = '<div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;">'
             + '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" onclick="openInspectModal(' + it.service_id + ')"><i class="fas fa-eye"></i> ' + wlsEsc(omLang.inspect) + '</button>';
         if (it.wls.service_id) {
+            if (it.wls.vm_id) {
+                acts += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" onclick="openMetricsModal(' + it.service_id + ')" title="' + wlsEsc(omLang.metrics_title) + '"><i class="fas fa-chart-area" style="color:var(--wls-accent-text);"></i></button>';
+            }
             acts += '<button type="button" class="wls-btn wls-btn-primary wls-btn-sm" onclick="runOmAction(\'sync_vm\', ' + it.service_id + ', this)"><i class="fas fa-sync"></i> ' + wlsEsc(omLang.sync) + '</button>';
             acts += '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm" onclick="openUnlinkModal(' + it.service_id + ')" title="' + wlsEsc(omLang.unlink_title) + '"><i class="fas fa-unlink"></i> ' + wlsEsc(omLang.unlink) + '</button>';
         } else {
@@ -772,6 +827,9 @@ function openInspectModal(sid) {
         if (it.whmcs_status === 'Active') {
             foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="confirmOmIntervention(\'renew_wls\', ' + it.service_id + ', omLang.confirm_renew, this)"><i class="fas fa-redo"></i> ' + wlsEsc(omLang.btn_renew_wls) + '</button>';
             foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="syncServiceCycle(' + it.service_id + ', this)"><i class="fas fa-calendar-check"></i> ' + wlsEsc(omLang.btn_sync_cycle) + '</button>';
+        }
+        if (it.wls.vm_id) {
+            foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="closeInspectModal(); openMetricsModal(' + it.service_id + ');"><i class="fas fa-chart-area" style="color:var(--wls-accent-text);"></i> ' + wlsEsc(omLang.metrics_btn) + '</button>';
         }
         foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="runOmAction(\'check_provision\', ' + it.service_id + ', this)"><i class="fas fa-heartbeat"></i> ' + wlsEsc(omLang.check) + '</button>';
         foot += '<button type="button" class="wls-btn wls-btn-primary" onclick="runOmAction(\'sync_vm\', ' + it.service_id + ', this)"><i class="fas fa-sync"></i> ' + wlsEsc(omLang.sync) + '</button>';
@@ -1077,8 +1135,104 @@ function cancelOrphanService(wlsId, btnEl) {
     });
 }
 
+var omMetricsSid = 0;
+var omMetricsTf = 'hour';
+var omMetricsCf = 'AVERAGE';
+var omMetricsTimer = null;
+var omMetricsIsTr = <?= $lang === 'tr' ? 'true' : 'false' ?>;
+
+function openMetricsModal(sid) {
+    var it = findItem(sid);
+    if (!it) return;
+    omMetricsSid = Number(sid);
+    $('#omMetricsTitle').text(omLang.metrics_title + ' — #' + it.service_id + ' (' + (it.domain || it.product_name) + ')');
+    $('#omMetricsNodeBadge').hide().text('');
+    $('#omMetricsModal').addClass('open');
+    loadOmMetrics(true);
+}
+
+function closeMetricsModal() {
+    $('#omMetricsModal').removeClass('open');
+    if (omMetricsTimer) {
+        clearInterval(omMetricsTimer);
+        omMetricsTimer = null;
+    }
+    var cb = document.getElementById('omMetricsAutoCb');
+    if (cb) cb.checked = false;
+}
+
+function setOmMetricsTf(tf) {
+    omMetricsTf = tf;
+    $('#omTfPills .wls-tf-pill').each(function() {
+        $(this).toggleClass('active', $(this).attr('data-tf') === tf);
+    });
+    loadOmMetrics(true);
+}
+
+function setOmMetricsCf(cf) {
+    omMetricsCf = cf;
+    $('#omCfPills .wls-tf-pill').each(function() {
+        $(this).toggleClass('active', $(this).attr('data-cf') === cf);
+    });
+    loadOmMetrics(true);
+}
+
+function toggleOmMetricsAuto(enabled) {
+    if (omMetricsTimer) {
+        clearInterval(omMetricsTimer);
+        omMetricsTimer = null;
+    }
+    if (enabled) {
+        omMetricsTimer = setInterval(function() {
+            if ($('#omMetricsModal').hasClass('open') && !document.hidden) {
+                loadOmMetrics(false);
+            }
+        }, 30000);
+    }
+}
+
+function loadOmMetrics(showSkeleton) {
+    if (!omMetricsSid) return;
+    var $btn = $('#btnOmMetricsRefresh').prop('disabled', true);
+    $btn.find('i').addClass('fa-spin');
+    if (showSkeleton) {
+        $('#omMetricsBody').html('<div class="wls-metrics-kpis"><div class="wls-skeleton" style="height:98px;"></div><div class="wls-skeleton" style="height:98px;"></div><div class="wls-skeleton" style="height:98px;"></div><div class="wls-skeleton" style="height:98px;"></div></div><div class="wls-metrics-grid"><div class="wls-skeleton" style="height:230px;"></div><div class="wls-skeleton" style="height:230px;"></div></div>');
+    }
+    $.post('ajax/vm_metrics.php', { service_id: omMetricsSid, timeframe: omMetricsTf, cf: omMetricsCf }, function(res) {
+        $btn.prop('disabled', false);
+        $btn.find('i').removeClass('fa-spin');
+        if (!res || res.status !== 'success' || !res.data || !window.WlsMetricsCharts) {
+            $('#omMetricsBody').html('<div class="wls-alert wls-alert-error"><i class="fas fa-exclamation-triangle"></i> <span>' + wlsEsc((res && res.message) || 'Could not load telemetry') + '</span></div>');
+            return;
+        }
+        var meta = res.data.admin_meta || null;
+        if (meta && meta.node) {
+            $('#omMetricsNodeBadge').text((meta.cluster_id ? (meta.cluster_id + ' / ') : '') + meta.node + ' • ' + (meta.vm_type || 'qemu').toUpperCase() + ' #' + meta.vmid).show();
+        }
+        var root = document.getElementById('omMetricsBody');
+        window.WlsMetricsCharts.renderDashboard(root, res.data, {
+            theme: 'auto',
+            labels: omMetricsIsTr ? {
+                cpu: 'CPU Kullanımı', memory: 'RAM Kullanımı', network: 'Ağ Trafiği', diskio: 'Disk I/O',
+                inbound: 'Gelen', outbound: 'Giden', read: 'Okuma', write: 'Yazma',
+                avg: 'Ort', peak: 'Tepe', current: 'Anlık', total: 'Toplam',
+                noData: 'Bu aralıkta telemetri verisi yok'
+            } : {
+                cpu: 'CPU Usage', memory: 'Memory Usage', network: 'Network Traffic', diskio: 'Disk I/O',
+                inbound: 'Inbound', outbound: 'Outbound', read: 'Read', write: 'Write',
+                avg: 'Avg', peak: 'Peak', current: 'Live', total: 'Total',
+                noData: 'No telemetry data for this timeframe'
+            }
+        });
+    }, 'json').fail(function() {
+        $btn.prop('disabled', false);
+        $btn.find('i').removeClass('fa-spin');
+        $('#omMetricsBody').html('<div class="wls-alert wls-alert-error"><i class="fas fa-exclamation-triangle"></i> <span>Connection error</span></div>');
+    });
+}
+
 $(document).keyup(function(e) {
-    if (e.key === 'Escape') { closeInspectModal(); closeLinkModal(); closeUnlinkModal(); closeImportOrphanModal(); }
+    if (e.key === 'Escape') { closeInspectModal(); closeLinkModal(); closeUnlinkModal(); closeImportOrphanModal(); closeMetricsModal(); }
 });
 
 $(document).ready(function() {

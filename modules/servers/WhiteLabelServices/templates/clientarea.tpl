@@ -520,6 +520,253 @@
         .vps-tab-content.active {
             display: block;
         }
+
+        /* Luxury Live Performance Telemetry Dashboard */
+        .wls-metrics-shell {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+        .wls-metrics-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            flex-wrap: wrap;
+            background: #ffffff;
+            border: 1px solid var(--vps-border);
+            border-radius: 16px;
+            padding: 16px 20px;
+            box-shadow: 0 4px 18px -10px rgba(15, 23, 42, 0.12);
+        }
+        .wls-metrics-heading {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .wls-metrics-heading-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #6366f1, #8b5cf6);
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.05rem;
+            box-shadow: 0 8px 18px -6px rgba(99, 102, 241, 0.55);
+            flex-shrink: 0;
+        }
+        .wls-metrics-heading h3 {
+            margin: 0;
+            font-size: 1.02rem;
+            font-weight: 700;
+            color: var(--vps-dark);
+        }
+        .wls-metrics-heading p {
+            margin: 2px 0 0;
+            font-size: 0.8rem;
+            color: var(--vps-gray);
+        }
+        .wls-metrics-controls {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .wls-tf-pills {
+            display: inline-flex;
+            padding: 3px;
+            border-radius: 10px;
+            background: #f1f5f9;
+            border: 1px solid var(--vps-border);
+            gap: 2px;
+        }
+        .wls-tf-pill {
+            border: 0;
+            background: transparent;
+            color: #475569;
+            font-size: 0.78rem;
+            font-weight: 600;
+            padding: 6px 11px;
+            border-radius: 7px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .wls-tf-pill:hover { color: #0f172a; }
+        .wls-tf-pill.active {
+            background: #ffffff;
+            color: #4f46e5;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+        }
+        .wls-metrics-auto-lbl {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: #475569;
+            padding: 6px 10px;
+            border-radius: 8px;
+            background: #f8fafc;
+            border: 1px solid var(--vps-border);
+            cursor: pointer;
+            margin: 0;
+        }
+        .wls-metrics-refresh-btn {
+            border: 1px solid var(--vps-border);
+            background: #ffffff;
+            color: #1e293b;
+            font-size: 0.79rem;
+            font-weight: 600;
+            padding: 7px 12px;
+            border-radius: 8px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.15s ease;
+        }
+        .wls-metrics-refresh-btn:hover {
+            border-color: #6366f1;
+            color: #4f46e5;
+        }
+        .wls-metrics-kpis {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 14px;
+            margin-bottom: 16px;
+        }
+        .wls-mkpi-card {
+            background: #ffffff;
+            border: 1px solid var(--vps-border);
+            border-radius: 14px;
+            padding: 16px 18px;
+            box-shadow: 0 4px 16px -10px rgba(15, 23, 42, 0.10);
+        }
+        .wls-mkpi-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        .wls-mkpi-label {
+            font-size: 0.76rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #64748b;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .wls-mkpi-pill {
+            font-size: 0.71rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: #f1f5f9;
+            color: #334155;
+            font-variant-numeric: tabular-nums;
+        }
+        .wls-mkpi-val {
+            font-size: 1.38rem;
+            font-weight: 800;
+            color: #0f172a;
+            letter-spacing: -0.02em;
+            font-variant-numeric: tabular-nums;
+            line-height: 1.25;
+        }
+        .wls-mkpi-unit {
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #64748b;
+        }
+        .wls-mkpi-bar {
+            height: 5px;
+            border-radius: 999px;
+            background: #e2e8f0;
+            overflow: hidden;
+            margin: 10px 0 8px;
+        }
+        .wls-mkpi-bar-fill {
+            height: 100%;
+            border-radius: 999px;
+            transition: width 0.35s ease;
+        }
+        .wls-mkpi-sub {
+            font-size: 0.75rem;
+            color: #64748b;
+            font-variant-numeric: tabular-nums;
+        }
+        .wls-mkpi-sub strong { color: #334155; }
+        .wls-metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 16px;
+        }
+        .wls-chart-card {
+            background: #ffffff;
+            border: 1px solid var(--vps-border);
+            border-radius: 16px;
+            padding: 18px;
+            box-shadow: 0 6px 20px -12px rgba(15, 23, 42, 0.12);
+        }
+        .wls-chart-card-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+        .wls-chart-title {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: #0f172a;
+        }
+        .wls-chart-dot {
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .wls-chart-legend {
+            display: inline-flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 0.75rem;
+            color: #64748b;
+            font-variant-numeric: tabular-nums;
+        }
+        .wls-chart-legend strong { color: #1e293b; }
+        .wls-chart-canvas-wrap {
+            position: relative;
+            width: 100%;
+            min-height: 195px;
+        }
+        .wls-chart-tooltip {
+            position: absolute;
+            pointer-events: none;
+            z-index: 20;
+            padding: 9px 12px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            backdrop-filter: blur(8px);
+            box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.45);
+            min-width: 155px;
+        }
+        @media (max-width: 1024px) {
+            .wls-metrics-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .wls-metrics-grid { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 600px) {
+            .wls-metrics-kpis { grid-template-columns: 1fr; }
+        }
         
          
         .vps-interface {
@@ -2355,6 +2602,12 @@
                         <i class="fas fa-th-large"></i>
                         <span data-lang="tab_overview">{$wlsLang.tab_overview|default:'Overview'|escape:'html'}</span>
                     </button>
+                    {if !isset($wlsCaps.can_metrics) || !empty($wlsCaps.can_metrics)}
+                    <button class="vps-tab" data-tab="performance">
+                        <i class="fas fa-chart-area"></i>
+                        <span data-lang="tab_performance">{$wlsLang.tab_performance|default:'Performance'|escape:'html'}</span>
+                    </button>
+                    {/if}
                     <button class="vps-tab" data-tab="network">
                         <i class="fas fa-network-wired"></i>
                         <span data-lang="tab_network">{$wlsLang.tab_network|default:'Network'|escape:'html'}</span>
@@ -2966,6 +3219,49 @@
                     </div>
                 </div>
             </div>
+
+            {if !isset($wlsCaps.can_metrics) || !empty($wlsCaps.can_metrics)}
+            <div class="vps-tab-content" id="tab-performance">
+                <div class="wls-metrics-shell">
+                    <div class="wls-metrics-toolbar">
+                        <div class="wls-metrics-heading">
+                            <div class="wls-metrics-heading-icon"><i class="fas fa-chart-area"></i></div>
+                            <div>
+                                <h3 data-lang="metrics_title">{$wlsLang.metrics_title|default:'Live Server Performance'|escape:'html'}</h3>
+                                <p data-lang="metrics_subtitle">{$wlsLang.metrics_subtitle|default:'Real-time CPU, memory, network throughput, and disk I/O telemetry'|escape:'html'}</p>
+                            </div>
+                        </div>
+                        <div class="wls-metrics-controls">
+                            <div class="wls-tf-pills" id="wlsClientTfPills">
+                                <button type="button" class="wls-tf-pill active" data-tf="hour" onclick="setClientMetricsTf('hour')">{$wlsLang.metrics_tf_hour|default:'1 Hour'|escape:'html'}</button>
+                                <button type="button" class="wls-tf-pill" data-tf="day" onclick="setClientMetricsTf('day')">{$wlsLang.metrics_tf_day|default:'24 Hours'|escape:'html'}</button>
+                                <button type="button" class="wls-tf-pill" data-tf="week" onclick="setClientMetricsTf('week')">{$wlsLang.metrics_tf_week|default:'7 Days'|escape:'html'}</button>
+                                <button type="button" class="wls-tf-pill" data-tf="month" onclick="setClientMetricsTf('month')">{$wlsLang.metrics_tf_month|default:'30 Days'|escape:'html'}</button>
+                                <button type="button" class="wls-tf-pill" data-tf="year" onclick="setClientMetricsTf('year')">{$wlsLang.metrics_tf_year|default:'1 Year'|escape:'html'}</button>
+                            </div>
+                            <div class="wls-tf-pills" id="wlsClientCfPills">
+                                <button type="button" class="wls-tf-pill active" data-cf="AVERAGE" onclick="setClientMetricsCf('AVERAGE')">{$wlsLang.metrics_cf_avg|default:'Average'|escape:'html'}</button>
+                                <button type="button" class="wls-tf-pill" data-cf="MAX" onclick="setClientMetricsCf('MAX')">{$wlsLang.metrics_cf_max|default:'Peak (Max)'|escape:'html'}</button>
+                            </div>
+                            <label class="wls-metrics-auto-lbl">
+                                <input type="checkbox" id="wlsMetricsAutoCb" onchange="toggleClientMetricsAuto(this.checked)">
+                                <span>{$wlsLang.metrics_auto_refresh|default:'Auto 30s'|escape:'html'}</span>
+                            </label>
+                            <button type="button" class="wls-metrics-refresh-btn" id="wlsClientMetricsRefreshBtn" onclick="loadClientVMMetrics(true)">
+                                <i class="fas fa-sync-alt"></i>
+                                <span>{$wlsLang.metrics_refresh|default:'Refresh'|escape:'html'}</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="wlsClientMetricsRoot">
+                        <div style="text-align:center;padding:56px 20px;color:#64748b;background:#fff;border:1px solid var(--vps-border);border-radius:16px;">
+                            <i class="fas fa-spinner fa-spin" style="font-size:1.8rem;color:#6366f1;"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {/if}
             
              
             <button class="vps-refresh-btn" onclick="refreshData()" title="Refresh">
@@ -2974,6 +3270,7 @@
         {/if}
     </div>
 
+    <script src="{$WEB_ROOT|default:""|escape:"html"}/modules/servers/WhiteLabelServices/assets/wls-metrics-charts.js?v=1.0.0"></script>
     <script>
         var wlsClientAreaUrl = '{$WEB_ROOT|default:""|escape:"javascript"}/clientarea.php';
 
@@ -3177,9 +3474,114 @@
                     if (tabName === 'rebuild' && !templatesLoaded) {
                         loadTemplates();
                     }
+                    if (tabName === 'performance' && !wlsMetricsLoaded) {
+                        loadClientVMMetrics(false);
+                    }
                 });
             });
         }
+
+        {literal}
+        var wlsMetricsLoaded = false;
+        var wlsMetricsTf = 'hour';
+        var wlsMetricsCf = 'AVERAGE';
+        var wlsMetricsTimer = null;
+        var wlsMetricsBusy = false;
+
+        function setClientMetricsTf(tf) {
+            wlsMetricsTf = tf;
+            document.querySelectorAll('#wlsClientTfPills .wls-tf-pill').forEach(function(b) {
+                b.classList.toggle('active', b.getAttribute('data-tf') === tf);
+            });
+            loadClientVMMetrics(true);
+        }
+
+        function setClientMetricsCf(cf) {
+            wlsMetricsCf = cf;
+            document.querySelectorAll('#wlsClientCfPills .wls-tf-pill').forEach(function(b) {
+                b.classList.toggle('active', b.getAttribute('data-cf') === cf);
+            });
+            loadClientVMMetrics(true);
+        }
+
+        function toggleClientMetricsAuto(enabled) {
+            if (wlsMetricsTimer) {
+                clearInterval(wlsMetricsTimer);
+                wlsMetricsTimer = null;
+            }
+            if (enabled) {
+                wlsMetricsTimer = setInterval(function() {
+                    var perfTab = document.getElementById('tab-performance');
+                    if (perfTab && perfTab.classList.contains('active') && !document.hidden) {
+                        loadClientVMMetrics(false);
+                    }
+                }, 30000);
+            }
+        }
+
+        function loadClientVMMetrics(showSpinner) {
+            var root = document.getElementById('wlsClientMetricsRoot');
+            if (!root || wlsMetricsBusy) return;
+            wlsMetricsBusy = true;
+            var btn = document.getElementById('wlsClientMetricsRefreshBtn');
+            if (btn) {
+                btn.disabled = true;
+                var ic = btn.querySelector('i');
+                if (ic) ic.classList.add('fa-spin');
+            }
+            if (showSpinner || !wlsMetricsLoaded) {
+                root.innerHTML = '<div style="text-align:center;padding:56px 20px;color:#64748b;background:#fff;border:1px solid var(--vps-border);border-radius:16px;"><i class="fas fa-spinner fa-spin" style="font-size:1.8rem;color:#6366f1;"></i></div>';
+            }
+
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', wlsClientAreaUrl + '?action=productdetails&id=' + serviceId, true);
+            xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+            xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+            xhr.setRequestHeader('X-CSRF-Token', csrfToken);
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState !== 4) return;
+                wlsMetricsBusy = false;
+                if (btn) {
+                    btn.disabled = false;
+                    var ic2 = btn.querySelector('i');
+                    if (ic2) ic2.classList.remove('fa-spin');
+                }
+                if (xhr.status === 200) {
+                    try {
+                        var resp = JSON.parse(xhr.responseText);
+                        if (resp && resp.success && resp.data && window.WlsMetricsCharts) {
+                            wlsMetricsLoaded = true;
+                            window.WlsMetricsCharts.renderDashboard(root, resp.data, {
+                                theme: 'light',
+                                labels: {
+                                    cpu: wlsStrings.metrics_cpu || 'CPU Usage',
+                                    memory: wlsStrings.metrics_memory || 'Memory Usage',
+                                    network: wlsStrings.metrics_network || 'Network Traffic',
+                                    diskio: wlsStrings.metrics_diskio || 'Disk I/O',
+                                    inbound: wlsStrings.metrics_inbound || 'Inbound',
+                                    outbound: wlsStrings.metrics_outbound || 'Outbound',
+                                    read: wlsStrings.metrics_read || 'Read',
+                                    write: wlsStrings.metrics_write || 'Write',
+                                    avg: wlsStrings.metrics_avg || 'Avg',
+                                    peak: wlsStrings.metrics_peak || 'Peak',
+                                    current: wlsStrings.metrics_current || 'Live',
+                                    total: wlsStrings.metrics_total || 'Total',
+                                    noData: wlsStrings.metrics_no_data || 'No telemetry data'
+                                }
+                            });
+                            return;
+                        }
+                    } catch (e) {}
+                }
+                root.innerHTML = '<div style="text-align:center;padding:42px 20px;color:#ef4444;background:#fff;border:1px solid var(--vps-border);border-radius:16px;">'
+                    + '<i class="fas fa-exclamation-triangle" style="font-size:1.5rem;margin-bottom:10px;display:block;"></i>'
+                    + '<div style="margin-bottom:14px;font-weight:600;">' + escapeHtml(wlsStrings.metrics_error || 'Unable to load performance graphs.') + '</div>'
+                    + '<button type="button" class="wls-metrics-refresh-btn" onclick="loadClientVMMetrics(true)"><i class="fas fa-redo"></i> ' + escapeHtml(wlsStrings.metrics_retry || 'Retry') + '</button>'
+                    + '</div>';
+            };
+            xhr.send('wls_action=getVMMetrics&timeframe=' + encodeURIComponent(wlsMetricsTf) + '&cf=' + encodeURIComponent(wlsMetricsCf) + '&token=' + encodeURIComponent(csrfToken));
+        }
+        {/literal}
         
          
         function loadTemplates() {

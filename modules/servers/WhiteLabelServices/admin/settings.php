@@ -221,6 +221,15 @@ $permItems = [
         'badge' => $isTr ? 'Standart' : 'Standard',
         'badge_cls' => 'wls-badge-neutral',
     ],
+    'can_metrics' => [
+        'icon' => 'fa-chart-area',
+        'title' => $isTr ? 'Canlı Performans Grafikleri (CPU/RAM/Ağ/Disk)' : 'Live Performance Graphs (CPU/RAM/Net/Disk)',
+        'desc' => $isTr
+            ? 'Müşteri panelinde saatlik, günlük, haftalık, aylık ve yıllık canlı VM performans grafiklerini gösterir.'
+            : 'Displays interactive hourly, daily, weekly, monthly, and yearly live VM telemetry graphs in the client area.',
+        'badge' => $isTr ? 'Güvenli' : 'Safe',
+        'badge_cls' => 'wls-badge-success',
+    ],
     'can_rebuild' => [
         'icon' => 'fa-compact-disc',
         'title' => $isTr ? 'İşletim Sistemi Yeniden Kurulumu (Rebuild)' : 'OS Reinstall (Rebuild)',

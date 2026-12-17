@@ -18,6 +18,7 @@ class WlsFeaturePolicy {
             'can_interfaces' => true,
             'can_hostname' => true,
             'can_reset' => true,
+            'can_metrics' => true,
         ];
     }
 

@@ -1885,6 +1885,171 @@ html[data-wls-theme="pearl"] .wls-badge-terminated { background: rgba(100, 116, 
 }
 
 /* ==========================================================================
+   Luxury VM Performance Telemetry Charts (Obsidian Dark + Pearl Light)
+   ========================================================================== */
+.wls-tf-pills {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--wls-surface-2);
+    border: 1px solid var(--wls-border);
+    gap: 2px;
+}
+.wls-tf-pill {
+    border: 0;
+    background: transparent;
+    color: var(--wls-text-secondary);
+    font-family: inherit;
+    font-size: 0.77rem;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+.wls-tf-pill:hover { color: var(--wls-text); }
+.wls-tf-pill.active {
+    background: var(--wls-accent-soft);
+    color: var(--wls-accent-text);
+    box-shadow: 0 0 0 1px var(--wls-accent-border) inset;
+}
+.wls-metrics-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 14px;
+}
+.wls-mkpi-card {
+    background: var(--wls-surface-2);
+    border: 1px solid var(--wls-border);
+    border-radius: 12px;
+    padding: 14px 16px;
+}
+.wls-mkpi-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 7px;
+}
+.wls-mkpi-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--wls-text-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.wls-mkpi-pill {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--wls-surface);
+    border: 1px solid var(--wls-border);
+    color: var(--wls-text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+.wls-mkpi-val {
+    font-size: 1.32rem;
+    font-weight: 800;
+    color: var(--wls-text);
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+}
+.wls-mkpi-unit {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--wls-text-muted);
+}
+.wls-mkpi-bar {
+    height: 5px;
+    border-radius: 999px;
+    background: var(--wls-surface-3);
+    overflow: hidden;
+    margin: 9px 0 7px;
+}
+.wls-mkpi-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.35s ease;
+}
+.wls-mkpi-sub {
+    font-size: 0.74rem;
+    color: var(--wls-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+.wls-mkpi-sub strong { color: var(--wls-text-secondary); }
+.wls-metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+.wls-chart-card {
+    background: var(--wls-surface-2);
+    border: 1px solid var(--wls-border);
+    border-radius: 13px;
+    padding: 15px 16px;
+}
+.wls-chart-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+.wls-chart-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--wls-text);
+}
+.wls-chart-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+}
+.wls-chart-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.73rem;
+    color: var(--wls-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+.wls-chart-legend strong { color: var(--wls-text); }
+.wls-chart-canvas-wrap {
+    position: relative;
+    width: 100%;
+    min-height: 195px;
+}
+.wls-chart-tooltip {
+    position: absolute;
+    pointer-events: none;
+    z-index: 30;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--wls-border-strong);
+    backdrop-filter: blur(8px);
+    box-shadow: var(--wls-shadow-modal);
+    min-width: 155px;
+}
+@media (max-width: 960px) {
+    .wls-metrics-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .wls-metrics-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+    .wls-metrics-kpis { grid-template-columns: 1fr; }
+}
+
+/* ==========================================================================
    Responsive Breakpoints
    ========================================================================== */
 @media (max-width: 1280px) {

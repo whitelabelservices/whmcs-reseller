@@ -34,6 +34,9 @@ if (!class_exists('WlsNotifier')) {
 if (!class_exists('WlsFeaturePolicy')) {
     require_once __DIR__ . '/lib/WlsFeaturePolicy.php';
 }
+if (!class_exists('WlsVmMetrics')) {
+    require_once __DIR__ . '/lib/WlsVmMetrics.php';
+}
 if (!class_exists('WlsClientBanners')) {
     require_once __DIR__ . '/lib/WlsClientBanners.php';
 }
@@ -3980,6 +3983,26 @@ function WhiteLabelServices_ClientArea($params) {
                     'template' => $vpsDetails->template ?? '',
                 ];
                 break;
+
+            case 'getVMMetrics':
+                $pidForPolicy = (int) ($params['pid'] ?? $params['packageid'] ?? 0);
+                if (class_exists('WlsFeaturePolicy') && !WlsFeaturePolicy::isAllowed('can_metrics', $pidForPolicy)) {
+                    $response = ['success' => false, 'error' => 'Performance graphs are disabled for this package.'];
+                    break;
+                }
+                if (strtolower((string) ($params['status'] ?? '')) !== 'active') {
+                    $response = ['success' => false, 'error' => 'Performance metrics are available for active services only.'];
+                    break;
+                }
+                $tf = WlsVmMetrics::sanitizeTimeframe($_POST['timeframe'] ?? $_GET['timeframe'] ?? 'hour');
+                $cf = WlsVmMetrics::sanitizeCf($_POST['cf'] ?? $_GET['cf'] ?? 'AVERAGE');
+                $metricsData = WlsVmMetrics::fetchMetrics($params, $tf, $cf, false);
+                if (!empty($metricsData['ok'])) {
+                    $response = ['success' => true, 'data' => $metricsData];
+                } else {
+                    $response = ['success' => false, 'error' => 'Telemetry temporarily unavailable'];
+                }
+                break;
         }
 
         echo json_encode($response);
@@ -5350,9 +5373,86 @@ function WhiteLabelServices_AdminServicesTabFields($params) {
                 </div>
             </div>';
 
-        // Recent Service Action Audit Log (Last 5) + Order Manager deep link
+        // Recent Service Action Audit Log (Last 5) + Order Manager deep link + Live VM Performance Telemetry
         $sysUrlTab = rtrim((string) Capsule::table('tblconfiguration')->where('setting', 'SystemURL')->value('value'), '/');
         $omTabUrl = $sysUrlTab . '/modules/servers/WhiteLabelServices/admin/order_manager.php';
+        $wlsAdminCsrf = '';
+        $bootstrapFile = __DIR__ . '/admin/includes/wls_bootstrap.php';
+        if (is_file($bootstrapFile)) {
+            require_once $bootstrapFile;
+            if (function_exists('wls_admin_csrf_token')) {
+                $wlsAdminCsrf = wls_admin_csrf_token();
+            }
+        }
+        $metricsChartJsUrl = $sysUrlTab . '/modules/servers/WhiteLabelServices/assets/wls-metrics-charts.js?v=1.0.0';
+        $metricsAjaxUrl = $sysUrlTab . '/modules/servers/WhiteLabelServices/admin/ajax/vm_metrics.php';
+        $hasLiveVm = !empty($vmInfo->wls_vm_id) && !empty($vmInfo->wls_service_id);
+
+        $telemetryHtml = '';
+        if ($hasLiveVm) {
+            $telemetryHtml = '
+            <style>
+                .wls-adm-perf { margin-top: 16px; border: 1px solid #e2e8f0; border-radius: 12px; background: #ffffff; overflow: hidden; box-shadow: 0 4px 16px -10px rgba(15,23,42,0.12); }
+                .wls-adm-perf-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:14px 18px; background:#f8fafc; border-bottom:1px solid #e2e8f0; }
+                .wls-adm-perf-title { display:flex; align-items:center; gap:10px; font-size:14px; font-weight:700; color:#0f172a; }
+                .wls-adm-perf-icon { width:32px; height:32px; border-radius:8px; background:linear-gradient(135deg,#6366f1,#8b5cf6); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:13px; }
+                .wls-adm-perf-body { padding:16px 18px; }
+                .wls-adm-perf .wls-tf-pills { display:inline-flex; padding:2px; border-radius:8px; background:#e2e8f0; gap:2px; }
+                .wls-adm-perf .wls-tf-pill { border:0; background:transparent; color:#475569; font-size:11px; font-weight:600; padding:5px 9px; border-radius:6px; cursor:pointer; }
+                .wls-adm-perf .wls-tf-pill.active { background:#ffffff; color:#4f46e5; box-shadow:0 1px 4px rgba(15,23,42,0.10); }
+                .wls-adm-perf .wls-metrics-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:14px; }
+                .wls-adm-perf .wls-mkpi-card { background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px; }
+                .wls-adm-perf .wls-mkpi-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+                .wls-adm-perf .wls-mkpi-label { font-size:11px; font-weight:700; text-transform:uppercase; color:#64748b; display:inline-flex; align-items:center; gap:5px; }
+                .wls-adm-perf .wls-mkpi-pill { font-size:10px; font-weight:700; padding:2px 7px; border-radius:999px; background:#e2e8f0; color:#334155; }
+                .wls-adm-perf .wls-mkpi-val { font-size:18px; font-weight:800; color:#0f172a; line-height:1.25; font-variant-numeric:tabular-nums; }
+                .wls-adm-perf .wls-mkpi-unit { font-size:12px; font-weight:600; color:#64748b; }
+                .wls-adm-perf .wls-mkpi-bar { height:5px; border-radius:999px; background:#e2e8f0; overflow:hidden; margin:8px 0 6px; }
+                .wls-adm-perf .wls-mkpi-bar-fill { height:100%; border-radius:999px; }
+                .wls-adm-perf .wls-mkpi-sub { font-size:11px; color:#64748b; font-variant-numeric:tabular-nums; }
+                .wls-adm-perf .wls-metrics-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+                .wls-adm-perf .wls-chart-card { background:#ffffff; border:1px solid #e2e8f0; border-radius:11px; padding:14px; }
+                .wls-adm-perf .wls-chart-card-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+                .wls-adm-perf .wls-chart-title { display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:700; color:#0f172a; }
+                .wls-adm-perf .wls-chart-dot { width:8px; height:8px; border-radius:50%; display:inline-block; }
+                .wls-adm-perf .wls-chart-legend { display:inline-flex; gap:10px; font-size:11px; color:#64748b; font-variant-numeric:tabular-nums; }
+                .wls-adm-perf .wls-chart-canvas-wrap { position:relative; width:100%; min-height:195px; }
+                .wls-adm-perf .wls-chart-tooltip { position:absolute; pointer-events:none; z-index:30; padding:8px 11px; border-radius:9px; border:1px solid rgba(255,255,255,0.14); min-width:150px; box-shadow:0 12px 24px -8px rgba(15,23,42,0.45); }
+                @media (max-width: 1100px) { .wls-adm-perf .wls-metrics-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } .wls-adm-perf .wls-metrics-grid { grid-template-columns:1fr; } }
+            </style>
+            <div class="wls-adm-perf" id="wlsAdmPerfCard-' . $serviceId . '">
+                <div class="wls-adm-perf-head">
+                    <div class="wls-adm-perf-title">
+                        <span class="wls-adm-perf-icon"><i class="fas fa-chart-area"></i></span>
+                        <span>Live VM Performance Telemetry</span>
+                        <span id="wlsAdmPerfMeta-' . $serviceId . '" class="label label-info" style="display:none;font-weight:600;"></span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <div class="wls-tf-pills" id="wlsAdmTf-' . $serviceId . '">
+                            <button type="button" class="wls-tf-pill active" data-tf="hour" onclick="wlsAdmSetTf(' . $serviceId . ',\'hour\')">1H</button>
+                            <button type="button" class="wls-tf-pill" data-tf="day" onclick="wlsAdmSetTf(' . $serviceId . ',\'day\')">24H</button>
+                            <button type="button" class="wls-tf-pill" data-tf="week" onclick="wlsAdmSetTf(' . $serviceId . ',\'week\')">7D</button>
+                            <button type="button" class="wls-tf-pill" data-tf="month" onclick="wlsAdmSetTf(' . $serviceId . ',\'month\')">30D</button>
+                            <button type="button" class="wls-tf-pill" data-tf="year" onclick="wlsAdmSetTf(' . $serviceId . ',\'year\')">1Y</button>
+                        </div>
+                        <div class="wls-tf-pills" id="wlsAdmCf-' . $serviceId . '">
+                            <button type="button" class="wls-tf-pill active" data-cf="AVERAGE" onclick="wlsAdmSetCf(' . $serviceId . ',\'AVERAGE\')">Avg</button>
+                            <button type="button" class="wls-tf-pill" data-cf="MAX" onclick="wlsAdmSetCf(' . $serviceId . ',\'MAX\')">Peak</button>
+                        </div>
+                        <button type="button" class="btn btn-default btn-xs" id="wlsAdmPerfBtn-' . $serviceId . '" onclick="wlsAdmLoadMetrics(' . $serviceId . ', true)">
+                            <i class="fas fa-sync-alt"></i> Refresh
+                        </button>
+                    </div>
+                </div>
+                <div class="wls-adm-perf-body" id="wlsAdmPerfBody-' . $serviceId . '">
+                    <div style="text-align:center;padding:34px 12px;color:#64748b;">
+                        <i class="fas fa-spinner fa-spin" style="font-size:18px;color:#6366f1;"></i>
+                        <div style="margin-top:8px;font-size:12px;">Loading live hypervisor telemetry...</div>
+                    </div>
+                </div>
+            </div>';
+        }
+
         $auditRows = class_exists('WlsAuditLog') ? WlsAuditLog::recentForService((int) $params['serviceid'], 5) : [];
         $auditHtml = '';
         if (!empty($auditRows)) {
@@ -5374,10 +5474,88 @@ function WhiteLabelServices_AdminServicesTabFields($params) {
         } else {
             $auditHtml = '<div style="margin-top:12px;"><a href="' . $e($omTabUrl) . '" target="_blank" class="btn btn-default btn-xs"><i class="fas fa-exchange-alt"></i> Open in WLS Order Manager</a></div>';
         }
-        $output .= $auditHtml . '
+        $output .= $telemetryHtml . $auditHtml . '
         </div>
 
+        <script src="' . $e($metricsChartJsUrl) . '"></script>
         <script>
+        var wlsAdminTabCsrf = ' . json_encode($wlsAdminCsrf) . ';
+        var wlsAdminMetricsUrl = ' . json_encode($metricsAjaxUrl) . ';
+        var wlsAdmTfState = "hour";
+        var wlsAdmCfState = "AVERAGE";
+
+        function wlsAdmSetTf(sid, tf) {
+            wlsAdmTfState = tf;
+            var wrap = document.getElementById("wlsAdmTf-" + sid);
+            if (wrap) {
+                wrap.querySelectorAll(".wls-tf-pill").forEach(function(b) {
+                    b.classList.toggle("active", b.getAttribute("data-tf") === tf);
+                });
+            }
+            wlsAdmLoadMetrics(sid, true);
+        }
+
+        function wlsAdmSetCf(sid, cf) {
+            wlsAdmCfState = cf;
+            var wrap = document.getElementById("wlsAdmCf-" + sid);
+            if (wrap) {
+                wrap.querySelectorAll(".wls-tf-pill").forEach(function(b) {
+                    b.classList.toggle("active", b.getAttribute("data-cf") === cf);
+                });
+            }
+            wlsAdmLoadMetrics(sid, true);
+        }
+
+        function wlsAdmLoadMetrics(sid, showSpinner) {
+            var body = document.getElementById("wlsAdmPerfBody-" + sid);
+            if (!body) return;
+            var btn = document.getElementById("wlsAdmPerfBtn-" + sid);
+            if (btn) {
+                btn.disabled = true;
+                var ic = btn.querySelector("i");
+                if (ic) ic.className = "fas fa-sync-alt fa-spin";
+            }
+            if (showSpinner) {
+                body.innerHTML = "<div style=\"text-align:center;padding:34px 12px;color:#64748b;\"><i class=\"fas fa-spinner fa-spin\" style=\"font-size:18px;color:#6366f1;\"></i></div>";
+            }
+            var xhr = new XMLHttpRequest();
+            xhr.open("POST", wlsAdminMetricsUrl, true);
+            xhr.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+            xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+            xhr.setRequestHeader("X-CSRF-Token", wlsAdminTabCsrf);
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState !== 4) return;
+                if (btn) {
+                    btn.disabled = false;
+                    var ic2 = btn.querySelector("i");
+                    if (ic2) ic2.className = "fas fa-sync-alt";
+                }
+                if (xhr.status === 200) {
+                    try {
+                        var res = JSON.parse(xhr.responseText);
+                        if (res && res.status === "success" && res.data && window.WlsMetricsCharts) {
+                            var meta = res.data.admin_meta || null;
+                            var badge = document.getElementById("wlsAdmPerfMeta-" + sid);
+                            if (badge && meta && meta.node) {
+                                badge.textContent = (meta.cluster_id ? (meta.cluster_id + " / ") : "") + meta.node + " · " + (meta.vm_type || "qemu").toUpperCase() + " #" + meta.vmid;
+                                badge.style.display = "inline-block";
+                            }
+                            window.WlsMetricsCharts.renderDashboard(body, res.data, { theme: "light" });
+                            return;
+                        }
+                        body.innerHTML = "<div class=\"alert alert-warning\" style=\"margin:0;\">" + ((res && res.message) ? res.message.replace(/</g, "&lt;") : "Telemetry unavailable") + "</div>";
+                        return;
+                    } catch (e) {}
+                }
+                body.innerHTML = "<div class=\"alert alert-danger\" style=\"margin:0;\">Could not connect to telemetry endpoint.</div>";
+            };
+            xhr.send("service_id=" + encodeURIComponent(sid) + "&timeframe=" + encodeURIComponent(wlsAdmTfState) + "&cf=" + encodeURIComponent(wlsAdmCfState) + "&token=" + encodeURIComponent(wlsAdminTabCsrf));
+        }
+
+        if (document.getElementById("wlsAdmPerfBody-' . $serviceId . '")) {
+            setTimeout(function() { wlsAdmLoadMetrics(' . $serviceId . ', false); }, 150);
+        }
+
         function refreshVMInfo(serviceId) {
             var refreshBtn = document.querySelector(".vm-refresh i");
             if (refreshBtn) refreshBtn.className = "fas fa-sync-alt fa-spin";
@@ -5385,7 +5563,7 @@ function WhiteLabelServices_AdminServicesTabFields($params) {
             WHMCS.http.jqClient.post(omEndpoint, {
                 action: "sync_vm",
                 service_id: serviceId,
-                token: typeof csrfToken !== "undefined" ? csrfToken : ""
+                token: wlsAdminTabCsrf
             }, function(data) {
                 if (data && data.status === "success") {
                     window.location.reload();

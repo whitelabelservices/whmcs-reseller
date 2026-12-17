@@ -13,6 +13,7 @@ class WlsCapabilities {
     public static function defaults() {
         return [
             'can_console' => true,
+            'can_metrics' => true,
             'can_reset' => true,
             'can_power' => true,
             'can_rebuild' => true,
