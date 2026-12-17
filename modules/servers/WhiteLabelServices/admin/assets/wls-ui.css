@@ -1147,6 +1147,31 @@ html[data-wls-theme="pearl"] .wls-badge-terminated { background: rgba(100, 116, 
 }
 .wls-overlay.open { display: block; }
 
+/* Inline Vector Country Flags (Cross-Platform Crisp SVG) */
+.wls-flag-svg {
+    display: inline-block;
+    vertical-align: middle;
+    border-radius: 3px;
+    box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.16);
+    flex-shrink: 0;
+}
+.wls-flag-lg {
+    width: 38px;
+    height: 26px;
+    border-radius: 6px;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.12);
+}
+.wls-flag-sm {
+    width: 18px;
+    height: 12px;
+    border-radius: 2.5px;
+}
+.wls-flag-xs {
+    width: 16px;
+    height: 11px;
+    border-radius: 2px;
+}
+
 /* ==========================================================================
    Responsive Breakpoints
    ========================================================================== */

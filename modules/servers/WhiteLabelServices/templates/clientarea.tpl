@@ -2041,7 +2041,7 @@
                         <div class="vps-state-meta">
                             {if $productName}<span class="vps-state-pill"><i class="fas fa-box"></i> {$productName|escape:'html'}</span>{/if}
                             <span class="vps-state-pill">#{$serviceid|escape:'html'}</span>
-                            {if $locationMeta.short}<span class="vps-state-pill">{$locationMeta.flag|escape:'html'} {$locationMeta.short|escape:'html'}</span>{/if}
+                            {if $locationMeta.short}<span class="vps-state-pill" style="display:inline-flex;align-items:center;gap:6px;">{$locationMeta.flag_svg} {$locationMeta.short|escape:'html'}</span>{/if}
                         </div>
                     </div>
                 </div>
@@ -2074,7 +2074,7 @@
                         <div class="vps-state-meta">
                             {if $productName}<span class="vps-state-pill"><i class="fas fa-box"></i> {$productName|escape:'html'}</span>{/if}
                             <span class="vps-state-pill">#{$serviceid|escape:'html'}</span>
-                            {if $locationMeta.short}<span class="vps-state-pill">{$locationMeta.flag|escape:'html'} {$locationMeta.short|escape:'html'}</span>{/if}
+                            {if $locationMeta.short}<span class="vps-state-pill" style="display:inline-flex;align-items:center;gap:6px;">{$locationMeta.flag_svg} {$locationMeta.short|escape:'html'}</span>{/if}
                         </div>
                     </div>
                 </div>
@@ -2108,7 +2108,7 @@
                             {if $productName}<span class="vps-state-pill"><i class="fas fa-box"></i> {$productName|escape:'html'}</span>{/if}
                             {if $domain}<span class="vps-state-pill"><i class="fas fa-globe"></i> {$domain|escape:'html'}</span>{/if}
                             <span class="vps-state-pill">#{$serviceid|escape:'html'}</span>
-                            {if $locationMeta.short}<span class="vps-state-pill">{$locationMeta.flag|escape:'html'} {$locationMeta.short|escape:'html'}</span>{/if}
+                            {if $locationMeta.short}<span class="vps-state-pill" style="display:inline-flex;align-items:center;gap:6px;">{$locationMeta.flag_svg} {$locationMeta.short|escape:'html'}</span>{/if}
                         </div>
                     </div>
                 </div>
@@ -2191,7 +2191,7 @@
                         <span>&bull;</span>
                         <span>{$vmInfo.template|default:'Linux'|escape:'html'}</span>
                         {if $vmInfo.location_short}
-                        <span class="vps-loc-badge">{$vmInfo.location_flag|escape:'html'} {$vmInfo.location_short|escape:'html'}</span>
+                        <span class="vps-loc-badge" style="display:inline-flex;align-items:center;gap:6px;">{$vmInfo.location_flag_svg} {$vmInfo.location_short|escape:'html'}</span>
                         {/if}
                     </p>
                     
@@ -2931,7 +2931,7 @@
                         {if $vmInfo.location_short}
                         <div class="vps-info-item">
                             <span class="vps-info-label" data-lang="location_label">{$wlsLang.location_label|default:'Location'|escape:'html'}</span>
-                            <span class="vps-info-value">{$vmInfo.location_flag|escape:'html'} {$vmInfo.location_short|escape:'html'}</span>
+                            <span class="vps-info-value" style="display:inline-flex;align-items:center;gap:6px;">{$vmInfo.location_flag_svg} {$vmInfo.location_short|escape:'html'}</span>
                         </div>
                         {/if}
                         {if $vmInfo.last_sync}

@@ -276,9 +276,9 @@ $extraStyles = '
                 </div>
                 <div class="wls-stat-footer">
                     <div class="wls-loc-strip">
-                        <span class="wls-badge wls-badge-neutral">🇹🇷 IST</span>
-                        <span class="wls-badge wls-badge-neutral">🇩🇪 FRA</span>
-                        <span class="wls-badge wls-badge-neutral">🇺🇸 NYC</span>
+                        <span class="wls-badge wls-badge-neutral"><?= wls_flag_svg('tr', 'xs') ?> IST</span>
+                        <span class="wls-badge wls-badge-neutral"><?= wls_flag_svg('de', 'xs') ?> FRA</span>
+                        <span class="wls-badge wls-badge-neutral"><?= wls_flag_svg('us', 'xs') ?> NYC</span>
                     </div>
                     <button type="button" onclick="openHealthModal()" style="background:none;border:0;color:var(--wls-accent-text);font-weight:600;cursor:pointer;font-size:inherit;">
                         <i class="fas fa-stethoscope"></i> Test

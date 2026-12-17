@@ -109,7 +109,7 @@ $extraStyles = '
         border-color: var(--wls-accent);
         box-shadow: 0 0 0 1px var(--wls-accent-border), var(--wls-shadow-card);
     }
-    .loc-flag { font-size: 1.75rem; line-height: 1; }
+    .loc-flag { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; line-height: 1; }
     .loc-title { font-weight: 600; font-size: 0.92rem; color: var(--wls-text); }
     .loc-counts { font-size: 0.77rem; color: var(--wls-text-muted); margin-top: 4px; display: flex; gap: 8px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
     .loc-counts .c-in { color: var(--wls-emerald); font-weight: 600; }
@@ -383,7 +383,7 @@ $extraStyles = '
 
         <div class="loc-grid" id="locationCards">
             <div class="loc-card active" data-loc="all" onclick="setLocationFilter('all')">
-                <div class="loc-flag">🌍</div>
+                <div class="loc-flag"><?= wls_flag_svg('all', 'lg') ?></div>
                 <div>
                     <div class="loc-title"><?= $t['all_locations'] ?></div>
                     <div class="loc-counts">
@@ -394,7 +394,7 @@ $extraStyles = '
                 </div>
             </div>
             <div class="loc-card" data-loc="tr" onclick="setLocationFilter('tr')">
-                <div class="loc-flag">🇹🇷</div>
+                <div class="loc-flag"><?= wls_flag_svg('tr', 'lg') ?></div>
                 <div>
                     <div class="loc-title"><?= $t['loc_tr'] ?></div>
                     <div class="loc-counts">
@@ -405,7 +405,7 @@ $extraStyles = '
                 </div>
             </div>
             <div class="loc-card" data-loc="de" onclick="setLocationFilter('de')">
-                <div class="loc-flag">🇩🇪</div>
+                <div class="loc-flag"><?= wls_flag_svg('de', 'lg') ?></div>
                 <div>
                     <div class="loc-title"><?= $t['loc_de'] ?></div>
                     <div class="loc-counts">
@@ -416,7 +416,7 @@ $extraStyles = '
                 </div>
             </div>
             <div class="loc-card" data-loc="us" onclick="setLocationFilter('us')">
-                <div class="loc-flag">🇺🇸</div>
+                <div class="loc-flag"><?= wls_flag_svg('us', 'lg') ?></div>
                 <div>
                     <div class="loc-title"><?= $t['loc_us'] ?></div>
                     <div class="loc-counts">
@@ -727,7 +727,8 @@ function formatPreviewName(rawName) {
 
 function renderLocPill(code, label, flag) {
     var cls = code === 'de' ? 'loc-pill-de' : (code === 'us' ? 'loc-pill-us' : 'loc-pill-tr');
-    return '<span class="loc-pill ' + cls + '">' + wlsEsc(flag || '') + ' ' + wlsEsc(label || code.toUpperCase()) + '</span>';
+    var flagHtml = (typeof window.wlsFlagSvg === 'function') ? window.wlsFlagSvg(code, 'sm') : wlsEsc(flag || '');
+    return '<span class="loc-pill ' + cls + '">' + flagHtml + ' ' + wlsEsc(label || String(code || '').toUpperCase()) + '</span>';
 }
 
 function renderSpecTags(specs) {

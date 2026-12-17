@@ -11,6 +11,7 @@ class WlsCatalogHelper {
                 'code' => 'tr',
                 'country_code' => 'TR',
                 'flag' => '🇹🇷',
+                'flag_svg' => self::getFlagSvg('tr', 18, 12),
                 'name_en' => 'Türkiye (Istanbul)',
                 'name_tr' => 'Türkiye (İstanbul)',
                 'short' => 'Istanbul, TR',
@@ -32,6 +33,7 @@ class WlsCatalogHelper {
                 'code' => 'de',
                 'country_code' => 'DE',
                 'flag' => '🇩🇪',
+                'flag_svg' => self::getFlagSvg('de', 18, 12),
                 'name_en' => 'Germany (Frankfurt)',
                 'name_tr' => 'Almanya (Frankfurt)',
                 'short' => 'Frankfurt, DE',
@@ -53,6 +55,7 @@ class WlsCatalogHelper {
                 'code' => 'us',
                 'country_code' => 'US',
                 'flag' => '🇺🇸',
+                'flag_svg' => self::getFlagSvg('us', 18, 12),
                 'name_en' => 'USA (New York)',
                 'name_tr' => 'ABD (New York)',
                 'short' => 'New York, US',
@@ -71,6 +74,57 @@ class WlsCatalogHelper {
                 'sort' => 3,
             ],
         ];
+    }
+
+    public static function getFlagSvg($code, $width = 20, $height = 14, $class = '') {
+        $c = strtolower(trim((string) $code));
+        $w = max(12, min(64, (int) $width));
+        $h = max(8, min(48, (int) $height));
+        $clsAttr = $class !== '' ? (' class="' . htmlspecialchars($class, ENT_QUOTES, 'UTF-8') . '"') : '';
+        $style = ' style="display:inline-block;vertical-align:-2px;border-radius:' . ($w >= 28 ? '5px' : '2.5px') . ';box-shadow:0 0 0 1px rgba(15,23,42,0.16);flex-shrink:0;"';
+
+        if ($c === 'tr') {
+            return '<svg' . $clsAttr . $style . ' xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 24" width="' . $w . '" height="' . $h . '" aria-label="TR" role="img">'
+                . '<rect width="36" height="24" fill="#E30A17"/>'
+                . '<circle cx="14.2" cy="12" r="6" fill="#FFFFFF"/>'
+                . '<circle cx="15.8" cy="12" r="4.8" fill="#E30A17"/>'
+                . '<polygon fill="#FFFFFF" points="19.6,12 21.39,11.41 21.4,9.53 22.51,11.05 24.3,10.47 23.2,12 24.3,13.53 22.51,12.95 21.4,14.47 21.39,12.59"/>'
+                . '</svg>';
+        }
+        if ($c === 'de') {
+            return '<svg' . $clsAttr . $style . ' xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 24" width="' . $w . '" height="' . $h . '" aria-label="DE" role="img">'
+                . '<rect width="36" height="8" y="0" fill="#111111"/>'
+                . '<rect width="36" height="8" y="8" fill="#DD0000"/>'
+                . '<rect width="36" height="8" y="16" fill="#FFCE00"/>'
+                . '</svg>';
+        }
+        if ($c === 'us') {
+            return '<svg' . $clsAttr . $style . ' xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 24" width="' . $w . '" height="' . $h . '" aria-label="US" role="img">'
+                . '<rect width="36" height="24" fill="#FFFFFF"/>'
+                . '<rect width="36" height="1.85" y="0" fill="#B22234"/>'
+                . '<rect width="36" height="1.85" y="3.69" fill="#B22234"/>'
+                . '<rect width="36" height="1.85" y="7.38" fill="#B22234"/>'
+                . '<rect width="36" height="1.85" y="11.08" fill="#B22234"/>'
+                . '<rect width="36" height="1.85" y="14.77" fill="#B22234"/>'
+                . '<rect width="36" height="1.85" y="18.46" fill="#B22234"/>'
+                . '<rect width="36" height="1.85" y="22.15" fill="#B22234"/>'
+                . '<rect width="15.5" height="12.92" fill="#3C3B6E"/>'
+                . '<g fill="#FFFFFF">'
+                . '<circle cx="2.6" cy="2.6" r="0.85"/><circle cx="6.1" cy="2.6" r="0.85"/><circle cx="9.6" cy="2.6" r="0.85"/><circle cx="13.0" cy="2.6" r="0.85"/>'
+                . '<circle cx="4.35" cy="5.1" r="0.85"/><circle cx="7.85" cy="5.1" r="0.85"/><circle cx="11.35" cy="5.1" r="0.85"/>'
+                . '<circle cx="2.6" cy="7.6" r="0.85"/><circle cx="6.1" cy="7.6" r="0.85"/><circle cx="9.6" cy="7.6" r="0.85"/><circle cx="13.0" cy="7.6" r="0.85"/>'
+                . '<circle cx="4.35" cy="10.1" r="0.85"/><circle cx="7.85" cy="10.1" r="0.85"/><circle cx="11.35" cy="10.1" r="0.85"/>'
+                . '</g></svg>';
+        }
+        // Global / All locations vector globe
+        return '<svg' . $clsAttr . ' style="display:inline-block;vertical-align:-2px;flex-shrink:0;" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 24" width="' . $w . '" height="' . $h . '" aria-label="Global" role="img">'
+            . '<defs><linearGradient id="wlsGlobeG" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4F46E5"/><stop offset="100%" stop-color="#06B6D4"/></linearGradient></defs>'
+            . '<rect width="36" height="24" rx="5" fill="url(#wlsGlobeG)"/>'
+            . '<circle cx="18" cy="12" r="7.5" fill="none" stroke="#FFFFFF" stroke-width="1.4" opacity="0.95"/>'
+            . '<ellipse cx="18" cy="12" rx="3.8" ry="7.5" fill="none" stroke="#FFFFFF" stroke-width="1.2" opacity="0.9"/>'
+            . '<line x1="10.8" y1="9.5" x2="25.2" y2="9.5" stroke="#FFFFFF" stroke-width="1.15" opacity="0.9"/>'
+            . '<line x1="10.8" y1="14.5" x2="25.2" y2="14.5" stroke="#FFFFFF" stroke-width="1.15" opacity="0.9"/>'
+            . '</svg>';
     }
 
     public static function detectLocationCode($name, $description = '') {

@@ -513,8 +513,8 @@ function renderOmTable() {
             + '<span style="font-weight:600;">' + wlsEsc(it.domain || '—') + '</span> '
             + statusBadge(it.whmcs_status)
             + '</div>'
-            + '<div class="om-sub">'
-            + wlsEsc(it.location.flag + ' ' + it.product_name)
+            + '<div class="om-sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">'
+            + window.wlsFlagSvg(it.location.code, 'xs') + ' ' + wlsEsc(it.product_name)
             + ' &bull; ' + wlsEsc(it.client_name || '—')
             + (it.invoice_id ? (' &bull; Inv #' + it.invoice_id + ' (' + wlsEsc(it.invoice_status || '') + ')') : '')
             + '</div>';
@@ -593,7 +593,7 @@ function openInspectModal(sid) {
         ['WHMCS Service ID', '#' + it.service_id],
         ['WHMCS Order / Invoice', (it.order_id ? ('#' + it.order_id + ' (' + it.order_status + ')') : '—') + (it.invoice_id ? (' / Inv #' + it.invoice_id + ' (' + it.invoice_status + ')') : '')],
         ['Client', (it.client_name || '—') + (it.client_email ? (' (' + it.client_email + ')') : '')],
-        ['Product / Location', it.location.flag + ' ' + it.product_name],
+        ['Product / Location', '<span style="display:inline-flex;align-items:center;gap:6px;">' + window.wlsFlagSvg(it.location.code, 'xs') + ' ' + wlsEsc(it.product_name) + '</span>'],
         ['WHMCS Status', statusBadge(it.whmcs_status)],
         ['Billing / Amount', (it.billingcycle || '—') + ' • ' + (it.amount || '—')],
         ['Next Due Date', it.nextduedate || '—'],
@@ -634,7 +634,7 @@ function openInspectModal(sid) {
         + '<div id="omAuditLogList"><div class="wls-skeleton" style="height:28px;"></div></div></div>';
 
     var body = '<div class="wls-grid-2" style="gap:16px;">'
-        + '<div class="om-compare-box"><div class="om-compare-title"><i class="fas fa-server"></i> ' + wlsEsc(omLang.col_whmcs_side) + '</div>' + buildKv(whmcsRows, [4]) + '</div>'
+        + '<div class="om-compare-box"><div class="om-compare-title"><i class="fas fa-server"></i> ' + wlsEsc(omLang.col_whmcs_side) + '</div>' + buildKv(whmcsRows, [3, 4]) + '</div>'
         + '<div class="om-compare-box"><div class="om-compare-title"><i class="fas fa-cloud"></i> ' + wlsEsc(omLang.col_wls_side) + '</div>' + buildKv(wlsRows, [0, 1, 4]) + '</div>'
         + '</div>' + diagHtml + auditBox;
 

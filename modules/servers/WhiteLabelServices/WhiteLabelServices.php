@@ -3872,6 +3872,7 @@ function WhiteLabelServices_ClientArea($params) {
                 'is_locked' => $isVmLocked,
                 'location_code' => $locMeta['code'],
                 'location_flag' => $locMeta['flag'],
+                'location_flag_svg' => $locMeta['flag_svg'] ?? '',
                 'location_short' => $locMeta['short'],
                 'last_sync' => (string) ($vpsDetails->last_sync ?? ''),
                 'product_name' => $productName,
