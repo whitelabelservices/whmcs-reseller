@@ -579,6 +579,58 @@ $extraStyles = '
         </div>
     </div>
 
+    <!-- Admin VM Backup Manager Modal -->
+    <div class="wls-modal-backdrop" id="omBackupModal" onclick="if(event.target===this) closeBackupModal()">
+        <div class="wls-modal-panel om-modal-wide">
+            <div class="wls-modal-head">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <h3><i class="fas fa-archive" style="color:var(--wls-success);"></i> <span id="omBkpTitle"><?= $lang === 'tr' ? 'VM Yedekleri (Backups)' : 'VM Backups' ?></span></h3>
+                    <span class="wls-badge wls-badge-neutral wls-tabular" id="omBkpQuotaBadge" style="display:none;"></span>
+                    <span class="wls-badge wls-badge-neutral" id="omBkpPermBadge" style="display:none;"></span>
+                </div>
+                <button type="button" class="wls-modal-close" onclick="closeBackupModal()"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="wls-modal-body" style="max-height:74vh;overflow-y:auto;">
+                <div id="omBkpPermAlert" class="wls-alert wls-alert-warning" style="display:none;margin-bottom:14px;">
+                    <i class="fas fa-shield-alt"></i> <span id="omBkpPermText"><?= $lang === 'tr' ? 'Bu küme veya VM üzerinde Proxmox yedekleme depolama/yazma izni (Datastore.Audit / Datastore.AllocateSpace) henüz tanımlı değil.' : 'Backup storage/write permissions (Datastore.Audit / Datastore.AllocateSpace) are not enabled for this VM on the cluster yet.' ?></span>
+                </div>
+                <div id="omBkpTaskAlert" class="wls-alert wls-alert-info" style="display:none;margin-bottom:14px;">
+                    <i class="fas fa-spinner fa-spin"></i> <span id="omBkpTaskText"><?= $lang === 'tr' ? 'Yedekleme görevi arka planda çalışıyor...' : 'Backup task running in background...' ?></span>
+                </div>
+
+                <div id="omBkpCreateBox" style="display:none;padding:14px;border-radius:12px;background:var(--wls-surface-2);border:1px solid var(--wls-border);margin-bottom:16px;">
+                    <div class="wls-grid-2" style="gap:10px;">
+                        <div class="wls-form-group" style="margin-bottom:0;">
+                            <label><?= $lang === 'tr' ? 'Yedekleme Modu' : 'Backup Mode' ?></label>
+                            <select id="omBkpMode">
+                                <option value="snapshot"><?= $lang === 'tr' ? 'Online Snapshot (Kesintisiz — Önerilen)' : 'Online Snapshot (Zero Downtime)' ?></option>
+                                <option value="suspend"><?= $lang === 'tr' ? 'Askıya Al (Suspend)' : 'Suspend' ?></option>
+                                <option value="stop"><?= $lang === 'tr' ? 'Durdurarak Al (Stop)' : 'Stop (Cold Backup)' ?></option>
+                            </select>
+                        </div>
+                        <div class="wls-form-group" style="margin-bottom:0;">
+                            <label><?= $lang === 'tr' ? 'Not (İsteğe bağlı)' : 'Note (Optional)' ?></label>
+                            <input type="text" id="omBkpNote" maxlength="160" placeholder="<?= $lang === 'tr' ? 'Bakım öncesi tam yedek' : 'Pre-maintenance full backup' ?>">
+                        </div>
+                    </div>
+                    <div style="display:flex;justify-content:flex-end;margin-top:11px;">
+                        <button type="button" class="wls-btn wls-btn-primary wls-btn-sm" id="btnOmBkpCreate" onclick="submitOmCreateBackup()">
+                            <i class="fas fa-archive"></i> <?= $lang === 'tr' ? 'Yeni Yedek Al' : 'Create Backup' ?>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="omBkpBody"></div>
+            </div>
+            <div class="wls-modal-foot">
+                <button type="button" class="wls-btn wls-btn-secondary" id="btnOmBkpRefresh" onclick="loadOmBackups(true)">
+                    <i class="fas fa-sync-alt"></i> <?= wls_e($t['refresh']) ?>
+                </button>
+                <button type="button" class="wls-btn wls-btn-secondary" onclick="closeBackupModal()"><?= wls_e($t['close']) ?></button>
+            </div>
+        </div>
+    </div>
+
 <script src="../assets/wls-metrics-charts.js?v=1.0.0"></script>
 <script>
 var omLang = <?= json_encode($t, JSON_UNESCAPED_UNICODE) ?>;
@@ -761,6 +813,7 @@ function renderOmTable() {
             if (it.wls.vm_id) {
                 acts += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" onclick="openMetricsModal(' + it.service_id + ')" title="' + wlsEsc(omLang.metrics_title) + '"><i class="fas fa-chart-area" style="color:var(--wls-accent-text);"></i></button>';
                 acts += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" onclick="openSnapModal(' + it.service_id + ')" title="' + wlsEsc(omLang.snap_title) + '"><i class="fas fa-camera" style="color:var(--wls-sky);"></i></button>';
+                acts += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" onclick="openBackupModal(' + it.service_id + ')" title="<?= $lang === 'tr' ? 'VM Yedekleri' : 'VM Backups' ?>"><i class="fas fa-archive" style="color:var(--wls-success);"></i></button>';
             }
             acts += '<button type="button" class="wls-btn wls-btn-primary wls-btn-sm" onclick="runOmAction(\'sync_vm\', ' + it.service_id + ', this)"><i class="fas fa-sync"></i> ' + wlsEsc(omLang.sync) + '</button>';
             acts += '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm" onclick="openUnlinkModal(' + it.service_id + ')" title="' + wlsEsc(omLang.unlink_title) + '"><i class="fas fa-unlink"></i> ' + wlsEsc(omLang.unlink) + '</button>';
@@ -894,6 +947,7 @@ function openInspectModal(sid) {
         if (it.wls.vm_id) {
             foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="closeInspectModal(); openMetricsModal(' + it.service_id + ');"><i class="fas fa-chart-area" style="color:var(--wls-accent-text);"></i> ' + wlsEsc(omLang.metrics_btn) + '</button>';
             foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="closeInspectModal(); openSnapModal(' + it.service_id + ');"><i class="fas fa-camera" style="color:var(--wls-sky);"></i> ' + wlsEsc(omLang.snap_btn) + '</button>';
+            foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="closeInspectModal(); openBackupModal(' + it.service_id + ');"><i class="fas fa-archive" style="color:var(--wls-success);"></i> <?= $lang === 'tr' ? 'Yedekler' : 'Backups' ?></button>';
         }
         foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="runOmAction(\'check_provision\', ' + it.service_id + ', this)"><i class="fas fa-heartbeat"></i> ' + wlsEsc(omLang.check) + '</button>';
         foot += '<button type="button" class="wls-btn wls-btn-primary" onclick="runOmAction(\'sync_vm\', ' + it.service_id + ', this)"><i class="fas fa-sync"></i> ' + wlsEsc(omLang.sync) + '</button>';
@@ -1427,8 +1481,140 @@ function runOmSnapAction(act, snapName) {
     });
 }
 
+var omBkpSid = 0;
+var omBkpPollTimer = null;
+
+function openBackupModal(sid) {
+    var it = findItem(sid);
+    if (!it) return;
+    omBkpSid = Number(sid);
+    $('#omBkpTitle').text((<?= $lang === 'tr' ? "'VM Yedekleri'" : "'VM Backups'" ?>) + ' — #' + it.service_id + ' (' + (it.domain || it.product_name) + ')');
+    $('#omBkpMode').val('snapshot');
+    $('#omBkpNote').val('');
+    $('#omBkpPermAlert').hide();
+    $('#omBkpTaskAlert').hide();
+    $('#omBkpCreateBox').hide();
+    $('#omBackupModal').addClass('open');
+    loadOmBackups(false);
+}
+
+function closeBackupModal() {
+    $('#omBackupModal').removeClass('open');
+    if (omBkpPollTimer) { clearInterval(omBkpPollTimer); omBkpPollTimer = null; }
+}
+
+function loadOmBackups(force) {
+    if (!omBkpSid) return;
+    var $btn = $('#btnOmBkpRefresh').prop('disabled', true);
+    $btn.find('i').addClass('fa-spin');
+    $('#omBkpBody').html('<div class="wls-empty"><i class="fas fa-spinner fa-spin" style="font-size:1.5rem;color:var(--wls-accent-text);"></i></div>');
+    $.post('ajax/vm_backups.php', { action: 'list', service_id: omBkpSid, force: force ? 1 : 0 }, function(res) {
+        $btn.prop('disabled', false);
+        $btn.find('i').removeClass('fa-spin');
+        if (!res || res.status !== 'success' || !res.data) {
+            $('#omBkpBody').html('<div class="wls-alert wls-alert-error"><i class="fas fa-exclamation-triangle"></i> <span>' + wlsEsc((res && res.message) || 'Failed to load backups') + '</span></div>');
+            return;
+        }
+        var d = res.data;
+        var q = d.quota || { used: 0, limit: 0, remaining: 0 };
+        var perms = d.permissions || {};
+        $('#omBkpQuotaBadge').show().text(q.used + ' / ' + q.limit);
+        $('#omBkpPermBadge').show()
+            .attr('class', 'wls-badge ' + (perms.can_create ? 'wls-badge-success' : 'wls-badge-warning'))
+            .text(perms.can_create ? (d.writable_storage || 'RW') : (<?= $lang === 'tr' ? "'Depolama/İzin Yok'" : "'No Storage/ACL'" ?>));
+        $('#omBkpPermAlert').toggle(!perms.storage_ready || !perms.can_create);
+        $('#omBkpCreateBox').toggle(!!perms.can_create);
+        $('#btnOmBkpCreate').prop('disabled', !q.can_create_more || !!d.vm_locked);
+
+        var list = d.backups || [];
+        if (!list.length) {
+            $('#omBkpBody').html('<div class="wls-empty"><i class="fas fa-archive" style="font-size:1.8rem;display:block;margin-bottom:8px;opacity:0.4;"></i>' + (<?= $lang === 'tr' ? "'Bu sunucu için henüz yedek bulunmuyor.'" : "'No backups found for this VM yet.'" ?>) + '</div>');
+            return;
+        }
+        var html = '<table class="wls-table"><thead><tr><th><?= $lang === 'tr' ? 'Yedek' : 'Backup' ?></th><th><?= $lang === 'tr' ? 'Tarih' : 'Date' ?></th><th><?= $lang === 'tr' ? 'Boyut' : 'Size' ?></th><th><?= $lang === 'tr' ? 'Not' : 'Note' ?></th><th style="text-align:right;"><?= $lang === 'tr' ? 'İşlem' : 'Actions' ?></th></tr></thead><tbody>';
+        list.forEach(function(b) {
+            var acts = '';
+            if (perms.can_restore) {
+                acts += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" style="margin-right:6px;" onclick="runOmBackupAction(\'restore\',\'' + wlsEsc(b.backup_id) + '\',\'' + wlsEsc(b.label) + '\')"><i class="fas fa-history"></i> <?= $lang === 'tr' ? 'Geri Yükle' : 'Restore' ?></button>';
+            }
+            if (perms.can_delete && !b.protected) {
+                acts += '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm" onclick="runOmBackupAction(\'delete\',\'' + wlsEsc(b.backup_id) + '\',\'' + wlsEsc(b.label) + '\')"><i class="fas fa-trash-alt"></i></button>';
+            }
+            html += '<tr><td><strong style="font-family:monospace;">' + wlsEsc(b.label) + '</strong>' + (b.format ? (' <span class="wls-badge wls-badge-neutral">' + wlsEsc(b.format) + '</span>') : '') + '</td>'
+                + '<td class="wls-tabular">' + wlsEsc(b.ctime_iso || '—') + '</td>'
+                + '<td class="wls-tabular">' + wlsEsc(b.size_human || '—') + '</td>'
+                + '<td>' + wlsEsc(b.notes || '—') + '</td>'
+                + '<td style="text-align:right;white-space:nowrap;">' + acts + '</td></tr>';
+        });
+        html += '</tbody></table>';
+        $('#omBkpBody').html(html);
+    }, 'json').fail(function() {
+        $btn.prop('disabled', false);
+        $btn.find('i').removeClass('fa-spin');
+        $('#omBkpBody').html('<div class="wls-alert wls-alert-error"><i class="fas fa-exclamation-triangle"></i> <span>Connection error</span></div>');
+    });
+}
+
+function pollOmBackupTask(taskId) {
+    $('#omBkpTaskAlert').show();
+    if (omBkpPollTimer) clearInterval(omBkpPollTimer);
+    if (!taskId) { setTimeout(function() { $('#omBkpTaskAlert').hide(); loadOmBackups(true); }, 2000); return; }
+    var tries = 0;
+    omBkpPollTimer = setInterval(function() {
+        tries++;
+        $.post('ajax/vm_backups.php', { action: 'task_status', service_id: omBkpSid, task_id: taskId }, function(res) {
+            if (tries > 120 || (res && res.status === 'success' && res.data && res.data.done)) {
+                clearInterval(omBkpPollTimer);
+                omBkpPollTimer = null;
+                $('#omBkpTaskAlert').hide();
+                if (res && res.data && res.data.error_summary) {
+                    if (window.wlsToast) wlsToast(res.data.error_summary, 'error');
+                } else {
+                    if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'Yedekleme işlemi tamamlandı.'" : "'Backup operation completed.'" ?>, 'success');
+                }
+                loadOmBackups(true);
+            }
+        }, 'json');
+    }, 3000);
+}
+
+function submitOmCreateBackup() {
+    var $b = $('#btnOmBkpCreate').prop('disabled', true);
+    $.post('ajax/vm_backups.php', {
+        action: 'create',
+        service_id: omBkpSid,
+        mode: $('#omBkpMode').val(),
+        note: $('#omBkpNote').val()
+    }, function(res) {
+        $b.prop('disabled', false);
+        if (res && res.status === 'success') {
+            $('#omBkpNote').val('');
+            if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'Yedekleme başlatıldı...'" : "'Backup started...'" ?>, 'success');
+            pollOmBackupTask((res.data && res.data.task_id) || '');
+        } else {
+            if (window.wlsToast) wlsToast((res && res.message) || 'Failed', 'error');
+        }
+    }, 'json').fail(function() { $b.prop('disabled', false); });
+}
+
+function runOmBackupAction(act, bkpId, label) {
+    var msg = act === 'restore'
+        ? (<?= $lang === 'tr' ? "'Sunucu \"' + label + '\" yedeğinden geri yüklensin mi? Mevcut veriler silinir ve işlem sonunda sunucu kapalı kalır.'" : "'Restore VM from backup \"' + label + '\"? Current data will be overwritten and the VM will remain stopped.'" ?>)
+        : (<?= $lang === 'tr' ? "'\"' + label + '\" yedeği kalıcı olarak silinsin mi?'" : "'Permanently delete backup \"' + label + '\"?'" ?>);
+    if (!window.confirm(msg)) return;
+    $.post('ajax/vm_backups.php', { action: act, service_id: omBkpSid, backup_id: bkpId }, function(res) {
+        if (res && res.status === 'success') {
+            if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'İşlem başlatıldı...'" : "'Operation started...'" ?>, 'success');
+            if (res.data && res.data.done) loadOmBackups(true);
+            else pollOmBackupTask((res.data && res.data.task_id) || '');
+        } else {
+            if (window.wlsToast) wlsToast((res && res.message) || 'Action failed', 'error');
+        }
+    }, 'json');
+}
+
 $(document).keyup(function(e) {
-    if (e.key === 'Escape') { closeInspectModal(); closeLinkModal(); closeUnlinkModal(); closeImportOrphanModal(); closeMetricsModal(); closeSnapModal(); }
+    if (e.key === 'Escape') { closeInspectModal(); closeLinkModal(); closeUnlinkModal(); closeImportOrphanModal(); closeMetricsModal(); closeSnapModal(); closeBackupModal(); }
 });
 
 $(document).ready(function() {

@@ -1065,7 +1065,7 @@ function openProductPolicyModal(pid, name) {
         var hasCustom = d.override !== null;
         $("#policyUseCustom").prop("checked", hasCustom);
         var eff = d.effective || {};
-        ["can_console", "can_metrics", "can_snapshots", "can_firewall", "can_rebuild", "can_rdns", "can_interfaces", "can_hostname", "can_reset"].forEach(function(k) {
+        ["can_console", "can_metrics", "can_snapshots", "can_backups", "can_firewall", "can_rebuild", "can_rdns", "can_interfaces", "can_hostname", "can_reset"].forEach(function(k) {
             $("#pol_" + k).prop("checked", !!eff[k]);
         });
         $("#policyFlagsWrap").css("opacity", hasCustom ? "1" : "0.55");
@@ -1079,7 +1079,7 @@ function saveProductPolicy() {
     var useCustom = $("#policyUseCustom").is(":checked") ? 1 : 0;
     var payload = {action: "save_product_policy", product_id: activePolicyPid, use_custom: useCustom};
     if (useCustom) {
-        ["can_console", "can_metrics", "can_snapshots", "can_firewall", "can_rebuild", "can_rdns", "can_interfaces", "can_hostname", "can_reset"].forEach(function(k) {
+        ["can_console", "can_metrics", "can_snapshots", "can_backups", "can_firewall", "can_rebuild", "can_rdns", "can_interfaces", "can_hostname", "can_reset"].forEach(function(k) {
             payload["flags[" + k + "]"] = $("#pol_" + k).is(":checked") ? 1 : 0;
         });
     }
@@ -1138,6 +1138,7 @@ function syncConfigOptions(whmcsId, wlsId, btn) {
                     'can_console' => [$lang === 'tr' ? 'HTML5 noVNC Konsol' : 'HTML5 noVNC Console', 'fa-terminal'],
                     'can_metrics' => [$lang === 'tr' ? 'Canlı Performans Grafikleri' : 'Live Performance Graphs', 'fa-chart-area'],
                     'can_snapshots' => [$lang === 'tr' ? 'Anlık Görüntü (Snapshot) Yönetimi' : 'Snapshot Management', 'fa-camera'],
+                    'can_backups' => [$lang === 'tr' ? 'Tam Yedekleme (Backup) Yönetimi' : 'VM Backup Management', 'fa-archive'],
                     'can_firewall' => [$lang === 'tr' ? 'Cloud Firewall (Güvenlik Duvarı)' : 'Cloud Firewall Management', 'fa-shield-alt'],
                     'can_rebuild' => [$lang === 'tr' ? 'OS Yeniden Kurulum (Rebuild)' : 'OS Rebuild', 'fa-compact-disc'],
                     'can_rdns' => [$lang === 'tr' ? 'Reverse DNS (rDNS)' : 'Reverse DNS', 'fa-globe'],

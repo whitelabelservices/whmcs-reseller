@@ -522,6 +522,7 @@ $extraStyles = '
                                 <option value="overview" <?= $cfg['default_tab'] === 'overview' ? 'selected' : '' ?>><?= $isTr ? 'Genel Bakış (Önerilen)' : 'Overview (Recommended)' ?></option>
                                 <option value="performance" <?= $cfg['default_tab'] === 'performance' ? 'selected' : '' ?>><?= $isTr ? 'Performans Grafikleri' : 'Performance Graphs' ?></option>
                                 <option value="snapshots" <?= $cfg['default_tab'] === 'snapshots' ? 'selected' : '' ?>><?= $isTr ? 'Snapshot' : 'Snapshots' ?></option>
+                                <option value="backups" <?= $cfg['default_tab'] === 'backups' ? 'selected' : '' ?>><?= $isTr ? 'Yedekler (Backups)' : 'Backups' ?></option>
                                 <option value="firewall" <?= $cfg['default_tab'] === 'firewall' ? 'selected' : '' ?>><?= $isTr ? 'Güvenlik Duvarı (Firewall)' : 'Cloud Firewall' ?></option>
                                 <option value="network" <?= $cfg['default_tab'] === 'network' ? 'selected' : '' ?>><?= $isTr ? 'Ağ & IP' : 'Network' ?></option>
                                 <option value="storage" <?= $cfg['default_tab'] === 'storage' ? 'selected' : '' ?>><?= $isTr ? 'Depolama' : 'Storage' ?></option>

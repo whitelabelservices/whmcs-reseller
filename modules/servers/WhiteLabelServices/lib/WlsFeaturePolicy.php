@@ -20,6 +20,7 @@ class WlsFeaturePolicy {
             'can_reset' => true,
             'can_metrics' => true,
             'can_snapshots' => true,
+            'can_backups' => true,
             'can_firewall' => true,
         ];
     }

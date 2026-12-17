@@ -320,6 +320,12 @@
                         <span class="wls-ca-nav-label">{$wlsLang.tab_snapshots|default:'Snapshots'|escape:'html'}</span>
                     </button>
                     {/if}
+                    {if !isset($wlsCapabilities.can_backups) || !empty($wlsCapabilities.can_backups)}
+                    <button type="button" class="wls-ca-tab" data-tab="backups" role="tab">
+                        <i class="fas fa-archive"></i>
+                        <span class="wls-ca-nav-label">{$wlsLang.tab_backups|default:'Backups'|escape:'html'}</span>
+                    </button>
+                    {/if}
                     {if !isset($wlsCapabilities.can_firewall) || !empty($wlsCapabilities.can_firewall)}
                     <button type="button" class="wls-ca-tab" data-tab="firewall" role="tab">
                         <i class="fas fa-shield-alt"></i>
@@ -625,6 +631,74 @@
                     </div>
 
                     <div id="wlsClientSnapshotsRoot">
+                        <div class="wls-ca-card" style="text-align:center;padding:48px 20px;color:var(--wls-ca-text-muted);">
+                            <i class="fas fa-spinner fa-spin" style="font-size:1.6rem;color:var(--wls-ca-accent);"></i>
+                        </div>
+                    </div>
+                </section>
+                {/if}
+
+                {* ========== TAB 3A-2: BACKUPS ========== *}
+                {if !isset($wlsCapabilities.can_backups) || !empty($wlsCapabilities.can_backups)}
+                <section class="wls-ca-pane" id="tab-backups">
+                    <div class="wls-ca-card" style="margin-bottom:var(--wls-ca-gap);">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
+                            <div class="wls-ca-card-title-wrap">
+                                <div class="wls-ca-card-icon"><i class="fas fa-archive"></i></div>
+                                <div>
+                                    <h3 class="wls-ca-card-title">{$wlsLang.bkp_title|default:'Server Backups'|escape:'html'}</h3>
+                                    <p class="wls-ca-card-sub">{$wlsLang.bkp_subtitle|default:'Full off-disk server backups stored independently from your primary NVMe drive'|escape:'html'}</p>
+                                </div>
+                            </div>
+                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                <button type="button" class="wls-ca-btn wls-ca-btn-sm" id="wlsClientBkpRefreshBtn" onclick="loadClientBackups(true)">
+                                    <i class="fas fa-sync-alt"></i> {$wlsLang.snap_refresh|default:'Refresh'|escape:'html'}
+                                </button>
+                                {if !empty($configoptionsupgrade)}
+                                <a href="{$WEB_ROOT|default:''|escape:'html'}/upgrade.php?type=configoptions&amp;id={$serviceid|escape:'url'}" class="wls-ca-btn wls-ca-btn-accent-soft wls-ca-btn-sm" id="wlsClientBkpUpgradeBtn" style="display:none;">
+                                    <i class="fas fa-arrow-up"></i> {$wlsLang.bkp_upgrade_quota|default:'Upgrade Backup Quota'|escape:'html'}
+                                </a>
+                                {/if}
+                                <button type="button" class="wls-ca-btn wls-ca-btn-primary wls-ca-btn-sm" id="wlsClientBkpCreateBtn" onclick="openCreateBackupModal()" style="display:none;">
+                                    <i class="fas fa-plus"></i> {$wlsLang.bkp_create_btn|default:'Create Backup'|escape:'html'}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--wls-ca-border);">
+                            <span style="font-size:0.83rem;font-weight:700;color:var(--wls-ca-text);" id="wlsBkpQuotaText">—</span>
+                            <div class="wls-ca-quota-track"><div class="wls-ca-quota-fill" id="wlsBkpQuotaFill" style="width:0%;"></div></div>
+                            <span class="wls-ca-badge wls-ca-badge-neutral wls-ca-tabular" id="wlsBkpRemainingText">—</span>
+                        </div>
+                    </div>
+
+                    <div id="wlsBkpTaskBanner" class="wls-ca-banner sev-info" style="display:none;margin-bottom:var(--wls-ca-gap);">
+                        <i class="fas fa-spinner fa-spin" style="margin-top:2px;"></i>
+                        <span>{$wlsLang.bkp_task_running|default:'Backup operation is running in the background...'|escape:'html'}</span>
+                    </div>
+                    <div id="wlsBkpRestoredBanner" class="wls-ca-banner sev-warning" style="display:none;margin-bottom:var(--wls-ca-gap);align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+                        <div style="display:flex;align-items:flex-start;gap:10px;">
+                            <i class="fas fa-power-off" style="margin-top:2px;"></i>
+                            <span>{$wlsLang.bkp_restore_done_stopped|default:'Backup restored. Your server is currently stopped — click Power On to start it.'|escape:'html'}</span>
+                        </div>
+                        <button type="button" class="wls-ca-btn wls-ca-btn-primary wls-ca-btn-sm" onclick="vmAction('start')">
+                            <i class="fas fa-play"></i> {$wlsLang.power_on|default:'Power On'|escape:'html'}
+                        </button>
+                    </div>
+                    <div id="wlsBkpNoQuotaBanner" class="wls-ca-banner sev-info" style="display:none;margin-bottom:var(--wls-ca-gap);">
+                        <i class="fas fa-info-circle" style="margin-top:2px;"></i>
+                        <span>{$wlsLang.bkp_no_quota|default:'Your current plan has 0 backup slots. Upgrade your resources to add backup slots.'|escape:'html'}</span>
+                    </div>
+                    <div id="wlsBkpPermBanner" class="wls-ca-banner sev-warning" style="display:none;margin-bottom:var(--wls-ca-gap);">
+                        <i class="fas fa-shield-alt" style="margin-top:2px;"></i>
+                        <span>{$wlsLang.bkp_perm_restricted|default:'Backup storage is not yet provisioned for this server. Please contact support if you have purchased backup slots.'|escape:'html'}</span>
+                    </div>
+                    <div id="wlsBkpQuotaBanner" class="wls-ca-banner sev-warning" style="display:none;margin-bottom:var(--wls-ca-gap);">
+                        <i class="fas fa-info-circle" style="margin-top:2px;"></i>
+                        <span>{$wlsLang.bkp_quota_full|default:'Backup quota reached. Delete an existing backup or upgrade your quota.'|escape:'html'}</span>
+                    </div>
+
+                    <div id="wlsClientBackupsRoot">
                         <div class="wls-ca-card" style="text-align:center;padding:48px 20px;color:var(--wls-ca-text-muted);">
                             <i class="fas fa-spinner fa-spin" style="font-size:1.6rem;color:var(--wls-ca-accent);"></i>
                         </div>
@@ -1065,6 +1139,36 @@
                 </div>
             </div>
         </div>
+
+        {* 6. Create Backup Modal *}
+        <div class="wls-ca-modal-backdrop" id="wlsCreateBackupModal" onclick="if(event.target===this) closeCreateBackupModal();">
+            <div class="wls-ca-modal">
+                <div class="wls-ca-modal-head">
+                    <h4><i class="fas fa-archive" style="color:var(--wls-ca-accent);"></i> {$wlsLang.bkp_modal_title|default:'Create New Backup'|escape:'html'}</h4>
+                    <button type="button" class="wls-ca-copy-btn" onclick="closeCreateBackupModal()"><i class="fas fa-times"></i></button>
+                </div>
+                <div class="wls-ca-modal-body" style="display:flex;flex-direction:column;gap:14px;">
+                    <div>
+                        <label for="wlsBkpModeSelect" style="display:block;font-size:0.82rem;font-weight:600;margin-bottom:5px;">{$wlsLang.bkp_mode_label|default:'Backup Mode'|escape:'html'}</label>
+                        <select id="wlsBkpModeSelect" class="wls-ca-input">
+                            <option value="snapshot">{$wlsLang.bkp_mode_snapshot|default:'Online Snapshot (Zero Downtime — Recommended)'|escape:'html'}</option>
+                            <option value="suspend">{$wlsLang.bkp_mode_suspend|default:'Suspend (Brief Pause)'|escape:'html'}</option>
+                            <option value="stop">{$wlsLang.bkp_mode_stop|default:'Stop (Cold Consistent Backup)'|escape:'html'}</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="wlsBkpNoteInput" style="display:block;font-size:0.82rem;font-weight:600;margin-bottom:5px;">{$wlsLang.bkp_note_label|default:'Note (Optional)'|escape:'html'}</label>
+                        <input type="text" id="wlsBkpNoteInput" class="wls-ca-input" maxlength="160" placeholder="{$wlsLang.bkp_note_ph|default:'e.g. Before major upgrade'|escape:'html'}">
+                    </div>
+                </div>
+                <div class="wls-ca-modal-foot">
+                    <button type="button" class="wls-ca-btn" onclick="closeCreateBackupModal()">{$wlsLang.cancel|default:'Cancel'|escape:'html'}</button>
+                    <button type="button" class="wls-ca-btn wls-ca-btn-primary" id="wlsConfirmCreateBkpBtn" onclick="submitCreateBackup()">
+                        <i class="fas fa-archive"></i> {$wlsLang.bkp_create_btn|default:'Create Backup'|escape:'html'}
+                    </button>
+                </div>
+            </div>
+        </div>
     {/if}
 
     <div class="wls-ca-loading" id="loadingOverlay">
@@ -1118,6 +1222,10 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
     var snapsLoaded = false;
     var snapsState = null;
     var snapPollTimer = null;
+
+    var bkpsLoaded = false;
+    var bkpsState = null;
+    var bkpPollTimer = null;
 
     var fwLoaded = false;
     var fwState = null;
@@ -1357,6 +1465,7 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         if (tabName === 'rebuild' && !templatesLoaded) loadTemplates();
         if (tabName === 'performance' && !metricsLoaded) window.loadClientVMMetrics(false);
         if (tabName === 'snapshots' && !snapsLoaded) window.loadClientSnapshots(false);
+        if (tabName === 'backups' && !bkpsLoaded) window.loadClientBackups(false);
         if (tabName === 'firewall' && !fwLoaded) window.loadClientFirewall(false);
     };
 
@@ -1750,6 +1859,168 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         });
     };
 
+    /* ---------- Backups (Client Area) ---------- */
+    window.loadClientBackups = function (forceRefresh) {
+        var root = document.getElementById('wlsClientBackupsRoot');
+        if (!root) return;
+        var btn = document.getElementById('wlsClientBkpRefreshBtn');
+        if (btn) { btn.disabled = true; var ic = btn.querySelector('i'); if (ic) ic.classList.add('fa-spin'); }
+        if (!bkpsLoaded || forceRefresh) {
+            root.innerHTML = '<div class="wls-ca-card" style="text-align:center;padding:48px 20px;"><i class="fas fa-spinner fa-spin" style="font-size:1.6rem;color:var(--wls-ca-accent);"></i></div>';
+        }
+        postAjax('listBackups', { force: forceRefresh ? '1' : '0' }, function (st, resp) {
+            if (btn) { btn.disabled = false; var ic2 = btn.querySelector('i'); if (ic2) ic2.classList.remove('fa-spin'); }
+            if (st === 200 && resp && resp.success && resp.data) {
+                bkpsLoaded = true;
+                bkpsState = resp.data;
+                renderBackups(resp.data);
+            } else {
+                root.innerHTML = '<div class="wls-ca-card" style="text-align:center;padding:40px 20px;color:var(--wls-ca-danger);">'
+                    + '<i class="fas fa-exclamation-triangle" style="font-size:1.4rem;display:block;margin-bottom:8px;"></i>'
+                    + '<div style="margin-bottom:12px;font-weight:600;">' + esc((resp && resp.error) || t('bkp_load_error', 'Unable to load backups right now.')) + '</div>'
+                    + '<button type="button" class="wls-ca-btn wls-ca-btn-sm" onclick="loadClientBackups(true)"><i class="fas fa-redo"></i> ' + esc(t('metrics_retry', 'Retry')) + '</button>'
+                    + '</div>';
+            }
+        });
+    };
+
+    function renderBackups(d) {
+        var root = document.getElementById('wlsClientBackupsRoot');
+        var q = d.quota || { used: 0, limit: 0, remaining: 0 };
+        var perms = d.permissions || {};
+        var list = d.backups || [];
+
+        var usageTpl = t('snap_quota_usage', '{used} / {limit} Used');
+        var remTpl = t('snap_remaining_fmt', 'Remaining: {remaining}');
+        var usageStr = usageTpl.replace('{used}', String(q.used)).replace('{limit}', String(q.limit));
+        var remStr = remTpl.replace('{remaining}', String(q.remaining));
+
+        var qText = document.getElementById('wlsBkpQuotaText');
+        var qFill = document.getElementById('wlsBkpQuotaFill');
+        var qRem = document.getElementById('wlsBkpRemainingText');
+        if (qText) qText.innerHTML = '<bdi class="wls-ca-ltr">' + esc(usageStr) + '</bdi>';
+        if (qFill) {
+            var pct = q.limit > 0 ? Math.min(100, Math.round((q.used / q.limit) * 100)) : 0;
+            qFill.style.width = pct + '%';
+            qFill.classList.toggle('full', q.limit > 0 && q.remaining <= 0);
+        }
+        if (qRem) qRem.textContent = remStr;
+
+        var cBtn = document.getElementById('wlsClientBkpCreateBtn');
+        var uBtn = document.getElementById('wlsClientBkpUpgradeBtn');
+        var nqBan = document.getElementById('wlsBkpNoQuotaBanner');
+        var pBan = document.getElementById('wlsBkpPermBanner');
+        var qBan = document.getElementById('wlsBkpQuotaBanner');
+
+        if (nqBan) nqBan.style.display = (q.limit <= 0) ? 'flex' : 'none';
+        if (pBan) pBan.style.display = (q.limit > 0 && (!perms.storage_ready || !perms.can_create)) ? 'flex' : 'none';
+        if (qBan) qBan.style.display = (q.limit > 0 && perms.can_create && q.remaining <= 0) ? 'flex' : 'none';
+        if (cBtn) { cBtn.style.display = (q.limit > 0 && perms.can_create) ? 'inline-flex' : 'none'; cBtn.disabled = !q.can_create_more || !!d.vm_locked; }
+        if (uBtn) uBtn.style.display = (q.remaining <= 0) ? 'inline-flex' : 'none';
+
+        if (!list.length) {
+            root.innerHTML = '<div class="wls-ca-card" style="text-align:center;padding:48px 22px;">'
+                + '<div class="wls-ca-card-icon" style="width:52px;height:52px;font-size:1.35rem;margin:0 auto 12px;"><i class="fas fa-archive"></i></div>'
+                + '<h4 style="margin:0 0 6px;font-size:0.98rem;font-weight:700;">' + esc(t('bkp_empty_title', 'No Backups Yet')) + '</h4>'
+                + '<p style="margin:0 auto;max-width:460px;font-size:0.84rem;color:var(--wls-ca-text-muted);">' + esc(q.limit <= 0 ? t('bkp_no_quota', 'Your current plan has 0 backup slots. Upgrade your resources to add backup slots.') : t('bkp_empty_desc', 'Create your first full backup to protect your server data independently of your primary disk.')) + '</p>'
+                + '</div>';
+            return;
+        }
+
+        var html = '<div class="wls-ca-card">';
+        for (var i = 0; i < list.length; i++) {
+            var b = list[i];
+            var badges = '';
+            if (b.format) badges += ' <span class="wls-ca-badge wls-ca-badge-neutral">' + esc(b.format) + '</span>';
+            if (b.size_human) badges += ' <span class="wls-ca-badge wls-ca-badge-accent wls-ca-tabular"><bdi class="wls-ca-ltr">' + esc(b.size_human) + '</bdi></span>';
+            if (b.protected) badges += ' <span class="wls-ca-badge wls-ca-badge-success"><i class="fas fa-lock"></i> ' + esc(t('protected_disk', 'Protected')) + '</span>';
+
+            var acts = '';
+            if (perms.can_restore) {
+                acts += '<button type="button" class="wls-ca-btn wls-ca-btn-accent-soft wls-ca-btn-sm" data-bkp-restore="' + esc(b.backup_id) + '" data-bkp-label="' + esc(b.label) + '"' + (d.vm_locked ? ' disabled' : '') + '><i class="fas fa-history"></i> ' + esc(t('snap_restore_btn', 'Restore')) + '</button>';
+            }
+            if (perms.can_delete && !b.protected) {
+                acts += '<button type="button" class="wls-ca-btn wls-ca-btn-danger-soft wls-ca-btn-sm" data-bkp-delete="' + esc(b.backup_id) + '" data-bkp-label="' + esc(b.label) + '"' + (d.vm_locked ? ' disabled' : '') + '><i class="fas fa-trash-alt"></i> ' + esc(t('snap_delete_btn', 'Delete')) + '</button>';
+            }
+
+            html += '<div class="wls-ca-list-item" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">'
+                + '<div style="min-width:0;flex:1;">'
+                + '  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
+                + '    <strong class="wls-ca-mono wls-ca-ltr" style="font-size:0.92rem;">' + esc(b.label) + '</strong>' + badges
+                + '  </div>'
+                + '  <div style="font-size:0.78rem;color:var(--wls-ca-text-muted);margin-top:3px;">'
+                + '    <i class="far fa-clock"></i> <bdi class="wls-ca-mono wls-ca-ltr">' + esc(b.ctime_iso || '—') + '</bdi>'
+                + (b.notes ? (' &bull; ' + esc(b.notes)) : '')
+                + '  </div>'
+                + '</div>'
+                + (acts ? ('<div style="display:flex;gap:8px;flex-wrap:wrap;">' + acts + '</div>') : '')
+                + '</div>';
+        }
+        html += '</div>';
+        root.innerHTML = html;
+    }
+
+    window.openCreateBackupModal = function () {
+        document.getElementById('wlsBkpModeSelect').value = 'snapshot';
+        document.getElementById('wlsBkpNoteInput').value = '';
+        document.getElementById('wlsCreateBackupModal').classList.add('open');
+    };
+    window.closeCreateBackupModal = function () {
+        var m = document.getElementById('wlsCreateBackupModal');
+        if (m) m.classList.remove('open');
+    };
+
+    function pollBackupTask(taskId, opType) {
+        var ban = document.getElementById('wlsBkpTaskBanner');
+        var restBan = document.getElementById('wlsBkpRestoredBanner');
+        if (restBan) restBan.style.display = 'none';
+        if (ban) ban.style.display = 'flex';
+        if (bkpPollTimer) clearInterval(bkpPollTimer);
+        var onDone = function (errSummary) {
+            if (ban) ban.style.display = 'none';
+            if (errSummary) {
+                showToast(errSummary, 'error');
+            } else if (opType === 'restore') {
+                showToast(t('bkp_restore_done_stopped', 'Backup restored. Your server is stopped — click Power On to start it.'), 'info');
+                if (restBan) restBan.style.display = 'flex';
+            } else {
+                showToast(t('bkp_task_done', 'Backup operation completed successfully.'), 'success');
+            }
+            window.loadClientBackups(true);
+        };
+        if (!taskId) {
+            setTimeout(function () { onDone(''); }, 2000);
+            return;
+        }
+        var tries = 0;
+        bkpPollTimer = setInterval(function () {
+            tries++;
+            postAjax('getBackupTask', { task_id: taskId }, function (st, resp) {
+                if (tries > 120 || (resp && resp.success && resp.data && resp.data.done)) {
+                    clearInterval(bkpPollTimer);
+                    bkpPollTimer = null;
+                    onDone((resp && resp.data && resp.data.error_summary) || '');
+                }
+            });
+        }, 3000);
+    }
+
+    window.submitCreateBackup = function () {
+        var mode = (document.getElementById('wlsBkpModeSelect') || {}).value || 'snapshot';
+        var note = ((document.getElementById('wlsBkpNoteInput') || {}).value || '').trim();
+        var btn = document.getElementById('wlsConfirmCreateBkpBtn');
+        if (btn) btn.disabled = true;
+        postAjax('createBackup', { mode: mode, note: note }, function (st, resp) {
+            if (btn) btn.disabled = false;
+            if (st === 200 && resp && resp.success) {
+                window.closeCreateBackupModal();
+                pollBackupTask((resp.data && resp.data.task_id) || '', 'create');
+            } else {
+                showToast((resp && resp.error) || t('bkp_create_error', 'Failed to start backup.'), 'error');
+            }
+        });
+    };
+
     /* ---------- Cloud Firewall (Client Area) ---------- */
     window.loadClientFirewall = function (forceRefresh) {
         var root = document.getElementById('wlsClientFwRoot');
@@ -1949,6 +2220,7 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             if (btn) btn.disabled = false;
             if (st === 200 && resp && resp.success) {
                 window.closeClientFwRuleModal();
+            window.closeCreateBackupModal();
                 var msg = resp.message || t('fw_rule_added', 'Rule added.');
                 if (resp.data && resp.data.smtp_warning) msg += ' (' + t('fw_smtp_locked', 'Outbound SMTP TCP 25 remains blocked.') + ')';
                 showToast(msg, 'success');
@@ -2206,6 +2478,36 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             });
             return;
         }
+        var bkpRest = e.target.closest('#wls-ca-root [data-bkp-restore]');
+        if (bkpRest) {
+            var rId = bkpRest.getAttribute('data-bkp-restore');
+            var rLbl = bkpRest.getAttribute('data-bkp-label') || rId;
+            var rMsg = t('bkp_confirm_restore', 'Restore server from backup "%s"? All current data will be overwritten and the server will remain stopped after restore.').replace('%s', rLbl);
+            openConfirmModal(t('snap_restore_btn', 'Restore'), rMsg, t('snap_restore_btn', 'Restore'), true, function () {
+                postAjax('restoreBackup', { backup_id: rId }, function (st, resp) {
+                    if (st === 200 && resp && resp.success) pollBackupTask((resp.data && resp.data.task_id) || '', 'restore');
+                    else showToast((resp && resp.error) || t('bkp_restore_error', 'Backup restore failed.'), 'error');
+                });
+            });
+            return;
+        }
+        var bkpDel = e.target.closest('#wls-ca-root [data-bkp-delete]');
+        if (bkpDel) {
+            var dId = bkpDel.getAttribute('data-bkp-delete');
+            var dLbl = bkpDel.getAttribute('data-bkp-label') || dId;
+            var dMsg = t('bkp_confirm_delete', 'Permanently delete backup "%s"? This frees 1 backup slot.').replace('%s', dLbl);
+            openConfirmModal(t('snap_delete_btn', 'Delete'), dMsg, t('snap_delete_btn', 'Delete'), true, function () {
+                postAjax('deleteBackup', { backup_id: dId }, function (st, resp) {
+                    if (st === 200 && resp && resp.success) {
+                        if (resp.data && resp.data.done) { showToast(t('bkp_task_done', 'Backup deleted.'), 'success'); window.loadClientBackups(true); }
+                        else pollBackupTask((resp.data && resp.data.task_id) || '', 'delete');
+                    } else {
+                        showToast((resp && resp.error) || t('bkp_delete_error', 'Backup deletion failed.'), 'error');
+                    }
+                });
+            });
+            return;
+        }
         var fwEnBtn = e.target.closest('#wls-ca-root [data-fw-enable-tpl]');
         if (fwEnBtn) {
             var tplKey = fwEnBtn.getAttribute('data-fw-enable-tpl');
@@ -2244,6 +2546,7 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
             window.closeCreateSnapModal();
             window.closeAddNetworkModal();
             window.closeClientFwRuleModal();
+            window.closeCreateBackupModal();
         }
     });
 

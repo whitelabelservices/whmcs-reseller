@@ -40,6 +40,9 @@ if (!class_exists('WlsVmMetrics')) {
 if (!class_exists('WlsCloudFirewall')) {
     require_once __DIR__ . '/lib/WlsCloudFirewall.php';
 }
+if (!class_exists('WlsVmBackups')) {
+    require_once __DIR__ . '/lib/WlsVmBackups.php';
+}
 if (!class_exists('WlsVmSnapshots')) {
     require_once __DIR__ . '/lib/WlsVmSnapshots.php';
 }
@@ -3803,6 +3806,11 @@ function WhiteLabelServices_ClientArea($params) {
             'createSnapshot' => 'can_snapshots',
             'rollbackSnapshot' => 'can_snapshots',
             'deleteSnapshot' => 'can_snapshots',
+            'listBackups' => 'can_backups',
+            'createBackup' => 'can_backups',
+            'restoreBackup' => 'can_backups',
+            'deleteBackup' => 'can_backups',
+            'getBackupTask' => 'can_backups',
             'getFirewall' => 'can_firewall',
             'enableFirewall' => 'can_firewall',
             'addFirewallRule' => 'can_firewall',
@@ -4122,6 +4130,73 @@ function WhiteLabelServices_ClientArea($params) {
                     $response = ['success' => true, 'data' => $tRes];
                 } else {
                     $response = ['success' => false, 'error' => (string) ($tRes['error'] ?? 'Task lookup failed')];
+                }
+                break;
+
+            case 'listBackups':
+                if (strtolower((string) ($params['status'] ?? '')) !== 'active') {
+                    $response = ['success' => false, 'error' => 'Backups are available for active services only.'];
+                    break;
+                }
+                $forceBkp = !empty($_POST['force']) && $_POST['force'] !== '0';
+                $bkpData = WlsVmBackups::listBackups($params, false, $forceBkp);
+                if (!empty($bkpData['ok'])) {
+                    $response = ['success' => true, 'data' => $bkpData];
+                } else {
+                    $response = ['success' => false, 'error' => (string) ($bkpData['error'] ?? 'Unable to load backups')];
+                }
+                break;
+
+            case 'createBackup':
+                if (strtolower((string) ($params['status'] ?? '')) !== 'active') {
+                    $response = ['success' => false, 'error' => 'Service is not active.'];
+                    break;
+                }
+                $bMode = (string) ($_POST['mode'] ?? 'snapshot');
+                $bNote = (string) ($_POST['note'] ?? '');
+                $bcRes = WlsVmBackups::createBackup($params, $bMode, $bNote, false);
+                if (!empty($bcRes['ok'])) {
+                    $response = ['success' => true, 'data' => $bcRes];
+                } else {
+                    $response = ['success' => false, 'code' => $bcRes['code'] ?? '', 'error' => (string) ($bcRes['error'] ?? 'Backup creation failed')];
+                }
+                break;
+
+            case 'restoreBackup':
+                if (strtolower((string) ($params['status'] ?? '')) !== 'active') {
+                    $response = ['success' => false, 'error' => 'Service is not active.'];
+                    break;
+                }
+                $bId = (string) ($_POST['backup_id'] ?? '');
+                $brRes = WlsVmBackups::restoreBackup($params, $bId, false);
+                if (!empty($brRes['ok'])) {
+                    $response = ['success' => true, 'data' => $brRes];
+                } else {
+                    $response = ['success' => false, 'code' => $brRes['code'] ?? '', 'error' => (string) ($brRes['error'] ?? 'Backup restore failed')];
+                }
+                break;
+
+            case 'deleteBackup':
+                if (strtolower((string) ($params['status'] ?? '')) !== 'active') {
+                    $response = ['success' => false, 'error' => 'Service is not active.'];
+                    break;
+                }
+                $bId = (string) ($_POST['backup_id'] ?? '');
+                $bdRes = WlsVmBackups::deleteBackup($params, $bId, false);
+                if (!empty($bdRes['ok'])) {
+                    $response = ['success' => true, 'data' => $bdRes];
+                } else {
+                    $response = ['success' => false, 'code' => $bdRes['code'] ?? '', 'error' => (string) ($bdRes['error'] ?? 'Backup deletion failed')];
+                }
+                break;
+
+            case 'getBackupTask':
+                $btId = (string) ($_POST['task_id'] ?? '');
+                $btRes = WlsVmBackups::getTaskStatus((int) ($params['serviceid'] ?? 0), $btId);
+                if (!empty($btRes['ok'])) {
+                    $response = ['success' => true, 'data' => $btRes];
+                } else {
+                    $response = ['success' => false, 'error' => (string) ($btRes['error'] ?? 'Task lookup failed')];
                 }
                 break;
 

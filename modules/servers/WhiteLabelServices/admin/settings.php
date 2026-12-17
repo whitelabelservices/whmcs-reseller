@@ -240,6 +240,15 @@ $permItems = [
         'badge' => $isTr ? 'Kotalı' : 'Quota-Enforced',
         'badge_cls' => 'wls-badge-info',
     ],
+    'can_backups' => [
+        'icon' => 'fa-archive',
+        'title' => $isTr ? 'Tam Yedekleme (Backup) Yönetimi' : 'VM Backup Management',
+        'desc' => $isTr
+            ? 'Müşterinin satın aldığı yedekleme kotası dahilinde tam VM yedeği alma, geri yükleme ve silme yapabilmesine izin verir.'
+            : 'Lets clients create, restore, and delete full VM backups strictly within their plan/order backup quota.',
+        'badge' => $isTr ? 'Kotalı' : 'Quota-Enforced',
+        'badge_cls' => 'wls-badge-info',
+    ],
     'can_firewall' => [
         'icon' => 'fa-shield-alt',
         'title' => $isTr ? 'Cloud Firewall (Güvenlik Duvarı) Yönetimi' : 'Cloud Firewall Management',
