@@ -33,56 +33,51 @@ $t = [
 
 $extraStyles = '
     .news-card {
-        background: rgba(30, 41, 59, 0.8);
-        border: 1px solid rgba(255,255,255,0.1);
-        border-radius: 16px;
-        margin-bottom: 20px;
+        background: var(--wls-surface);
+        border: 1px solid var(--wls-border);
+        border-radius: var(--wls-radius);
+        margin-bottom: 16px;
         overflow: hidden;
-        transition: all 0.3s;
+        box-shadow: var(--wls-shadow-card);
+        transition: all 0.18s ease;
     }
     .news-card:hover {
-        transform: translateY(-5px);
-        border-color: rgba(96, 165, 250, 0.3);
+        transform: translateY(-2px);
+        border-color: var(--wls-border-strong);
     }
     .news-header {
-        background: linear-gradient(135deg, rgba(34, 197, 94, 0.3), rgba(16, 185, 129, 0.3));
-        padding: 20px;
-        border-bottom: 1px solid rgba(255,255,255,0.1);
+        background: var(--wls-surface-2);
+        padding: 18px 22px;
+        border-bottom: 1px solid var(--wls-border);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
     }
-    .news-header h3 { margin: 0; font-size: 1.1rem; color: #e2e8f0; }
-    .news-header .date { font-size: 0.85rem; color: #64748b; margin-top: 5px; }
-    .news-body { padding: 20px; }
-    .news-body p { color: #94a3b8; line-height: 1.7; margin: 0 0 15px; }
+    .news-header h3 { margin: 0; font-size: 1rem; font-weight: 600; color: var(--wls-text); display: flex; align-items: center; gap: 9px; }
+    .news-header h3 i { color: var(--wls-accent-text); }
+    .news-header .date { font-size: 0.78rem; color: var(--wls-text-muted); font-variant-numeric: tabular-nums; }
+    .news-body { padding: 18px 22px; }
+    .news-body p { color: var(--wls-text-secondary); line-height: 1.65; margin: 0 0 14px; font-size: 0.88rem; }
     .btn-read-more {
-        background: linear-gradient(135deg, #22c55e, #16a34a);
-        color: #fff;
-        border: none;
-        padding: 8px 16px;
+        background: var(--wls-accent-soft);
+        color: var(--wls-accent-text);
+        border: 1px solid var(--wls-accent-border);
+        padding: 7px 14px;
         border-radius: 8px;
         cursor: pointer;
-        font-size: 0.9rem;
-        transition: all 0.3s;
+        font-size: 0.82rem;
+        font-weight: 600;
+        transition: all 0.15s ease;
     }
-    .btn-read-more:hover { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(34, 197, 94, 0.3); }
-    .news-detail { background: rgba(30, 41, 59, 0.8); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 30px; }
-    .news-detail h2 { margin: 0 0 15px; color: #e2e8f0; }
-    .news-detail .meta { color: #64748b; font-size: 0.9rem; margin-bottom: 20px; padding-bottom: 15px; border-bottom: 1px solid rgba(255,255,255,0.1); }
-    .news-detail .content { color: #94a3b8; line-height: 1.8; }
-    .empty-state { text-align: center; padding: 60px 20px; color: #64748b; }
-    .empty-state i { font-size: 3rem; margin-bottom: 15px; color: #475569; }
-    
-     
-    @media (max-width: 768px) {
-        .news-card { margin-bottom: 15px; }
-        .news-header { padding: 15px; }
-        .news-header h3 { font-size: 1rem; }
-        .news-body { padding: 15px; }
-        .news-body p { font-size: 0.9rem; }
-        .btn-read-more { padding: 6px 14px; font-size: 0.85rem; }
-        .news-detail { padding: 20px; }
-        .news-detail h2 { font-size: 1.2rem; }
-        .news-detail .content { font-size: 0.9rem; }
-    }
+    .btn-read-more:hover { background: var(--wls-accent); color: #fff; }
+    .news-detail { background: var(--wls-surface); border: 1px solid var(--wls-border); border-radius: var(--wls-radius); padding: 28px; box-shadow: var(--wls-shadow-card); }
+    .news-detail h2 { margin: 0 0 10px; color: var(--wls-text); font-size: 1.3rem; }
+    .news-detail .meta { color: var(--wls-text-muted); font-size: 0.84rem; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--wls-border); }
+    .news-detail .content { color: var(--wls-text-secondary); line-height: 1.8; font-size: 0.92rem; }
+    .empty-state { text-align: center; padding: 52px 20px; color: var(--wls-text-muted); }
+    .empty-state i { font-size: 2.4rem; margin-bottom: 12px; opacity: 0.55; }
 ';
 ?>
 <!DOCTYPE html>
@@ -95,7 +90,10 @@ $extraStyles = '
     
     <main class="wls-main">
         <div class="wls-page-header">
-            <h1><i class="fas fa-newspaper"></i> <?= $t['news'] ?></h1>
+            <div>
+                <div class="wls-page-kicker"><?= $lang === 'tr' ? 'Platform Duyuruları' : 'Platform Updates' ?></div>
+                <h1><i class="fas fa-bullhorn"></i> <?= $t['news'] ?></h1>
+            </div>
         </div>
         
         <div id="newsList">

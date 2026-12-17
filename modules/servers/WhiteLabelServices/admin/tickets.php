@@ -49,139 +49,106 @@ $t = [
 ];
 
 $extraStyles = '
-    .tickets-layout { display: grid; grid-template-columns: 350px 1fr; gap: 25px; height: calc(100vh - 150px); min-height: 500px; }
-    
-     
-    .ticket-panel {
-        background: rgba(30, 41, 59, 0.8);
-        border: 1px solid rgba(255,255,255,0.1);
-        border-radius: 16px;
+    .tickets-layout { display: grid; grid-template-columns: 340px 1fr; gap: 20px; height: calc(100vh - 180px); min-height: 520px; }
+
+    .ticket-panel, .chat-panel {
+        background: var(--wls-surface);
+        border: 1px solid var(--wls-border);
+        border-radius: var(--wls-radius);
+        box-shadow: var(--wls-shadow-card);
         overflow: hidden;
         display: flex;
         flex-direction: column;
     }
-    .panel-header {
-        padding: 20px;
-        background: rgba(15, 23, 42, 0.5);
-        border-bottom: 1px solid rgba(255,255,255,0.1);
+    .panel-header, .chat-header {
+        padding: 16px 18px;
+        background: var(--wls-surface-2);
+        border-bottom: 1px solid var(--wls-border);
         display: flex;
         justify-content: space-between;
         align-items: center;
+        gap: 10px;
     }
-    .panel-header h3 { margin: 0; font-size: 1rem; font-weight: 600; color: #e2e8f0; }
+    .panel-header h3, .chat-header h3 {
+        margin: 0; font-size: 0.94rem; font-weight: 600; color: var(--wls-text);
+        display: flex; align-items: center; gap: 8px;
+    }
     .btn-new-ticket {
-        background: linear-gradient(135deg, #22c55e, #16a34a);
-        color: #fff; border: none; padding: 8px 16px; border-radius: 8px;
-        font-size: 0.85rem; cursor: pointer; transition: all 0.3s;
+        background: linear-gradient(180deg, #6366f1 0%, #4f46e5 100%);
+        color: #fff; border: 1px solid rgba(255,255,255,0.14);
+        padding: 7px 13px; border-radius: 8px; font-size: 0.8rem; font-weight: 600;
+        cursor: pointer; transition: all 0.15s ease; display: inline-flex; align-items: center; gap: 6px;
     }
-    .btn-new-ticket:hover { transform: translateY(-2px); box-shadow: 0 5px 15px rgba(34, 197, 94, 0.3); }
-    
+    .btn-new-ticket:hover { filter: brightness(1.08); transform: translateY(-1px); }
+
     .ticket-list { flex: 1; overflow-y: auto; }
     .ticket-item {
-        padding: 15px 20px;
-        border-bottom: 1px solid rgba(255,255,255,0.05);
+        padding: 14px 18px;
+        border-bottom: 1px solid var(--wls-border);
+        border-left: 3px solid transparent;
         cursor: pointer;
-        transition: all 0.3s;
+        transition: all 0.15s ease;
     }
-    .ticket-item:hover { background: rgba(255,255,255,0.02); }
-    .ticket-item.active { background: rgba(96, 165, 250, 0.15); border-left: 3px solid #60a5fa; }
-    .ticket-item .ticket-id { font-weight: 600; color: #e2e8f0; font-size: 0.9rem; }
-    .ticket-item .ticket-subject { color: #94a3b8; font-size: 0.85rem; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ticket-item .ticket-meta { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
-    
-    .ticket-status { font-size: 0.7rem; padding: 4px 10px; border-radius: 20px; font-weight: 500; }
-    .status-open { background: rgba(234, 179, 8, 0.2); color: #facc15; }
-    .status-answered { background: rgba(34, 197, 94, 0.2); color: #4ade80; }
-    .status-closed { background: rgba(239, 68, 68, 0.2); color: #f87171; }
-    
-     
-    .chat-panel {
-        background: rgba(30, 41, 59, 0.8);
-        border: 1px solid rgba(255,255,255,0.1);
-        border-radius: 16px;
-        overflow: hidden;
-        display: flex;
-        flex-direction: column;
-    }
-    .chat-header {
-        padding: 20px;
-        background: rgba(15, 23, 42, 0.5);
-        border-bottom: 1px solid rgba(255,255,255,0.1);
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-    }
-    .chat-header h3 { margin: 0; font-size: 1rem; font-weight: 600; color: #e2e8f0; }
-    
-    .chat-messages { flex: 1; overflow-y: auto; padding: 20px; background: rgba(15, 23, 42, 0.3); }
-    .message { max-width: 80%; margin-bottom: 15px; padding: 15px; border-radius: 12px; }
-    .message-client { background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.2); margin-right: auto; }
-    .message-admin { background: rgba(34, 197, 94, 0.15); border: 1px solid rgba(34, 197, 94, 0.2); margin-left: auto; }
-    .message-original { background: rgba(234, 179, 8, 0.15); border: 1px solid rgba(234, 179, 8, 0.2); }
-    .message-content { font-size: 0.9rem; line-height: 1.6; color: #e2e8f0; }
-    .message-meta { font-size: 0.75rem; color: #64748b; margin-top: 10px; }
-    
-    .chat-input { padding: 20px; border-top: 1px solid rgba(255,255,255,0.1); }
+    .ticket-item:hover { background: var(--wls-hover); }
+    .ticket-item.active { background: var(--wls-accent-soft); border-left-color: var(--wls-accent); }
+    .ticket-item .ticket-id { font-weight: 700; color: var(--wls-text); font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+    .ticket-item .ticket-subject { color: var(--wls-text-secondary); font-size: 0.83rem; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ticket-item .ticket-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 0.74rem; color: var(--wls-text-muted); }
+
+    .ticket-status { font-size: 0.72rem; padding: 3px 9px; border-radius: 999px; font-weight: 600; }
+    .status-open { background: var(--wls-amber-soft); color: var(--wls-amber); border: 1px solid var(--wls-amber-border); }
+    .status-answered { background: var(--wls-emerald-soft); color: var(--wls-emerald); border: 1px solid var(--wls-emerald-border); }
+    .status-closed { background: var(--wls-surface-2); color: var(--wls-text-muted); border: 1px solid var(--wls-border); }
+
+    .chat-messages { flex: 1; overflow-y: auto; padding: 20px; background: var(--wls-bg); }
+    .message { max-width: 82%; margin-bottom: 14px; padding: 14px 16px; border-radius: 12px; }
+    .message-client { background: var(--wls-surface); border: 1px solid var(--wls-border); margin-right: auto; }
+    .message-admin { background: var(--wls-accent-soft); border: 1px solid var(--wls-accent-border); margin-left: auto; }
+    .message-original { background: var(--wls-surface-2); border: 1px solid var(--wls-amber-border); }
+    .message-content { font-size: 0.88rem; line-height: 1.6; color: var(--wls-text); }
+    .message-meta { font-size: 0.74rem; color: var(--wls-text-muted); margin-top: 8px; }
+
+    .chat-input { padding: 16px 18px; border-top: 1px solid var(--wls-border); background: var(--wls-surface); }
     .chat-input textarea {
-        width: 100%; padding: 12px 15px;
-        background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(255,255,255,0.15);
-        border-radius: 10px; color: #e2e8f0; font-size: 0.9rem; resize: none;
+        width: 100%; padding: 11px 14px;
+        background: var(--wls-surface-2); border: 1px solid var(--wls-border);
+        border-radius: 10px; color: var(--wls-text); font-size: 0.88rem; font-family: inherit; resize: vertical;
     }
-    .chat-input textarea:focus { outline: none; border-color: #60a5fa; }
+    .chat-input textarea:focus { outline: none; border-color: var(--wls-accent); box-shadow: 0 0 0 3px var(--wls-accent-soft); }
     .chat-input .btn-send {
-        background: linear-gradient(135deg, #3b82f6, #8b5cf6);
-        color: #fff; border: none; padding: 12px 25px; border-radius: 10px;
-        margin-top: 10px; cursor: pointer; transition: all 0.3s;
+        background: linear-gradient(180deg, #6366f1 0%, #4f46e5 100%);
+        color: #fff; border: 1px solid rgba(255,255,255,0.14); padding: 9px 18px; border-radius: 9px;
+        margin-top: 10px; cursor: pointer; font-weight: 600; font-size: 0.84rem; transition: all 0.15s ease;
     }
-    .chat-input .btn-send:hover { transform: translateY(-2px); box-shadow: 0 5px 20px rgba(59, 130, 246, 0.4); }
-    
-    .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: #64748b; }
-    .empty-state i { font-size: 4rem; margin-bottom: 20px; color: #475569; }
-    .empty-state h4 { margin: 0 0 10px; color: #94a3b8; font-weight: 500; }
-    
-    .closed-notice { background: rgba(239, 68, 68, 0.2); color: #f87171; padding: 15px 20px; text-align: center; font-size: 0.9rem; }
-    
-     
-    .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 9999; }
+    .chat-input .btn-send:hover { filter: brightness(1.08); transform: translateY(-1px); }
+
+    .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; padding: 32px; text-align: center; color: var(--wls-text-muted); }
+    .empty-state i { font-size: 2.8rem; margin-bottom: 14px; opacity: 0.55; }
+    .empty-state h4 { margin: 0 0 6px; color: var(--wls-text); font-weight: 600; }
+
+    .closed-notice { background: var(--wls-rose-soft); color: var(--wls-rose); border-top: 1px solid var(--wls-rose-border); padding: 14px 20px; text-align: center; font-size: 0.85rem; font-weight: 500; }
+
+    .modal-overlay { display: none; position: fixed; inset: 0; background: var(--wls-backdrop); backdrop-filter: blur(6px); z-index: 950; }
     .modal-content {
         position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
-        background: #1e293b; border: 1px solid rgba(255,255,255,0.1);
-        border-radius: 16px; width: 90%; max-width: 500px;
+        background: var(--wls-surface); border: 1px solid var(--wls-border-strong);
+        box-shadow: var(--wls-shadow-modal);
+        border-radius: 16px; width: 92%; max-width: 520px; overflow: hidden;
     }
     .modal-header {
-        background: linear-gradient(135deg, rgba(96, 165, 250, 0.2), rgba(167, 139, 250, 0.2));
-        padding: 20px; border-bottom: 1px solid rgba(255,255,255,0.1);
+        background: var(--wls-surface-2); padding: 16px 20px; border-bottom: 1px solid var(--wls-border);
         display: flex; justify-content: space-between; align-items: center;
     }
-    .modal-header h4 { margin: 0; color: #e2e8f0; }
-    .modal-close { background: rgba(255,255,255,0.1); border: none; color: #e2e8f0; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; }
-    .modal-body { padding: 25px; }
-    .modal-footer { padding: 15px 25px; border-top: 1px solid rgba(255,255,255,0.1); display: flex; justify-content: flex-end; gap: 10px; }
-    
+    .modal-header h4 { margin: 0; color: var(--wls-text); font-size: 1rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .modal-close { background: var(--wls-surface); border: 1px solid var(--wls-border); color: var(--wls-text-secondary); width: 30px; height: 30px; border-radius: 8px; cursor: pointer; }
+    .modal-close:hover { color: var(--wls-text); }
+    .modal-body { padding: 20px; }
+    .modal-footer { padding: 14px 20px; border-top: 1px solid var(--wls-border); display: flex; justify-content: flex-end; gap: 10px; }
+
     @media (max-width: 1024px) {
         .tickets-layout { grid-template-columns: 1fr; height: auto; }
-        .ticket-panel { height: 350px; }
-        .chat-panel { height: 450px; }
-    }
-    
-    @media (max-width: 768px) {
-        .tickets-layout { gap: 15px; }
-        .ticket-panel { height: 280px; }
-        .chat-panel { height: 400px; }
-        .panel-header { padding: 15px; flex-wrap: wrap; gap: 10px; }
-        .panel-header h3 { font-size: 0.9rem; }
-        .btn-new-ticket { padding: 6px 12px; font-size: 0.8rem; }
-        .ticket-item { padding: 12px 15px; }
-        .ticket-item .ticket-id { font-size: 0.85rem; }
-        .ticket-item .ticket-subject { font-size: 0.8rem; }
-        .chat-header { padding: 15px; flex-wrap: wrap; gap: 10px; }
-        .chat-messages { padding: 15px; }
-        .message { max-width: 90%; padding: 12px; }
-        .message-content { font-size: 0.85rem; }
-        .chat-input { padding: 15px; }
-        .chat-input .btn-send { padding: 10px 20px; font-size: 0.85rem; }
-        .modal-content { width: 95%; }
-        .modal-body { padding: 20px; }
+        .ticket-panel { height: 340px; }
+        .chat-panel { height: 460px; }
     }
 ';
 ?>
@@ -195,7 +162,10 @@ $extraStyles = '
     
     <main class="wls-main">
         <div class="wls-page-header">
-            <h1><i class="fas fa-ticket-alt"></i> <?= $t['tickets'] ?></h1>
+            <div>
+                <div class="wls-page-kicker"><?= $lang === 'tr' ? 'Operasyon & Destek' : 'Operations & Support' ?></div>
+                <h1><i class="fas fa-headset"></i> <?= $t['tickets'] ?></h1>
+            </div>
         </div>
         
         <div class="tickets-layout">

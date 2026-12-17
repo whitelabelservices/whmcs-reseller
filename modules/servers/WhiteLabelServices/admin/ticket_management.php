@@ -1,8 +1,4 @@
 <?php
- 
-
-
-
 
 require_once __DIR__ . '/includes/wls_bootstrap.php';
 
@@ -10,9 +6,7 @@ $whmcsRoot = wls_find_whmcs_root_dir(__DIR__);
 if ($whmcsRoot === null || !is_file($whmcsRoot . DIRECTORY_SEPARATOR . 'init.php')) {
     die('WHMCS init.php not found');
 }
-$initPath = $whmcsRoot . DIRECTORY_SEPARATOR . 'init.php';
-
-require $initPath;
+require $whmcsRoot . DIRECTORY_SEPARATOR . 'init.php';
 
 use WHMCS\Database\Capsule;
 
@@ -42,108 +36,105 @@ try {
 } catch (Exception $e) {}
 
 $t = [
-    'ticket_management' => $lang === 'tr' ? 'Ticket Yönetimi' : 'Ticket Management',
-    'ticket_management_desc' => $lang === 'tr' ? 'İlişkili WLS hizmetine açılan talepler burada Pending olarak listelenir; cron ile portal API\'ye gönderilir.' : 'Tickets opened for related WLS services are listed here as Pending and sent to the portal API by cron.',
-    'ticket_tasks' => $lang === 'tr' ? 'Talep senkron görevleri' : 'Ticket sync tasks',
+    'kicker' => $lang === 'tr' ? 'Operasyon Kuyruğu' : 'Operations Queue',
+    'ticket_management' => $lang === 'tr' ? 'Talep Kuyruğu' : 'Ticket Queue',
+    'ticket_management_desc' => $lang === 'tr' ? 'İlişkili WLS hizmetine açılan talepler burada Pending olarak listelenir ve cron ile portal API\'ye iletilir.' : 'Tickets opened for related WLS services are queued here as Pending and forwarded to the portal API by cron.',
+    'ticket_tasks' => $lang === 'tr' ? 'Talep Senkron Görevleri' : 'Ticket Sync Tasks',
     'pending' => $lang === 'tr' ? 'Bekleyen' : 'Pending',
     'completed' => $lang === 'tr' ? 'Tamamlanan' : 'Completed',
     'failed' => $lang === 'tr' ? 'Başarısız' : 'Failed',
     'id' => 'ID',
     'whmcs_ticket' => $lang === 'tr' ? 'WHMCS Talep' : 'WHMCS Ticket',
-    'hosting_id' => $lang === 'tr' ? 'Hizmet ID' : 'Hosting ID',
+    'hosting_id' => $lang === 'tr' ? 'Hizmet ID' : 'Service ID',
     'subject' => $lang === 'tr' ? 'Konu' : 'Subject',
     'status' => $lang === 'tr' ? 'Durum' : 'Status',
     'created_at' => $lang === 'tr' ? 'Oluşturulma' : 'Created',
     'processed_at' => $lang === 'tr' ? 'İşlenme' : 'Processed',
-    'no_tasks' => $lang === 'tr' ? 'Kayıt yok' : 'No records',
+    'no_tasks' => $lang === 'tr' ? 'Kuyrukta kayıt bulunmuyor.' : 'No queued records.',
 ];
-
-$extraStyles = '
-    .ticket-table { width: 100%; border-collapse: collapse; }
-    .ticket-table th {
-        background: rgba(15, 23, 42, 0.5); padding: 15px; text-align: left;
-        font-weight: 500; font-size: 0.85rem; color: #64748b; text-transform: uppercase;
-        border-bottom: 1px solid rgba(255,255,255,0.1);
-    }
-    .ticket-table td { padding: 15px; border-bottom: 1px solid rgba(255,255,255,0.05); vertical-align: middle; }
-    .ticket-table tr:hover { background: rgba(255,255,255,0.02); }
-    .ticket-table .status-badge { padding: 4px 10px; border-radius: 6px; font-size: 0.8rem; font-weight: 500; }
-    .ticket-table .subject-cell { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
-    .table-responsive {
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        margin: 0 -15px;
-        padding: 0 15px;
-    }
-    .table-responsive::-webkit-scrollbar { height: 6px; }
-    .table-responsive::-webkit-scrollbar-track { background: rgba(255,255,255,0.05); border-radius: 3px; }
-    .table-responsive::-webkit-scrollbar-thumb { background: rgba(96, 165, 250, 0.3); border-radius: 3px; }
-    .empty-state { text-align: center; padding: 60px 20px; color: #64748b; }
-    .empty-state i { font-size: 3rem; margin-bottom: 15px; color: #475569; }
-    @media (max-width: 768px) { .ticket-table { min-width: 700px; } }
-    .ticket-table a { color: #60a5fa; text-decoration: none; }
-    .ticket-table a:hover { text-decoration: underline; }
-';
 ?>
 <!DOCTYPE html>
 <html lang="<?= wls_e($lang) ?>">
 <head>
-    <?php wls_render_head('WLS ' . $t['ticket_management'], $extraStyles); ?>
+    <?php wls_render_head('WLS ' . $t['ticket_management']); ?>
 </head>
 <body>
     <?php wls_render_sidebar('ticket_management', $lang); ?>
-    
+
     <main class="wls-main">
         <div class="wls-page-header">
-            <h1><i class="fas fa-list-alt"></i> <?= $t['ticket_management'] ?></h1>
+            <div>
+                <div class="wls-page-kicker"><?= wls_e($t['kicker']) ?></div>
+                <h1><i class="fas fa-inbox"></i> <?= wls_e($t['ticket_management']) ?></h1>
+            </div>
         </div>
-        
-        <p class="hint" style="margin-bottom: 20px;"><?= $t['ticket_management_desc'] ?></p>
-        
+
+        <div class="wls-grid-3" style="margin-bottom: 22px;">
+            <div class="wls-stat-card">
+                <div class="wls-stat-top"><span class="wls-stat-label"><?= wls_e($t['pending']) ?></span><span class="wls-badge wls-badge-warning">Queue</span></div>
+                <div class="wls-stat-value" style="color:var(--wls-amber);"><?= (int) $ticketStats['Pending'] ?></div>
+            </div>
+            <div class="wls-stat-card">
+                <div class="wls-stat-top"><span class="wls-stat-label"><?= wls_e($t['completed']) ?></span><span class="wls-badge wls-badge-success">OK</span></div>
+                <div class="wls-stat-value" style="color:var(--wls-emerald);"><?= (int) $ticketStats['Completed'] ?></div>
+            </div>
+            <div class="wls-stat-card">
+                <div class="wls-stat-top"><span class="wls-stat-label"><?= wls_e($t['failed']) ?></span><span class="wls-badge wls-badge-danger">Error</span></div>
+                <div class="wls-stat-value" style="color:var(--wls-rose);"><?= (int) $ticketStats['Failed'] ?></div>
+            </div>
+        </div>
+
+        <div class="wls-alert wls-alert-info">
+            <i class="fas fa-info-circle"></i>
+            <span><?= wls_e($t['ticket_management_desc']) ?></span>
+        </div>
+
         <div class="wls-card">
             <div class="wls-card-header">
-                <i class="fas fa-ticket-alt"></i>
-                <h2><?= $t['ticket_tasks'] ?></h2>
-            </div>
-            <div style="display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px;">
-                <span class="wls-badge" style="background: #f59e0b; color: #fff;"><?= $t['pending'] ?>: <?= (int)$ticketStats['Pending'] ?></span>
-                <span class="wls-badge" style="background: #10b981; color: #fff;"><?= $t['completed'] ?>: <?= (int)$ticketStats['Completed'] ?></span>
-                <span class="wls-badge" style="background: #ef4444; color: #fff;"><?= $t['failed'] ?>: <?= (int)$ticketStats['Failed'] ?></span>
+                <div class="wls-card-header-left">
+                    <i class="fas fa-ticket-alt"></i>
+                    <h2><?= wls_e($t['ticket_tasks']) ?></h2>
+                </div>
             </div>
             <div class="table-responsive">
-                <table class="ticket-table">
+                <table class="wls-table">
                     <thead>
                         <tr>
-                            <th><?= $t['id'] ?></th>
-                            <th><?= $t['whmcs_ticket'] ?></th>
-                            <th><?= $t['hosting_id'] ?></th>
-                            <th><?= $t['subject'] ?></th>
-                            <th><?= $t['status'] ?></th>
-                            <th><?= $t['created_at'] ?></th>
-                            <th><?= $t['processed_at'] ?></th>
+                            <th><?= wls_e($t['id']) ?></th>
+                            <th><?= wls_e($t['whmcs_ticket']) ?></th>
+                            <th><?= wls_e($t['hosting_id']) ?></th>
+                            <th><?= wls_e($t['subject']) ?></th>
+                            <th><?= wls_e($t['status']) ?></th>
+                            <th><?= wls_e($t['created_at']) ?></th>
+                            <th><?= wls_e($t['processed_at']) ?></th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php if (empty($ticketStats['rows'])): ?>
-                        <tr><td colspan="7" class="empty-state"><i class="fas fa-inbox"></i><p><?= $t['no_tasks'] ?></p></td></tr>
+                        <tr>
+                            <td colspan="7" style="text-align:center;padding:44px 16px;color:var(--wls-text-muted);">
+                                <i class="fas fa-inbox" style="font-size:2rem;opacity:0.5;margin-bottom:10px;display:block;"></i>
+                                <?= wls_e($t['no_tasks']) ?>
+                            </td>
+                        </tr>
                         <?php else: foreach ($ticketStats['rows'] as $r):
-                            $st = isset($r->status) ? $r->status : '';
-                            $bg = $st === 'Completed' ? '#10b981' : ($st === 'Failed' ? '#ef4444' : '#f59e0b');
-                            $subj = isset($r->subject) ? $r->subject : '';
-                            $tid = (int)(isset($r->whmcs_ticket_id) ? $r->whmcs_ticket_id : 0);
-                            $hid = (int)(isset($r->hosting_id) ? $r->hosting_id : 0);
-                            $uid = (int)(isset($r->userid) ? $r->userid : 0);
+                            $st = (string) ($r->status ?? '');
+                            $bc = $st === 'Completed' ? 'wls-badge-success' : ($st === 'Failed' ? 'wls-badge-danger' : 'wls-badge-warning');
+                            $subj = (string) ($r->subject ?? '');
+                            $tid = (int) ($r->whmcs_ticket_id ?? 0);
+                            $hid = (int) ($r->hosting_id ?? 0);
+                            $uid = (int) ($r->userid ?? 0);
                             $ticketLink = $adminBase . '/supporttickets.php?action=view&id=' . $tid;
                             $serviceLink = $uid ? ($adminBase . '/clientsservices.php?userid=' . $uid . '&id=' . $hid) : '';
                         ?>
                         <tr>
-                            <td><?= (int)(isset($r->id) ? $r->id : 0) ?></td>
-                            <td><?php if ($tid): ?><a href="<?= htmlspecialchars($ticketLink) ?>" target="_blank">#<?= $tid ?></a><?php else: ?>-<?php endif; ?></td>
-                            <td><?php if ($hid): ?><?php if ($serviceLink): ?><a href="<?= htmlspecialchars($serviceLink) ?>" target="_blank"><?= $hid ?></a><?php else: ?><?= $hid ?><?php endif; ?><?php else: ?>-<?php endif; ?></td>
-                            <td class="subject-cell" title="<?= htmlspecialchars($subj) ?>"><?= htmlspecialchars(mb_substr($subj, 0, 40)) ?><?= mb_strlen($subj) > 40 ? '…' : '' ?></td>
-                            <td><span class="status-badge" style="background: <?= $bg ?>; color: #fff;"><?= htmlspecialchars($st) ?></span></td>
-                            <td><?= htmlspecialchars(isset($r->created_at) ? $r->created_at : '') ?></td>
-                            <td><?= htmlspecialchars(isset($r->processed_at) ? $r->processed_at : '-') ?></td>
+                            <td class="wls-tabular">#<?= (int) ($r->id ?? 0) ?></td>
+                            <td class="wls-tabular"><?php if ($tid): ?><a href="<?= wls_e($ticketLink) ?>" target="_blank" style="font-weight:600;">#<?= $tid ?></a><?php else: ?>—<?php endif; ?></td>
+                            <td class="wls-tabular"><?php if ($hid): ?><?php if ($serviceLink): ?><a href="<?= wls_e($serviceLink) ?>" target="_blank">#<?= $hid ?></a><?php else: ?>#<?= $hid ?><?php endif; ?><?php else: ?>—<?php endif; ?></td>
+                            <td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="<?= wls_e($subj) ?>"><?= wls_e($subj) ?></td>
+                            <td><span class="wls-badge <?= $bc ?>"><?= wls_e($st) ?></span></td>
+                            <td class="wls-tabular" style="color:var(--wls-text-secondary);"><?= wls_e((string) ($r->created_at ?? '')) ?></td>
+                            <td class="wls-tabular" style="color:var(--wls-text-secondary);"><?= wls_e((string) ($r->processed_at ?? '—')) ?></td>
                         </tr>
                         <?php endforeach; endif; ?>
                     </tbody>

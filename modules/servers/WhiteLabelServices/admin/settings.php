@@ -178,120 +178,143 @@ $t = [
     <?php wls_render_sidebar('settings', $lang); ?>
     
     <main class="wls-main">
-        <div class="wls-page-header">
-            <h1><i class="fas fa-cog"></i> <?= $t['settings'] ?></h1>
-        </div>
-        
-        <?php if ($message): ?>
-        <div class="wls-alert wls-alert-<?= $messageType ?>">
-            <i class="fas fa-<?= $messageType === 'success' ? 'check-circle' : 'exclamation-circle' ?>"></i>
-            <?= htmlspecialchars($message) ?>
-        </div>
-        <?php endif; ?>
-        
         <form method="POST">
             <input type="hidden" name="token" value="<?= wls_e(wls_admin_csrf_token()) ?>">
             <input type="hidden" name="action" value="save_settings">
-            
-            <div class="wls-card">
-                <div class="wls-card-header">
-                    <i class="fas fa-shopping-cart"></i>
-                    <h2><?= $t['order_settings'] ?></h2>
-                </div>
-                
-                <div class="wls-form-group">
-                    <label for="promo_code"><?= $t['promo_code'] ?></label>
-                    <input type="text" id="promo_code" name="promo_code" 
-                           value="<?= wls_e($currentPromoCode) ?>" 
-                           placeholder="PROMO2024">
-                    <div class="hint"><?= $t['promo_code_desc'] ?></div>
-                </div>
 
-                <div class="wls-form-group" style="margin-top: 16px;">
-                    <label for="promo_fallback_retry" style="display: flex; align-items: center; gap: 12px; cursor: pointer;">
-                        <input type="checkbox" id="promo_fallback_retry" name="promo_fallback_retry" value="1"
-                               <?= $currentPromoFallback ? 'checked' : '' ?>
-                               style="width: 20px; height: 20px; cursor: pointer;">
-                        <span><?= $t['promo_fallback_retry'] ?></span>
-                    </label>
-                    <div class="hint"><?= $t['promo_fallback_desc'] ?></div>
+            <div class="wls-page-header">
+                <div>
+                    <div class="wls-page-kicker"><?= $lang === 'tr' ? 'Modül Yapılandırması' : 'Module Configuration' ?></div>
+                    <h1><i class="fas fa-sliders-h"></i> <?= wls_e($t['settings']) ?></h1>
                 </div>
-
-                <div class="wls-form-group" style="margin-top: 16px;">
-                    <label for="provisioning_alert_hours"><?= $t['provisioning_alert_hours'] ?></label>
-                    <input type="number" id="provisioning_alert_hours" name="provisioning_alert_hours"
-                           value="<?= (int) $currentProvisioningAlertHours ?>"
-                           min="1" max="168" step="1">
-                    <div class="hint"><?= $t['provisioning_alert_desc'] ?></div>
-                </div>
-            </div>
-            
-            <div class="wls-card">
-                <div class="wls-card-header">
-                    <i class="fas fa-sliders-h"></i>
-                    <h2><?= $t['general_settings'] ?></h2>
-                </div>
-                
-                <div class="wls-form-group">
-                    <label for="default_margin"><?= $t['default_margin'] ?></label>
-                    <input type="number" id="default_margin" name="default_margin" 
-                           value="<?= $currentMargin ?>" 
-                           min="0" max="500" step="0.1">
-                    <div class="hint"><?= $t['default_margin_desc'] ?></div>
-                </div>
-
-                <div class="wls-form-group" style="margin-top: 16px;">
-                    <label for="portal_ticket_dept_id"><?= $t['ticket_dept_id'] ?></label>
-                    <input type="text" id="portal_ticket_dept_id" name="portal_ticket_dept_id" 
-                           value="<?= wls_e($currentTicketDeptId) ?>" 
-                           placeholder="1">
-                    <div class="hint"><?= $t['ticket_dept_desc'] ?></div>
+                <div class="wls-page-actions">
+                    <button type="submit" class="wls-btn wls-btn-primary">
+                        <i class="fas fa-save"></i> <?= wls_e($t['save']) ?>
+                    </button>
                 </div>
             </div>
 
-            <div class="wls-card">
-                <div class="wls-card-header">
-                    <i class="fas fa-terminal"></i>
-                    <h2><?= $t['console_domain_card'] ?></h2>
-                </div>
+            <?php if ($message): ?>
+            <div class="wls-alert wls-alert-<?= wls_e($messageType) ?>">
+                <i class="fas fa-<?= $messageType === 'success' ? 'check-circle' : 'exclamation-circle' ?>"></i>
+                <span><?= wls_e($message) ?></span>
+            </div>
+            <?php endif; ?>
 
-                <div class="wls-form-group">
-                    <label for="console_custom_domain"><?= $t['console_custom_domain'] ?></label>
-                    <input type="text" id="console_custom_domain" name="console_custom_domain"
-                           value="<?= wls_e($currentConsoleCustomDomain) ?>"
-                           placeholder="console.yourdomain.com">
-                    <div style="margin-top: 10px; padding: 12px 14px; border-radius: 8px; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.28); color: #cbd5e1; font-size: 0.85rem; line-height: 1.55;">
-                        <div style="font-weight: 600; color: #93c5fd; margin-bottom: 4px;">
-                            <i class="fas fa-info-circle"></i> <?= wls_e($t['console_note_title']) ?>
+            <div class="wls-grid-2">
+                <div class="wls-card">
+                    <div class="wls-card-header">
+                        <div class="wls-card-header-left">
+                            <i class="fas fa-shopping-cart"></i>
+                            <h2><?= wls_e($t['order_settings']) ?></h2>
                         </div>
-                        <div><?= wls_e($t['console_note_body']) ?></div>
-                        <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(148, 163, 184, 0.18);">
-                            <?= wls_e($t['active_ws_host']) ?>: <code>wss://<?= wls_e($activeConsoleWsHost) ?>/v1/console/ws</code>
+                    </div>
+
+                    <div class="wls-form-group">
+                        <label for="promo_code"><?= wls_e($t['promo_code']) ?></label>
+                        <input type="text" id="promo_code" name="promo_code"
+                               value="<?= wls_e($currentPromoCode) ?>"
+                               placeholder="PROMO2026">
+                        <div class="hint"><?= wls_e($t['promo_code_desc']) ?></div>
+                    </div>
+
+                    <div class="wls-form-group">
+                        <label for="promo_fallback_retry" style="display:flex;align-items:flex-start;gap:11px;cursor:pointer;padding:12px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);">
+                            <input type="checkbox" id="promo_fallback_retry" name="promo_fallback_retry" value="1"
+                                   <?= $currentPromoFallback ? 'checked' : '' ?>
+                                   style="width:18px;height:18px;margin-top:2px;cursor:pointer;flex-shrink:0;">
+                            <span>
+                                <strong style="display:block;color:var(--wls-text);font-size:0.84rem;"><?= wls_e($t['promo_fallback_retry']) ?></strong>
+                                <span style="display:block;color:var(--wls-text-muted);font-weight:400;font-size:0.78rem;margin-top:3px;"><?= wls_e($t['promo_fallback_desc']) ?></span>
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="wls-form-group">
+                        <label for="provisioning_alert_hours"><?= wls_e($t['provisioning_alert_hours']) ?></label>
+                        <input type="number" id="provisioning_alert_hours" name="provisioning_alert_hours"
+                               value="<?= (int) $currentProvisioningAlertHours ?>"
+                               min="1" max="168" step="1" class="wls-tabular" style="max-width:140px;">
+                        <div class="hint"><?= wls_e($t['provisioning_alert_desc']) ?></div>
+                    </div>
+                </div>
+
+                <div style="display:flex;flex-direction:column;">
+                    <div class="wls-card">
+                        <div class="wls-card-header">
+                            <div class="wls-card-header-left">
+                                <i class="fas fa-terminal"></i>
+                                <h2><?= wls_e($t['console_domain_card']) ?></h2>
+                            </div>
+                        </div>
+
+                        <div class="wls-form-group">
+                            <label for="console_custom_domain"><?= wls_e($t['console_custom_domain']) ?></label>
+                            <input type="text" id="console_custom_domain" name="console_custom_domain"
+                                   value="<?= wls_e($currentConsoleCustomDomain) ?>"
+                                   placeholder="console.yourdomain.com">
+                            <div style="margin-top:12px;padding:13px 15px;border-radius:10px;background:var(--wls-accent-soft);border:1px solid var(--wls-accent-border);color:var(--wls-text-secondary);font-size:0.82rem;line-height:1.55;">
+                                <div style="font-weight:700;color:var(--wls-accent-text);margin-bottom:4px;">
+                                    <i class="fas fa-info-circle"></i> <?= wls_e($t['console_note_title']) ?>
+                                </div>
+                                <div><?= wls_e($t['console_note_body']) ?></div>
+                                <div style="margin-top:9px;padding-top:9px;border-top:1px solid var(--wls-border);color:var(--wls-text);">
+                                    <?= wls_e($t['active_ws_host']) ?>: <code>wss://<?= wls_e($activeConsoleWsHost) ?>/v1/console/ws</code>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="wls-card">
+                        <div class="wls-card-header">
+                            <div class="wls-card-header-left">
+                                <i class="fas fa-sliders-h"></i>
+                                <h2><?= wls_e($t['general_settings']) ?></h2>
+                            </div>
+                        </div>
+
+                        <div class="wls-grid-2" style="gap:14px;">
+                            <div class="wls-form-group">
+                                <label for="default_margin"><?= wls_e($t['default_margin']) ?></label>
+                                <input type="number" id="default_margin" name="default_margin"
+                                       value="<?= $currentMargin ?>"
+                                       min="0" max="500" step="0.1" class="wls-tabular">
+                                <div class="hint"><?= wls_e($t['default_margin_desc']) ?></div>
+                            </div>
+
+                            <div class="wls-form-group">
+                                <label for="portal_ticket_dept_id"><?= wls_e($t['ticket_dept_id']) ?></label>
+                                <input type="text" id="portal_ticket_dept_id" name="portal_ticket_dept_id"
+                                       value="<?= wls_e($currentTicketDeptId) ?>"
+                                       placeholder="1" class="wls-tabular">
+                                <div class="hint"><?= wls_e($t['ticket_dept_desc']) ?></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="wls-card">
+                        <div class="wls-card-header">
+                            <div class="wls-card-header-left">
+                                <i class="fas fa-code"></i>
+                                <h2><?= wls_e($t['developer_settings']) ?></h2>
+                            </div>
+                            <span class="wls-badge wls-badge-neutral">v<?= wls_e(WLS_MODULE_VERSION) ?></span>
+                        </div>
+
+                        <div class="wls-form-group">
+                            <label for="debug_mode" style="display:flex;align-items:flex-start;gap:11px;cursor:pointer;padding:12px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);">
+                                <input type="checkbox" id="debug_mode" name="debug_mode" value="1"
+                                       <?= $currentDebugMode ? 'checked' : '' ?>
+                                       style="width:18px;height:18px;margin-top:2px;cursor:pointer;flex-shrink:0;">
+                                <span>
+                                    <strong style="display:block;color:var(--wls-text);font-size:0.84rem;"><?= wls_e($t['debug_mode']) ?></strong>
+                                    <span style="display:block;color:var(--wls-text-muted);font-weight:400;font-size:0.78rem;margin-top:3px;"><?= wls_e($t['debug_mode_desc']) ?></span>
+                                </span>
+                            </label>
                         </div>
                     </div>
                 </div>
             </div>
-
-            <div class="wls-card">
-                <div class="wls-card-header">
-                    <i class="fas fa-bug"></i>
-                    <h2><?= $t['developer_settings'] ?></h2>
-                </div>
-                
-                <div class="wls-form-group">
-                    <label for="debug_mode" style="display: flex; align-items: center; gap: 12px; cursor: pointer;">
-                        <input type="checkbox" id="debug_mode" name="debug_mode" value="1" 
-                               <?= $currentDebugMode ? 'checked' : '' ?>
-                               style="width: 20px; height: 20px; cursor: pointer;">
-                        <span><?= $t['debug_mode'] ?></span>
-                    </label>
-                    <div class="hint"><?= $t['debug_mode_desc'] ?> &bull; <?= $t['module_version'] ?>: <strong>v<?= wls_e(WLS_MODULE_VERSION) ?></strong></div>
-                </div>
-            </div>
-            
-            <button type="submit" class="wls-btn wls-btn-primary">
-                <i class="fas fa-save"></i> <?= $t['save'] ?>
-            </button>
         </form>
     </main>
 </body>
