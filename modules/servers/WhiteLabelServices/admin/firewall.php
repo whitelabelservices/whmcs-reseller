@@ -8,11 +8,11 @@ if ($whmcsRoot === null || !is_file($whmcsRoot . DIRECTORY_SEPARATOR . 'init.php
 }
 require $whmcsRoot . DIRECTORY_SEPARATOR . 'init.php';
 
-wls_require_admin(false);
+wls_redirect_if_not_admin_session('client_home');
 
 require_once __DIR__ . '/includes/layout.php';
 
-$lang = wls_get_lang();
+$lang = wls_resolve_lang(true);
 $isTr = ($lang === 'tr');
 
 $extraStyles = '
