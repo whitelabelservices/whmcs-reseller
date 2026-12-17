@@ -3579,7 +3579,7 @@
                     + '<button type="button" class="wls-metrics-refresh-btn" onclick="loadClientVMMetrics(true)"><i class="fas fa-redo"></i> ' + escapeHtml(wlsStrings.metrics_retry || 'Retry') + '</button>'
                     + '</div>';
             };
-            xhr.send('wls_action=getVMMetrics&timeframe=' + encodeURIComponent(wlsMetricsTf) + '&cf=' + encodeURIComponent(wlsMetricsCf) + '&token=' + encodeURIComponent(csrfToken));
+            xhr.send('customAction=getVMMetrics&ajax=1&timeframe=' + encodeURIComponent(wlsMetricsTf) + '&cf=' + encodeURIComponent(wlsMetricsCf) + '&token=' + encodeURIComponent(csrfToken));
         }
         {/literal}
         
