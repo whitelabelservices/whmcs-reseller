@@ -195,7 +195,7 @@ try {
         echo json_encode([
             'status' => 'success',
             'message' => 'Invoice #' . $invId . ' paid using wallet credit.',
-            'data' => $res['decoded'] ?? null,
+            'data' => $res['body'] ?? null,
         ], JSON_UNESCAPED_UNICODE);
         exit;
     }
@@ -214,7 +214,7 @@ try {
         if (!$res['ok']) {
             throw new Exception($res['api_error'] ?: $res['curl_error'] ?: ('HTTP ' . (int) ($res['http_code'] ?? 0)));
         }
-        $dec = is_array($res['decoded']) ? $res['decoded'] : [];
+        $dec = is_array($res['body'] ?? null) ? $res['body'] : [];
         $payUrl = (string) ($dec['pay_url'] ?? $dec['url'] ?? $dec['link'] ?? ($dec['data']['url'] ?? ''));
         WlsAuditLog::record(0, 'invoice_pay_link', 'ok', 'Created share pay-link for WLS Invoice #' . $invId);
         echo json_encode([
@@ -262,7 +262,7 @@ try {
             throw new Exception($res['api_error'] ?: $res['curl_error'] ?: ('HTTP ' . (int) ($res['http_code'] ?? 0)));
         }
         WlsAuditLog::record($serviceId, 'change_cycle', 'ok', 'Changed WLS #' . $wlsId . ' billing cycle to ' . strtoupper($cycle));
-        echo json_encode(['status' => 'success', 'message' => 'WLS billing cycle updated to ' . strtoupper($cycle), 'data' => $res['decoded'] ?? null], JSON_UNESCAPED_UNICODE);
+        echo json_encode(['status' => 'success', 'message' => 'WLS billing cycle updated to ' . strtoupper($cycle), 'data' => $res['body'] ?? null], JSON_UNESCAPED_UNICODE);
         exit;
     }
 
@@ -283,7 +283,7 @@ try {
             ]],
         ];
         $qRes = WhiteLabelServices_ApiCall($base . '/api/quote', $token, 'POST', $quotePayload, 'quote_sim');
-        $dec = is_array($qRes['decoded'] ?? null) ? $qRes['decoded'] : [];
+        $dec = is_array($qRes['body'] ?? null) ? $qRes['body'] : [];
         $sum = is_array($dec['summary'] ?? null) ? $dec['summary'] : [];
         $firstItem = (is_array($dec['items'] ?? null) && !empty($dec['items'][0]) && is_array($dec['items'][0])) ? $dec['items'][0] : [];
         $firstProd = is_array($firstItem['product'] ?? null) ? $firstItem['product'] : [];
@@ -352,7 +352,7 @@ try {
             if (!empty($_POST['package'])) $postData['package'] = (int) $_POST['package'];
             if (!empty($_POST['cycle'])) $postData['cycle'] = strtolower(trim((string) $_POST['cycle']));
             $estRes = WhiteLabelServices_ApiCall($base . '/api/service/' . rawurlencode($wlsId) . '/upgrade', $token, 'POST', $postData, 'upgrade_estimate');
-            $estimate = $estRes['decoded'] ?? null;
+            $estimate = $estRes['body'] ?? null;
         }
         echo json_encode([
             'status' => 'success',

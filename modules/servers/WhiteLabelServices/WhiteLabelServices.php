@@ -2103,6 +2103,7 @@ function WhiteLabelServices_ApiCall($url, $token, $method = 'GET', $data = null,
         'ok' => ($httpCode >= 200 && $httpCode <= 299) && !$curlError && !$apiError,
         'http_code' => $httpCode,
         'body' => $decoded,
+        'decoded' => $decoded,
         'raw' => $response,
         'curl_error' => $curlError ?: null,
         'api_error' => $apiError,
@@ -4926,7 +4927,8 @@ function WhiteLabelServices_HandlePaidHostingRenewal($invoiceId, $serviceId) {
             return false;
         }
 
-        $wlsInvoiceId = (int) ($renewRes['decoded']['invoice_id'] ?? $renewRes['decoded']['invoice']['id'] ?? 0);
+        $renewBody = is_array($renewRes['body'] ?? null) ? $renewRes['body'] : [];
+        $wlsInvoiceId = (int) ($renewBody['invoice_id'] ?? $renewBody['invoice']['id'] ?? 0);
         $creditCap = (float) (Capsule::table('mod_wls_settings')->where('setting_key', 'auto_apply_credit_cap')->value('setting_value') ?? 100);
         $settledNote = 'WLS renewal invoice generated';
 
@@ -4985,7 +4987,7 @@ function WhiteLabelServices_TerminateAccount(array $params) {
             'reason' => 'Service terminated via WHMCS'
         ];
         $res = WhiteLabelServices_ApiCall($cancelUrl, $token, 'POST', $payload, 'terminate_cancel');
-        if ((int) ($res['http_code'] ?? 0) === 401 || WhiteLabelServices_IsApiAuthErrorResponse($res['decoded'] ?? null)) {
+        if ((int) ($res['http_code'] ?? 0) === 401 || WhiteLabelServices_IsApiAuthErrorResponse($res['body'] ?? null)) {
             if (!empty($params['serverid'])) {
                 WLSTokenManager::clearToken((int) $params['serverid']);
             }
@@ -4999,9 +5001,10 @@ function WhiteLabelServices_TerminateAccount(array $params) {
         if (!empty($res['curl_error'])) {
             throw new Exception('Connection error: ' . $res['curl_error']);
         }
-        $hasBodyErr = is_array($res['decoded'] ?? null) && (
-            !empty($res['decoded']['error'])
-            || (isset($res['decoded']['success']) && $res['decoded']['success'] === false)
+        $resBody = is_array($res['body'] ?? null) ? $res['body'] : null;
+        $hasBodyErr = is_array($resBody) && (
+            !empty($resBody['error'])
+            || (isset($resBody['success']) && $resBody['success'] === false)
         );
         if (($httpCode !== 200 && $httpCode !== 404) || ($httpCode === 200 && $hasBodyErr)) {
             $errText = $res['api_error'] ?: ('API Error: HTTP ' . $httpCode);
