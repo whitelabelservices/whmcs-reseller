@@ -340,11 +340,19 @@ var omData = { items: [], orphan_portal: [], all_portal_services: [], summary: {
 var omFilter = 'all';
 
 function statusBadge(st) {
-    var s = String(st || '').toLowerCase();
+    var s = String(st || '').toLowerCase().trim();
     var cls = 'wls-badge-neutral';
-    if (s === 'active' || s === 'running' || s === 'paid') cls = 'wls-badge-success';
-    else if (s === 'pending' || s === 'unpaid' || s === 'rebuilding' || s === 'rebuild' || s === 'creating') cls = 'wls-badge-warning';
-    else if (s === 'suspended' || s === 'terminated' || s === 'cancelled' || s === 'fraud' || s === 'stopped') cls = 'wls-badge-danger';
+    if (s === 'active' || s === 'running' || s === 'paid') {
+        cls = 'wls-badge-success';
+    } else if (s === 'pending' || s === 'unpaid' || s === 'rebuilding' || s === 'rebuild' || s === 'creating' || s === 'starting' || s === 'stopping') {
+        cls = 'wls-badge-warning';
+    } else if (s === 'suspended') {
+        cls = 'wls-badge-suspended';
+    } else if (s === 'fraud') {
+        cls = 'wls-badge-danger';
+    } else if (s === 'terminated' || s === 'cancelled' || s === 'canceled' || s === 'stopped') {
+        cls = 'wls-badge-terminated';
+    }
     return '<span class="wls-badge ' + cls + '">' + wlsEsc(st || '—') + '</span>';
 }
 
