@@ -158,6 +158,8 @@ $extraStyles = '
                 <h1><i class="fas fa-bell"></i> <?= $t['notifications'] ?></h1>
             </div>
         </div>
+
+        <?php wls_render_page_guide('notifications', $lang); ?>
         
         <div class="filter-tabs">
             <button class="filter-tab active" onclick="filterNotifications('all')" id="filterAll">

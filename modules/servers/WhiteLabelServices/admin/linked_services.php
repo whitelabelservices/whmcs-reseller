@@ -105,10 +105,7 @@ $t = [
             </div>
         </div>
 
-        <div class="wls-alert wls-alert-info">
-            <i class="fas fa-info-circle"></i>
-            <span><?= wls_e($t['desc']) ?></span>
-        </div>
+        <?php wls_render_page_guide('linked_services', $lang); ?>
 
         <div class="wls-card">
             <div class="wls-card-header">

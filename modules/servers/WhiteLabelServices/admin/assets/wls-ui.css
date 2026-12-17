@@ -846,6 +846,77 @@ html[data-wls-theme="pearl"] .wls-badge-terminated { background: rgba(100, 116, 
 .wls-alert-warning { background: var(--wls-amber-soft); border: 1px solid var(--wls-amber-border); color: var(--wls-amber); }
 .wls-alert-info    { background: var(--wls-accent-soft); border: 1px solid var(--wls-accent-border); color: var(--wls-accent-text); }
 
+/* Page Plain-Language Guide Box */
+.wls-guide-box {
+    background: var(--wls-surface);
+    border: 1px solid var(--wls-accent-border);
+    border-left: 3px solid var(--wls-accent);
+    border-radius: 12px;
+    padding: 14px 18px;
+    margin-bottom: 20px;
+    box-shadow: var(--wls-shadow-card);
+}
+.wls-guide-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.wls-guide-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--wls-accent-text);
+}
+.wls-guide-toggle {
+    background: var(--wls-surface-2);
+    border: 1px solid var(--wls-border);
+    color: var(--wls-text-secondary);
+    border-radius: 7px;
+    padding: 4px 10px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.15s ease;
+}
+.wls-guide-toggle:hover { color: var(--wls-text); border-color: var(--wls-border-strong); }
+.wls-guide-body {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--wls-border);
+    font-size: 0.84rem;
+    color: var(--wls-text-secondary);
+    line-height: 1.6;
+}
+.wls-guide-body p { margin: 0 0 8px; color: var(--wls-text); font-weight: 500; }
+.wls-guide-points {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 8px 16px;
+    margin: 0;
+    padding: 0;
+}
+.wls-guide-points li {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 0.81rem;
+    color: var(--wls-text-secondary);
+}
+.wls-guide-points li i {
+    color: var(--wls-emerald);
+    margin-top: 3px;
+    font-size: 0.76rem;
+    flex-shrink: 0;
+}
+.wls-guide-box.collapsed .wls-guide-body { display: none; }
+
 /* ==========================================================================
    Forms & Inputs
    ========================================================================== */

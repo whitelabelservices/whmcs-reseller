@@ -104,6 +104,8 @@ $extraStyles = '
                 <h1><i class="fas fa-bullhorn"></i> <?= $t['news'] ?></h1>
             </div>
         </div>
+
+        <?php wls_render_page_guide('news', $lang); ?>
         
         <div id="newsList">
             <div class="empty-state">

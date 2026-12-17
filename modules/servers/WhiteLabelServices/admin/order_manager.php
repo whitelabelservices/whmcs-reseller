@@ -192,6 +192,8 @@ $extraStyles = '
 
         <div id="omApiErrorBox" style="display:none;" class="wls-alert wls-alert-error"></div>
 
+        <?php wls_render_page_guide('order_manager', $lang); ?>
+
         <!-- 4-KPI Executive Strip -->
         <div class="wls-stat-grid">
             <div class="wls-stat-card">

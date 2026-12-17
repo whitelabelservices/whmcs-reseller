@@ -399,7 +399,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
 
 function wls_render_head($title = 'WLS Panel', $extraStyles = '') {
     $csrfToken = function_exists('wls_admin_csrf_token') ? wls_admin_csrf_token() : '';
-    $cssVer = '2.0.1';
+    $cssVer = '2.0.2';
     ?>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -445,5 +445,294 @@ function wls_render_head($title = 'WLS Panel', $extraStyles = '') {
         <?= $extraStyles ?>
     </style>
     <?php endif; ?>
+    <?php
+}
+
+function wls_render_page_guide($pageKey, $lang = 'en') {
+    $lang = ($lang === 'tr') ? 'tr' : 'en';
+    $guides = [
+        'dashboard' => [
+            'tr' => [
+                'title' => 'Bu Sayfa Ne İşe Yarar? — Kontrol Paneli',
+                'summary' => 'Bayi hesabınızın özet komuta merkezidir. Kaç aktif sunucunuz olduğunu, bakiyenizi, borcunuzu ve son hareketleri tek bakışta görürsünüz.',
+                'points' => [
+                    'Bakiyeniz azaldığında üstteki "Bakiye Yükle" ile anında bakiye faturası kesebilirsiniz.',
+                    'Son Faturalar tablosundan tek tıkla PDF fatura indirebilirsiniz.',
+                    'Bekleyen destek taleplerine tıklayıp doğrudan yanıt ekranına gidebilirsiniz.',
+                ],
+            ],
+            'en' => [
+                'title' => 'What Is This Page For? — Dashboard',
+                'summary' => 'Your reseller command center. See active servers, wallet credit, debt, recent invoices, and support tickets at a single glance.',
+                'points' => [
+                    'Click "Add Funds" anytime to top up your reseller wallet balance.',
+                    'Download official PDF invoices with one click from Recent Invoices.',
+                    'Click any recent support ticket to jump straight into the conversation.',
+                ],
+            ],
+        ],
+        'pricing' => [
+            'tr' => [
+                'title' => 'Bu Sayfa Ne İşe Yarar? — Ürün & Lokasyon Yönetimi',
+                'summary' => 'WLS\'teki İstanbul, Frankfurt ve New York sunucu paketlerini tek tıkla WHMCS mağazanıza ekler ve satış fiyatlarınızı belirlersiniz.',
+                'points' => [
+                    'Kâr marjınızı (%20 vb.) yazıp seçtiğiniz paketleri topluca WHMCS\'e aktarabilirsiniz.',
+                    'Her lokasyon için müşteri diline uygun kategori (Almanya Sunucular vb.) 13 dilde otomatik açılır.',
+                    'Kurulu Ürünler sekmesinden mevcut fiyatlarınızı toplu güncelleyebilir ve işletim sistemlerini senkronlayabilirsiniz.',
+                ],
+            ],
+            'en' => [
+                'title' => 'What Is This Page For? — Products Manager',
+                'summary' => 'Import Istanbul, Frankfurt, and New York server plans straight into WHMCS with your own profit margin and branding.',
+                'points' => [
+                    'Pick a location, set your profit margin, and bulk-import plans in one click.',
+                    'Location categories (e.g. Germany Servers) are created automatically in 13 WHMCS languages.',
+                    'Use Installed Products to update prices across currencies or sync OS templates & options.',
+                ],
+            ],
+        ],
+        'order_manager' => [
+            'tr' => [
+                'title' => 'Bu Sayfa Ne İşe Yarar? — Order Manager',
+                'summary' => 'WHMCS\'teki tüm müşteri hizmetleriniz ile WLS\'teki gerçek sunucuların birebir eşleşip eşleşmediğini kontrol ettiğiniz ana kontrol masasıdır.',
+                'points' => [
+                    'Hangi hizmetin sağlıklı, hangisinin kurulumda, hangisinin durum uyuşmazlığında olduğunu renkli rozetlerle hemen görürsünüz.',
+                    '"Eşleşmemiş WLS Servisleri" sekmesi, WLS\'te parasını ödediğiniz ama WHMCS\'e bağlı olmayan unutulmuş sunucuları yakalar.',
+                    'Tek tıkla API\'den senkronlayabilir, eşleşmemiş hizmeti bağlayabilir veya "Ayır" ile entegrasyondan çıkarabilirsiniz.',
+                ],
+            ],
+            'en' => [
+                'title' => 'What Is This Page For? — Order Manager',
+                'summary' => 'Your live audit console comparing every WHMCS client service against its real counterpart on the WLS Portal API.',
+                'points' => [
+                    'Spot healthy, provisioning, mismatched, or unlinked services instantly via color-coded badges.',
+                    'Check "Unmatched WLS Services" to catch orphaned servers on WLS that are not linked to any WHMCS client.',
+                    'Use one-click Sync, Link, or Detach without ever harming live customer servers or invoices.',
+                ],
+            ],
+        ],
+        'linked_services' => [
+            'tr' => [
+                'title' => 'Bu Sayfa Ne İşe Yarar? — Takılı Kurulum Kurtarma (Linked Services)',
+                'summary' => 'Sadece kurulumu veya senkronu yarım kalmış hizmetleri gösterir. Müşteri panelinde hâlâ "Sunucunuz Hazırlanıyor" ekranında takılan bir hizmet varsa buradan kurtarırsınız.',
+                'points' => [
+                    'Liste boşsa harika — takılı kalmış hiçbir hizmetiniz yok demektir (normal aktif hizmetler burada değil, Order Manager\'da görünür).',
+                    '"Durum Kontrolü" cron\'u beklemeden kurulumun bitip bitmediğini WLS\'e hemen sorar.',
+                    '"API Senkron" sunucu IP, OS ve çalışma bilgilerini WLS\'ten çekip WHMCS\'e zorla yazar.',
+                ],
+            ],
+            'en' => [
+                'title' => 'What Is This Page For? — Stuck Provisioning Recovery (Linked Services)',
+                'summary' => 'Shows ONLY services stuck mid-provisioning or missing VM sync data. Use this if a customer is stuck on "Preparing Your VPS" in the client area.',
+                'points' => [
+                    'An empty list is good news — it means zero stuck services (to browse all active services, use Order Manager).',
+                    '"Status Check" immediately runs the provisioning check without waiting for WHMCS cron.',
+                    '"Sync VM" forces a fresh pull of IP, OS, and running status from the WLS API into WHMCS.',
+                ],
+            ],
+        ],
+        'tickets' => [
+            'tr' => [
+                'title' => 'Bu Sayfa Ne İşe Yarar? — Destek Talepleri',
+                'summary' => 'WLS veri merkezi / NOC ekibiyle doğrudan yazıştığınız destek ekranıdır. WHMCS\'ten çıkmadan yeni destek talebi açabilir ve mevcut taleplere yanıt verebilirsiniz.',
+                'points' => [
+                    'Soldaki listeden herhangi bir talebe tıklayarak tüm mesaj geçmişini sağ tarafta okuyabilirsiniz.',
+                    '"Yeni Ticket" düğmesiyle teknik, ağ veya fatura departmanlarına doğrudan talep açabilirsiniz.',
+                    'Çözülen talepleri sağ üstteki "Ticketı Kapat" düğmesiyle kapatabilirsiniz.',
+                ],
+            ],
+            'en' => [
+                'title' => 'What Is This Page For? — Support Tickets',
+                'summary' => 'Talk directly with the WLS datacenter & NOC team without leaving WHMCS.',
+                'points' => [
+                    'Click any ticket on the left to read the full conversation and reply on the right.',
+                    'Use "New Ticket" to open technical, network, or billing requests directly with upstream support.',
+                    'Close resolved conversations anytime from the top-right action button.',
+                ],
+            ],
+        ],
+        'ticket_management' => [
+            'tr' => [
+                'title' => 'Bu Sayfa Ne İşe Yarar? — Otomatik Talep İletim Kuyruğu',
+                'summary' => 'Son müşterilerinizin WHMCS üzerinden bir WLS sunucusu seçerek açtığı destek taleplerinin WLS\'e otomatik aktarılma durumunu takip edersiniz.',
+                'points' => [
+                    '"Bekleyen" kayıtlar bir sonraki WHMCS cron çalışmasında otomatik olarak WLS\'e iletilir.',
+                    '"Tamamlanan" kayıtlar başarıyla iletilmiş demektir; "Başarısız" olursa detayını burada görürsünüz.',
+                    'WHMCS Talep ve Hizmet numaralarına tıklayarak doğrudan WHMCS içindeki ilgili kayda gidebilirsiniz.',
+                ],
+            ],
+            'en' => [
+                'title' => 'What Is This Page For? — Automated Ticket Forwarding Queue',
+                'summary' => 'Tracks customer support tickets opened in WHMCS for WLS services as they are automatically forwarded to the upstream portal.',
+                'points' => [
+                    '"Pending" items are automatically submitted on the next WHMCS cron run.',
+                    '"Completed" means forwarded successfully; "Failed" highlights items that need attention.',
+                    'Click any WHMCS Ticket or Service ID to jump straight to that record in WHMCS.',
+                ],
+            ],
+        ],
+        'cancel_management' => [
+            'tr' => [
+                'title' => 'Bu Sayfa Ne İşe Yarar? — İptal Talebi Kuyruğu',
+                'summary' => 'Müşterileriniz WHMCS\'ten bir sunucu için iptal talebi gönderdiğinde, aynı iptalin WLS tarafına otomatik iletilme durumunu buradan izlersiniz.',
+                'points' => [
+                    '"Hemen" veya "Dönem Sonu" iptal türü ve müşterinin iptal sebebi burada kayıt altında tutulur.',
+                    'Bekleyen talepler cron tarafından WLS\'e otomatik bildirilir, böylece fazladan yenileme ödemezsiniz.',
+                    'Başarısız bir kayıt görürseniz ilgili WHMCS hizmetine tıklayıp manuel kontrol edebilirsiniz.',
+                ],
+            ],
+            'en' => [
+                'title' => 'What Is This Page For? — Cancellation Forwarding Queue',
+                'summary' => 'Monitors customer cancellation requests from WHMCS as they are automatically relayed to WLS so you never get overbilled.',
+                'points' => [
+                    'Shows whether each cancellation is "Immediate" or "End of Period" along with the customer reason.',
+                    'Pending cancellations are pushed to WLS automatically via cron.',
+                    'If any item shows "Failed", click the Service ID to review it in WHMCS.',
+                ],
+            ],
+        ],
+        'upgrades' => [
+            'tr' => [
+                'title' => 'Bu Sayfa Ne İşe Yarar? — Paket & Kaynak Yükseltme Kuyruğu',
+                'summary' => 'Müşteriniz WHMCS\'ten CPU, RAM, Disk, Ek IP veya üst paket yükseltmesi satın alıp faturasını ödediğinde, işlemin WLS sunucusuna uygulanma durumunu izlersiniz.',
+                'points' => [
+                    'Yalnızca ödemesi tamamlanan yükseltme faturaları bu kuyruğa otomatik düşer.',
+                    'Cron kuyruğu işleyip WLS sunucusunun kaynaklarını yükselttiğinde durum "Tamamlanan" olur.',
+                    'Hata oluşursa "Son Hata" sütununda (ör. yetersiz bakiye) sebebini açıkça görürsünüz.',
+                ],
+            ],
+            'en' => [
+                'title' => 'What Is This Page For? — Package & Resource Upgrade Queue',
+                'summary' => 'Tracks paid customer upgrades (CPU, RAM, Disk, Additional IPs, or plan changes) as they are applied to the live WLS server.',
+                'points' => [
+                    'Only paid WHMCS upgrade invoices enter this queue automatically.',
+                    'Once cron applies the upgrade on WLS, the task flips to "Completed".',
+                    'If anything fails (e.g. insufficient wallet credit), the exact reason appears in "Last Error".',
+                ],
+            ],
+        ],
+        'notifications' => [
+            'tr' => [
+                'title' => 'Bu Sayfa Ne İşe Yarar? — Bildirimler',
+                'summary' => 'WLS tarafından bayi hesabınıza gönderilen bakım, fatura, kampanya ve sistem bildirimlerini okuduğunuz gelen kutusudur.',
+                'points' => [
+                    'Herhangi bir bildirime tıklayarak (HTML bültenler dahil) tam içeriğini güvenli pencerede okuyabilirsiniz.',
+                    'Üstten "Okunmamış" filtresiyle sadece yeni mesajları süzebilir veya "Tümünü Okundu İşaretle" yapabilirsiniz.',
+                ],
+            ],
+            'en' => [
+                'title' => 'What Is This Page For? — Notifications',
+                'summary' => 'Your reseller inbox for maintenance notices, billing alerts, promotions, and platform updates from WLS.',
+                'points' => [
+                    'Click any notification to view its full content (including rich HTML newsletters) safely.',
+                    'Filter by Unread or click "Mark All as Read" to keep your inbox tidy.',
+                ],
+            ],
+        ],
+        'news' => [
+            'tr' => [
+                'title' => 'Bu Sayfa Ne İşe Yarar? — Haberler & Duyurular',
+                'summary' => 'Yeni lokasyonlar, yeni sunucu serileri, fiyat güncellemeleri ve planlı bakım duyurularını buradan takip edersiniz.',
+                'points' => [
+                    '"Devamını Oku" düğmesiyle duyurunun tam metnini açabilirsiniz.',
+                    'Yeni bir lokasyon veya paket duyurusu gördüğünüzde Ürün & Lokasyon sayfasından hemen WHMCS\'e ekleyebilirsiniz.',
+                ],
+            ],
+            'en' => [
+                'title' => 'What Is This Page For? — News & Announcements',
+                'summary' => 'Stay updated on new datacenter locations, server lines, pricing updates, and scheduled maintenance.',
+                'points' => [
+                    'Click "Read More" to open the full announcement cleanly.',
+                    'Whenever new plans or regions launch, import them right away from Products Manager.',
+                ],
+            ],
+        ],
+        'settings' => [
+            'tr' => [
+                'title' => 'Bu Sayfa Ne İşe Yarar? — Modül Ayarları',
+                'summary' => 'Sipariş promosyon kodunu, varsayılan kâr marjını, gecikme uyarı süresini ve isteğe bağlı özel konsol CNAME alan adınızı tek yerden yönetirsiniz.',
+                'points' => [
+                    'Promosyon kodu tüm siparişlere otomatik uygulanır; isterseniz tek bir ürün için WHMCS ürün ayarından NONE yazıp kapatabilirsiniz.',
+                    'Konsol ekranı hiçbir ayar yapmadan da kendi alan adınızda açılır; CNAME sadece WebSocket adresini de özelleştirmek isteyen bayiler içindir.',
+                    'Hata ayıklama gerektiğinde "Debug Modu"nu açıp WHMCS Activity Log\'dan tüm API yanıtlarını inceleyebilirsiniz.',
+                ],
+            ],
+            'en' => [
+                'title' => 'What Is This Page For? — Module Settings',
+                'summary' => 'Configure your global promo code, default profit margin, provisioning delay alert, and optional custom console CNAME.',
+                'points' => [
+                    'Global promo codes apply to all orders; set NONE on an individual WHMCS product to opt it out.',
+                    'The customer console already opens on your own WHMCS domain by default — CNAME is completely optional.',
+                    'Enable Debug Mode temporarily if you ever need detailed API logs in WHMCS System Activity Log.',
+                ],
+            ],
+        ],
+    ];
+
+    if (!isset($guides[$pageKey][$lang])) {
+        return;
+    }
+    $g = $guides[$pageKey][$lang];
+    $e = function ($v) {
+        return htmlspecialchars((string) $v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    };
+    $lblHide = $lang === 'tr' ? 'Gizle' : 'Hide';
+    $lblShow = $lang === 'tr' ? 'Bilgiyi Göster' : 'Show Guide';
+    $boxId = 'wlsGuide_' . preg_replace('/[^a-z0-9_]/i', '', (string) $pageKey);
+    ?>
+    <div class="wls-guide-box" id="<?= $e($boxId) ?>" data-guide-key="<?= $e($pageKey) ?>">
+        <div class="wls-guide-head">
+            <div class="wls-guide-title">
+                <i class="fas fa-lightbulb"></i>
+                <span><?= $e($g['title']) ?></span>
+            </div>
+            <button type="button" class="wls-guide-toggle" onclick="wlsTogglePageGuide('<?= $e($boxId) ?>', '<?= $e($pageKey) ?>', '<?= $e($lblHide) ?>', '<?= $e($lblShow) ?>')">
+                <i class="fas fa-chevron-up"></i>
+                <span><?= $e($lblHide) ?></span>
+            </button>
+        </div>
+        <div class="wls-guide-body">
+            <p><?= $e($g['summary']) ?></p>
+            <ul class="wls-guide-points">
+                <?php foreach ($g['points'] as $pt): ?>
+                <li><i class="fas fa-check-circle"></i><span><?= $e($pt) ?></span></li>
+                <?php endforeach; ?>
+            </ul>
+        </div>
+    </div>
+    <script>
+    (function() {
+        var box = document.getElementById(<?= json_encode($boxId) ?>);
+        var key = 'wls_guide_collapsed_' + <?= json_encode((string) $pageKey) ?>;
+        var lblHide = <?= json_encode($lblHide, JSON_UNESCAPED_UNICODE) ?>;
+        var lblShow = <?= json_encode($lblShow, JSON_UNESCAPED_UNICODE) ?>;
+        function applyState(collapsed) {
+            if (!box) return;
+            box.classList.toggle('collapsed', collapsed);
+            var btn = box.querySelector('.wls-guide-toggle');
+            if (btn) {
+                btn.innerHTML = collapsed
+                    ? '<i class="fas fa-chevron-down"></i><span>' + window.wlsEsc(lblShow) + '</span>'
+                    : '<i class="fas fa-chevron-up"></i><span>' + window.wlsEsc(lblHide) + '</span>';
+            }
+        }
+        window.wlsTogglePageGuide = function(id, pk, h, s) {
+            var el = document.getElementById(id);
+            if (!el) return;
+            var next = !el.classList.contains('collapsed');
+            el.classList.toggle('collapsed', next);
+            var btn = el.querySelector('.wls-guide-toggle');
+            if (btn) {
+                btn.innerHTML = next
+                    ? '<i class="fas fa-chevron-down"></i><span>' + window.wlsEsc(s) + '</span>'
+                    : '<i class="fas fa-chevron-up"></i><span>' + window.wlsEsc(h) + '</span>';
+            }
+            try { localStorage.setItem('wls_guide_collapsed_' + pk, next ? '1' : '0'); } catch (e) {}
+        };
+        try {
+            if (localStorage.getItem(key) === '1') applyState(true);
+        } catch (e) {}
+    })();
+    </script>
     <?php
 }

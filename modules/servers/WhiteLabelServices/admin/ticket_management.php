@@ -84,10 +84,7 @@ $t = [
             </div>
         </div>
 
-        <div class="wls-alert wls-alert-info">
-            <i class="fas fa-info-circle"></i>
-            <span><?= wls_e($t['ticket_management_desc']) ?></span>
-        </div>
+        <?php wls_render_page_guide('ticket_management', $lang); ?>
 
         <div class="wls-card">
             <div class="wls-card-header">

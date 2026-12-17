@@ -167,6 +167,8 @@ $extraStyles = '
                 <h1><i class="fas fa-headset"></i> <?= $t['tickets'] ?></h1>
             </div>
         </div>
+
+        <?php wls_render_page_guide('tickets', $lang); ?>
         
         <div class="tickets-layout">
              

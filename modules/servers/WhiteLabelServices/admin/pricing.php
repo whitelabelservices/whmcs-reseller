@@ -376,6 +376,8 @@ $extraStyles = '
             </div>
         </div>
 
+        <?php wls_render_page_guide('pricing', $lang); ?>
+
         <div class="loc-grid" id="locationCards">
             <div class="loc-card active" data-loc="all" onclick="setLocationFilter('all')">
                 <div class="loc-flag">🌍</div>

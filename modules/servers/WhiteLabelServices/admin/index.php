@@ -131,6 +131,7 @@ $extraStyles = '
         </div>
 
         <!-- Balanced 4-Column Executive KPI Strip -->
+        <?php wls_render_page_guide('dashboard', $lang); ?>
         <div class="wls-stat-grid">
             <div class="wls-stat-card">
                 <div>

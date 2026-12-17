@@ -201,6 +201,8 @@ $t = [
             </div>
             <?php endif; ?>
 
+            <?php wls_render_page_guide('settings', $lang); ?>
+
             <div class="wls-grid-2">
                 <div class="wls-card">
                     <div class="wls-card-header">
