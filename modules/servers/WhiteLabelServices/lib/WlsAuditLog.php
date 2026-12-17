@@ -76,12 +76,12 @@ class WlsAuditLog {
             if (!Capsule::schema()->hasTable('mod_wls_audit_log')) {
                 return [];
             }
-            $rows = Capsule::table('mod_wls_audit_log')
+            $rawRows = Capsule::table('mod_wls_audit_log')
                 ->where('service_id', (int) $serviceId)
                 ->orderBy('id', 'desc')
                 ->limit(max(1, min(50, (int) $limit)))
-                ->get()
-                ->all();
+                ->get();
+            $rows = is_array($rawRows) ? $rawRows : (is_object($rawRows) && method_exists($rawRows, 'all') ? $rawRows->all() : []);
             $out = [];
             foreach ($rows as $r) {
                 $out[] = [

@@ -1,6 +1,6 @@
 
 
-<div class="vps-client-area">
+<div class="vps-client-area" dir="{if $wlsActiveLang == 'arabic'}rtl{else}ltr{/if}">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
         
@@ -13,6 +13,7 @@
             --vps-info: #3b82f6;
             --vps-dark: #1e293b;
             --vps-gray: #64748b;
+            --vps-text-muted: #64748b;
             --vps-light: #f8fafc;
             --vps-border: #e2e8f0;
             --vps-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06);
@@ -770,6 +771,23 @@
             .vps-grid {
                 grid-template-columns: 1fr;
             }
+
+            .vps-right-actions {
+                top: 0 !important;
+                margin-left: 0 !important;
+                margin-right: 0 !important;
+                width: 100%;
+                align-items: flex-start !important;
+            }
+
+            .vps-ip-meta-grid {
+                grid-template-columns: 1fr !important;
+            }
+        }
+
+        [dir="rtl"] .vps-right-actions {
+            margin-left: 0;
+            margin-right: auto;
         }
         
          
@@ -2041,7 +2059,7 @@
                         <div class="vps-state-meta">
                             {if $productName}<span class="vps-state-pill"><i class="fas fa-box"></i> {$productName|escape:'html'}</span>{/if}
                             <span class="vps-state-pill">#{$serviceid|escape:'html'}</span>
-                            {if $locationMeta.short}<span class="vps-state-pill" style="display:inline-flex;align-items:center;gap:6px;">{$locationMeta.flag_svg} {$locationMeta.short|escape:'html'}</span>{/if}
+                            {if $locationMeta.short}<span class="vps-state-pill" style="display:inline-flex;align-items:center;gap:6px;">{$locationMeta.flag_svg nofilter} {$locationMeta.short|escape:'html'}</span>{/if}
                         </div>
                     </div>
                 </div>
@@ -2074,7 +2092,7 @@
                         <div class="vps-state-meta">
                             {if $productName}<span class="vps-state-pill"><i class="fas fa-box"></i> {$productName|escape:'html'}</span>{/if}
                             <span class="vps-state-pill">#{$serviceid|escape:'html'}</span>
-                            {if $locationMeta.short}<span class="vps-state-pill" style="display:inline-flex;align-items:center;gap:6px;">{$locationMeta.flag_svg} {$locationMeta.short|escape:'html'}</span>{/if}
+                            {if $locationMeta.short}<span class="vps-state-pill" style="display:inline-flex;align-items:center;gap:6px;">{$locationMeta.flag_svg nofilter} {$locationMeta.short|escape:'html'}</span>{/if}
                         </div>
                     </div>
                 </div>
@@ -2108,7 +2126,7 @@
                             {if $productName}<span class="vps-state-pill"><i class="fas fa-box"></i> {$productName|escape:'html'}</span>{/if}
                             {if $domain}<span class="vps-state-pill"><i class="fas fa-globe"></i> {$domain|escape:'html'}</span>{/if}
                             <span class="vps-state-pill">#{$serviceid|escape:'html'}</span>
-                            {if $locationMeta.short}<span class="vps-state-pill" style="display:inline-flex;align-items:center;gap:6px;">{$locationMeta.flag_svg} {$locationMeta.short|escape:'html'}</span>{/if}
+                            {if $locationMeta.short}<span class="vps-state-pill" style="display:inline-flex;align-items:center;gap:6px;">{$locationMeta.flag_svg nofilter} {$locationMeta.short|escape:'html'}</span>{/if}
                         </div>
                     </div>
                 </div>
@@ -2191,7 +2209,7 @@
                         <span>&bull;</span>
                         <span>{$vmInfo.template|default:'Linux'|escape:'html'}</span>
                         {if $vmInfo.location_short}
-                        <span class="vps-loc-badge" style="display:inline-flex;align-items:center;gap:6px;">{$vmInfo.location_flag_svg} {$vmInfo.location_short|escape:'html'}</span>
+                        <span class="vps-loc-badge" style="display:inline-flex;align-items:center;gap:6px;">{$vmInfo.location_flag_svg nofilter} {$vmInfo.location_short|escape:'html'}</span>
                         {/if}
                     </p>
                     
@@ -2264,15 +2282,15 @@
                                 </a>
                                 {/if}
                             </div>
-                            {if $configoptionsupgrade || $packagesupgrade}
+                            {if !empty($configoptionsupgrade) || !empty($packagesupgrade)}
                             <div class="vps-upgrade-controls">
-                            {if $configoptionsupgrade}
+                            {if !empty($configoptionsupgrade)}
                             <a href="{$WEB_ROOT}/upgrade.php?step=1&amp;type=configoptions&amp;id={$serviceid|escape:'url'}" class="vps-upgrade-btn">
                                 <i class="fas fa-sliders-h"></i>
                                 <span data-lang="upgrade_features">{$wlsLang.upgrade_features|default:'Upgrade Resources'|escape:'html'}</span>
                             </a>
                             {/if}
-                            {if $packagesupgrade}
+                            {if !empty($packagesupgrade)}
                             <a href="{$WEB_ROOT}/upgrade.php?step=1&amp;type=package&amp;id={$serviceid|escape:'url'}" class="vps-upgrade-btn">
                                 <i class="fas fa-box-open"></i>
                                 <span data-lang="upgrade_package">{$wlsLang.upgrade_package|default:'Upgrade Package'|escape:'html'}</span>
@@ -2640,23 +2658,23 @@
                                     </span>
                                     <span style="font-size:0.8rem;color:#64748b;">
                                         <i class="fas fa-microchip"></i> {$iface.model|default:'virtio'|escape:'html'}
-                                        &nbsp;|&nbsp;
-                                        <i class="fas fa-network-wired"></i> {$iface.bridge|default:'vmbr0'|escape:'html'}
                                     </span>
                                 </div>
                                 
                                 <div class="vps-ip-list">
                                     {if isset($iface.ip) && $iface.ip}
                                         {foreach from=$iface.ip item=ipData}
+                                        {assign var="wlsIpType" value=$ipData.type|default:'ipv4'}
+                                        {assign var="wlsIpAddr" value=$ipData.ipaddress|default:($ipData.ip|default:'')}
                                         <div class="vps-ip-card" style="background:white;border-radius:10px;margin-bottom:10px;border:1px solid #e5e7eb;overflow:hidden;">
-                                            <div style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:linear-gradient(135deg, {if $ipData.type == 'ipv6'}#8b5cf6, #7c3aed{else}#3b82f6, #1d4ed8{/if});color:white;">
-                                                <span style="font-family:monospace;font-size:0.95rem;font-weight:600;flex:1;">{$ipData.ipaddress|default:$ipData.ip|escape:'html'}</span>
-                                                <span style="background:rgba(255,255,255,0.2);padding:3px 8px;border-radius:4px;font-size:0.7rem;font-weight:600;text-transform:uppercase;">{$ipData.type|default:'ipv4'|escape:'html'}</span>
-                                                <button class="vps-access-btn" onclick="copyToClipboard('{$ipData.ipaddress|default:$ipData.ip|escape:'javascript'|escape:'html'}', this)" title="Copy IP" style="background:rgba(255,255,255,0.2);border:none;color:white;padding:5px 8px;border-radius:5px;cursor:pointer;">
+                                            <div style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:linear-gradient(135deg, {if $wlsIpType == 'ipv6'}#8b5cf6, #7c3aed{else}#3b82f6, #1d4ed8{/if});color:white;">
+                                                <span style="font-family:monospace;font-size:0.95rem;font-weight:600;flex:1;word-break:break-all;">{$wlsIpAddr|escape:'html'}</span>
+                                                <span style="background:rgba(255,255,255,0.2);padding:3px 8px;border-radius:4px;font-size:0.7rem;font-weight:600;text-transform:uppercase;">{$wlsIpType|escape:'html'}</span>
+                                                <button class="vps-access-btn" onclick="copyToClipboard('{$wlsIpAddr|escape:'javascript'|escape:'html'}', this)" title="Copy IP" style="background:rgba(255,255,255,0.2);border:none;color:white;padding:5px 8px;border-radius:5px;cursor:pointer;">
                                                     <i class="fas fa-copy"></i>
                                                 </button>
                                             </div>
-                                            <div style="padding:10px 14px;display:grid;grid-template-columns:repeat(3, 1fr);gap:8px;font-size:0.85rem;">
+                                            <div class="vps-ip-meta-grid" style="padding:10px 14px;display:grid;grid-template-columns:repeat(3, 1fr);gap:8px;font-size:0.85rem;">
                                                 <div>
                                                     <div style="font-size:0.7rem;color:#64748b;text-transform:uppercase;">Gateway</div>
                                                     <div style="font-family:monospace;color:#1e293b;">{$ipData.gateway|default:'-'|escape:'html'}</div>
@@ -2778,22 +2796,22 @@
                     <div id="storage-disks-list">
                         {if $vmInfo.storage_count > 0}
                             {foreach from=$vmInfo.storage key=diskKey item=disk}
-                            <div class="vps-disk-item" style="background:#f8fafc;border-radius:12px;padding:20px;margin-bottom:15px;border-left:4px solid {if $disk.bootable}#6366f1{else}#10b981{/if};">
+                            <div class="vps-disk-item" style="background:#f8fafc;border-radius:12px;padding:20px;margin-bottom:15px;border-left:4px solid {if !empty($disk.bootable)}#6366f1{else}#10b981{/if};">
                                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:15px;">
                                     <div style="display:flex;align-items:center;gap:12px;">
-                                        <div style="width:48px;height:48px;background:linear-gradient(135deg, {if $disk.bootable}#6366f1, #4f46e5{else}#10b981, #059669{/if});border-radius:12px;display:flex;align-items:center;justify-content:center;">
-                                            <i class="fas fa-{if $disk.cdrom}compact-disc{else}hdd{/if}" style="color:white;font-size:1.3rem;"></i>
+                                        <div style="width:48px;height:48px;background:linear-gradient(135deg, {if !empty($disk.bootable)}#6366f1, #4f46e5{else}#10b981, #059669{/if});border-radius:12px;display:flex;align-items:center;justify-content:center;">
+                                            <i class="fas fa-{if !empty($disk.cdrom)}compact-disc{else}hdd{/if}" style="color:white;font-size:1.3rem;"></i>
                                         </div>
                                         <div>
                                             <div style="font-weight:600;font-size:1.1rem;color:#1e293b;">
                                                 {$disk.name|default:$diskKey|escape:'html'}
-                                                {if $disk.bootable}
+                                                {if !empty($disk.bootable)}
                                                 <span data-lang="boot_disk" style="margin-left:8px;padding:3px 10px;background:#6366f1;color:white;border-radius:15px;font-size:0.7rem;font-weight:600;">{$wlsLang.boot_disk|default:'Boot Disk'|escape:'html'}</span>
                                                 {/if}
-                                                {if $disk.cdrom}
+                                                {if !empty($disk.cdrom)}
                                                 <span style="margin-left:8px;padding:3px 10px;background:#f59e0b;color:white;border-radius:15px;font-size:0.7rem;font-weight:600;">CD-ROM</span>
                                                 {/if}
-                                                {if $disk.cloudinit}
+                                                {if !empty($disk.cloudinit)}
                                                 <span style="margin-left:8px;padding:3px 10px;background:#06b6d4;color:white;border-radius:15px;font-size:0.7rem;font-weight:600;">CloudInit</span>
                                                 {/if}
                                             </div>
@@ -2811,13 +2829,13 @@
                                     <div>
                                         <div style="font-size:0.7rem;color:#64748b;text-transform:uppercase;margin-bottom:4px;" data-lang="disk_zone">{$wlsLang.disk_zone|default:'Zone'|escape:'html'}</div>
                                         <div style="font-weight:600;color:#1e293b;">
-                                            <i class="fas fa-server" style="color:#6366f1;margin-right:6px;"></i>{$disk.zone|default:'Standard'|escape:'html'}
+                                            <i class="fas fa-server" style="color:#6366f1;margin-right:6px;"></i>{$disk.zone|default:'NVMe'|escape:'html'}
                                         </div>
                                     </div>
                                     <div>
                                         <div style="font-size:0.7rem;color:#64748b;text-transform:uppercase;margin-bottom:4px;" data-lang="storage">{$wlsLang.storage|default:'Storage'|escape:'html'}</div>
                                         <div style="font-weight:600;color:#1e293b;">
-                                            <i class="fas fa-database" style="color:#10b981;margin-right:6px;"></i>{$disk.storage|default:'default'|escape:'html'}
+                                            <i class="fas fa-database" style="color:#10b981;margin-right:6px;"></i>{$wlsLang.nvme_ssd|default:'NVMe SSD'|escape:'html'}
                                         </div>
                                     </div>
                                     <div>
@@ -2827,7 +2845,7 @@
                                     <div>
                                         <div style="font-size:0.7rem;color:#64748b;text-transform:uppercase;margin-bottom:4px;" data-lang="status">{$wlsLang.status|default:'Status'|escape:'html'}</div>
                                         <div>
-                                            {if $disk.locked}
+                                            {if !empty($disk.locked)}
                                             <span style="padding:4px 10px;background:#3b82f6;color:white;border-radius:15px;font-size:0.75rem;font-weight:600;">
                                                 <i class="fas fa-shield-alt"></i> <span data-lang="protected_disk">{$wlsLang.protected_disk|default:'Protected'|escape:'html'}</span>
                                             </span>
@@ -2839,12 +2857,6 @@
                                         </div>
                                     </div>
                                 </div>
-                                
-                                {if $disk.volid}
-                                <div style="margin-top:12px;padding-top:12px;border-top:1px solid #e5e7eb;font-size:0.8rem;color:#64748b;">
-                                    <i class="fas fa-fingerprint"></i> Volume ID: <span style="font-family:monospace;">{$disk.volid|escape:'html'}</span>
-                                </div>
-                                {/if}
                             </div>
                             {/foreach}
                         {else}
@@ -2931,7 +2943,7 @@
                         {if $vmInfo.location_short}
                         <div class="vps-info-item">
                             <span class="vps-info-label" data-lang="location_label">{$wlsLang.location_label|default:'Location'|escape:'html'}</span>
-                            <span class="vps-info-value" style="display:inline-flex;align-items:center;gap:6px;">{$vmInfo.location_flag_svg} {$vmInfo.location_short|escape:'html'}</span>
+                            <span class="vps-info-value" style="display:inline-flex;align-items:center;gap:6px;">{$vmInfo.location_flag_svg nofilter} {$vmInfo.location_short|escape:'html'}</span>
                         </div>
                         {/if}
                         {if $vmInfo.last_sync}
@@ -3096,7 +3108,7 @@
                                 return;
                             }
                             if (manual) {
-                                showNotification(wlsT('prov_still_working') || 'Still provisioning...', 'info');
+                                showNotification(wlsT('prov_still_working', 'Still provisioning...'), 'info');
                             }
                         }
                     }
@@ -3402,7 +3414,7 @@
                         if (nodes[i].id !== 'rebuild-btn') {
                             nodes[i].removeAttribute('disabled');
                         } else {
-                            updateRebuildButtonState();
+                            checkRebuildButton();
                         }
                     }
                 }
@@ -3968,14 +3980,14 @@
             
             var hostname = input.value.trim();
             if (!hostname) {
-                showNotification('Please enter a hostname', 'error');
+                showNotification(wlsT('enter_hostname', 'Please enter a hostname'), 'error');
                 return;
             }
             
              
             var hostnameRegex = /^[a-zA-Z0-9](?:[a-zA-Z0-9\-\.]{ldelim}0,251{rdelim}[a-zA-Z0-9])?$/;
             if (!hostnameRegex.test(hostname) || hostname.indexOf('..') !== -1) {
-                showNotification(wlsT('hostname_help') || 'Invalid hostname format.', 'error');
+                showNotification(wlsT('hostname_help', 'Invalid hostname format.'), 'error');
                 return;
             }
             
@@ -4070,13 +4082,13 @@
                             return;
                         }
                         if (response.success) {
-                            showNotification(wlsT('refreshSuccess') || 'Data synchronized successfully', 'success');
+                            showNotification(wlsT('refreshSuccess', 'Data synchronized successfully'), 'success');
                             setTimeout(function() { location.reload(); }, 1000);
                         } else {
-                            showNotification(response.error || wlsT('sync_failed'), 'error');
+                            showNotification(response.error || wlsT('sync_failed', 'Failed to sync data'), 'error');
                         }
                     } else {
-                        showNotification(wlsT('sync_failed') || 'Failed to sync data', 'error');
+                        showNotification(wlsT('sync_failed', 'Failed to sync data'), 'error');
                     }
                 }
             };

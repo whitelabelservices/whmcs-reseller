@@ -108,89 +108,59 @@ add_hook('AfterCronJob', 1, function($vars) {
         return;
     }
 
-    try {
-         
-        WLS_debugLog("Debug - AfterCronJob triggered from hooks.php");
-
-         
-        if (function_exists('WhiteLabelServices_ProcessQueue')) {
-            $processedQueue = WhiteLabelServices_ProcessQueue();
-            if ($processedQueue > 0) {
-                WLS_debugLog("Debug - Processed " . $processedQueue . " queue tasks");
+    $runCronStep = function ($label, callable $fn) {
+        try {
+            $res = $fn();
+            if (is_numeric($res) && (int) $res > 0 && function_exists('WLS_debugLog')) {
+                WLS_debugLog("Debug - Cron {$label}: processed {$res}");
+            }
+        } catch (Throwable $e) {
+            if (function_exists('WLS_debugLog')) {
+                WLS_debugLog("Error in AfterCronJob [{$label}]: " . $e->getMessage());
             }
         }
+    };
 
-         
-        if (function_exists('WhiteLabelServices_ProcessPendingVMChecks')) {
-            $vmChecks = WhiteLabelServices_ProcessPendingVMChecks();
-            if ($vmChecks > 0) {
-                WLS_debugLog("Debug - Processed " . $vmChecks . " pending VM status checks");
-            }
-        }
+    WLS_debugLog("Debug - AfterCronJob triggered from hooks.php");
 
-         
-        if (function_exists('WhiteLabelServices_ProcessPendingOrders')) {
-            $processedPending = WhiteLabelServices_ProcessPendingOrders();
-            if ($processedPending > 0) {
-                WLS_debugLog("Debug - Processed " . $processedPending . " pending orders");
-            }
-        }
-
-         
-        if (function_exists('WhiteLabelServices_SyncAllVMData')) {
-            $syncedCount = WhiteLabelServices_SyncAllVMData();
-            if ($syncedCount > 0) {
-                WLS_debugLog("Debug - Synced " . $syncedCount . " VM(s)");
-            }
-        }
-
-         
-        if (function_exists('WhiteLabelServices_ProcessUpdateTasks')) {
-            $updateTasks = WhiteLabelServices_ProcessUpdateTasks();
-            if ($updateTasks > 0) {
-                WLS_debugLog("Debug - Processed " . $updateTasks . " update tasks (invoice paid -> API)");
-            }
-        }
-
-         
-        if (function_exists('WhiteLabelServices_ProcessUpgradeTasks')) {
-            $upgradeTasks = WhiteLabelServices_ProcessUpgradeTasks();
-            if ($upgradeTasks > 0) {
-                WLS_debugLog("Debug - Processed " . $upgradeTasks . " upgrade tasks");
-            }
-        }
-
-         
-        if (function_exists('WhiteLabelServices_ProcessTicketTasks')) {
-            $ticketTasks = WhiteLabelServices_ProcessTicketTasks();
-            if ($ticketTasks > 0) {
-                WLS_debugLog("Debug - Processed " . $ticketTasks . " ticket tasks (portal API)");
-            }
-        }
-
-         
-        if (function_exists('WhiteLabelServices_ProcessCancelTasks')) {
-            $cancelTasks = WhiteLabelServices_ProcessCancelTasks();
-            if ($cancelTasks > 0) {
-                WLS_debugLog("Debug - Processed " . $cancelTasks . " cancel tasks (portal API)");
-            }
-        }
-
+    // 1. Record heartbeat immediately so health check always reflects active cron
+    $runCronStep('CronHeartbeat', function () {
         if (function_exists('WhiteLabelServices_RecordCronHeartbeat')) {
             WhiteLabelServices_RecordCronHeartbeat();
         }
+    });
 
+    // 2. Fast & critical operational queues (isolated per task)
+    $runCronStep('ModuleQueue', function () {
+        return function_exists('WhiteLabelServices_ProcessQueue') ? WhiteLabelServices_ProcessQueue() : 0;
+    });
+    $runCronStep('PendingVMChecks', function () {
+        return function_exists('WhiteLabelServices_ProcessPendingVMChecks') ? WhiteLabelServices_ProcessPendingVMChecks() : 0;
+    });
+    $runCronStep('UpgradeTasks', function () {
+        return function_exists('WhiteLabelServices_ProcessUpgradeTasks') ? WhiteLabelServices_ProcessUpgradeTasks() : 0;
+    });
+    $runCronStep('UpdateTasks', function () {
+        return function_exists('WhiteLabelServices_ProcessUpdateTasks') ? WhiteLabelServices_ProcessUpdateTasks() : 0;
+    });
+    $runCronStep('TicketTasks', function () {
+        return function_exists('WhiteLabelServices_ProcessTicketTasks') ? WhiteLabelServices_ProcessTicketTasks() : 0;
+    });
+    $runCronStep('CancelTasks', function () {
+        return function_exists('WhiteLabelServices_ProcessCancelTasks') ? WhiteLabelServices_ProcessCancelTasks() : 0;
+    });
+    $runCronStep('LowBalanceAlert', function () {
         if (function_exists('WhiteLabelServices_CheckLowBalanceAlert')) {
             WhiteLabelServices_CheckLowBalanceAlert();
         }
+    });
 
-        WLS_debugLog("Debug - AfterCronJob completed in hooks.php");
+    // 3. Batch-capped VM sync runs last so it can never starve critical queues
+    $runCronStep('SyncAllVMData', function () {
+        return function_exists('WhiteLabelServices_SyncAllVMData') ? WhiteLabelServices_SyncAllVMData() : 0;
+    });
 
-    } catch (Exception $e) {
-        if (function_exists('WLS_debugLog')) {
-            WLS_debugLog("Error in AfterCronJob hook (hooks.php): " . $e->getMessage());
-        }
-    }
+    WLS_debugLog("Debug - AfterCronJob completed in hooks.php");
 });
  
 

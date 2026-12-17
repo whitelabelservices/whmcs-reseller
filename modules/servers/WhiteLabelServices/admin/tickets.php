@@ -410,31 +410,43 @@ function sendReply() {
 
 function createTicket() {
     var dept = $("#newDept").val();
-    var subj = $("#newSubj").val();
-    var msg = $("#newMsg").val();
-    if(!dept || !subj || !msg) return;
-    
+    var subj = $("#newSubj").val().trim();
+    var msg = $("#newMsg").val().trim();
+    if (!dept || !subj || !msg) {
+        if (typeof window.wlsToast === "function") window.wlsToast(lang.error || "Please fill all fields", "error");
+        return;
+    }
+    var $btn = $("#newTicketModal button.btn-submit, #newTicketModal button[onclick*='createTicket']").first();
+    var origHtml = $btn.html();
+    $btn.prop("disabled", true).html('<i class="fas fa-spinner fa-spin"></i>');
+
     $.post("ajax/tickets.php", {action:"create",dept_id:dept,subject:subj,message:msg}, function(d) {
-        if(d.status=="success") { 
-            closeNewTicketModal(); 
+        $btn.prop("disabled", false).html(origHtml);
+        if(d.status=="success") {
+            closeNewTicketModal();
             $("#newSubj, #newMsg").val("");
-            loadTickets(); 
+            loadTickets();
+            if (typeof window.wlsToast === "function") window.wlsToast(d.message || "Ticket created", "success");
         } else {
-            alert(d.message || "Error");
+            if (typeof window.wlsToast === "function") window.wlsToast(d.message || "Error", "error");
+            else alert(d.message || "Error");
         }
     }, "json").fail(function() {
-        alert("Connection error");
+        $btn.prop("disabled", false).html(origHtml);
+        if (typeof window.wlsToast === "function") window.wlsToast("Connection error", "error");
+        else alert("Connection error");
     });
 }
 
 function closeTicket() {
     if(!activeId) return;
     if(!confirm(lang.confirm_close)) return;
-    
+
     var btn = $("#closeTicketBtn");
     btn.prop("disabled", true).html('<i class="fas fa-spinner fa-spin"></i>');
-    
+
     $.post("ajax/tickets.php", {action:"close", id:activeId}, function(d) {
+        btn.prop("disabled", false).html('<i class="fas fa-times-circle"></i> ' + wlsEsc(lang.close_ticket));
         if(d.status=="success") {
             activeStatus = "Closed";
             $("#replyArea").hide();
@@ -442,13 +454,15 @@ function closeTicket() {
             $("#closeTicketBtn").hide();
             $("#chatStatus").attr("class", "ticket-status status-closed").text("Closed");
             loadTickets();
+            if (typeof window.wlsToast === "function") window.wlsToast("Ticket closed", "success");
         } else {
-            alert(d.message || "Error");
-            btn.prop("disabled", false).html('<i class="fas fa-times-circle"></i> ' + lang.close_ticket);
+            if (typeof window.wlsToast === "function") window.wlsToast(d.message || "Error", "error");
+            else alert(d.message || "Error");
         }
     }, "json").fail(function() {
-        btn.prop("disabled", false).html('<i class="fas fa-times-circle"></i> ' + lang.close_ticket);
-        alert("Connection error");
+        btn.prop("disabled", false).html('<i class="fas fa-times-circle"></i> ' + wlsEsc(lang.close_ticket));
+        if (typeof window.wlsToast === "function") window.wlsToast("Connection error", "error");
+        else alert("Connection error");
     });
 }
 

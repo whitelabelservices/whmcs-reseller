@@ -14,10 +14,23 @@ function wls_get_sidebar_counts() {
             return $counts;
         }
         if (Capsule::schema()->hasTable('mod_wls_vps')) {
-            $counts['linked_services'] = (int) Capsule::table('mod_wls_vps')
-                ->whereNotNull('wls_service_id')
-                ->where('wls_service_id', '!=', '')
-                ->where('vm_status', '!=', 'terminated')
+            // Count only stuck/incomplete provisioning records (matching linked_services.php)
+            $counts['linked_services'] = (int) Capsule::table('mod_wls_vps as v')
+                ->leftJoin('tblhosting as h', 'h.id', '=', 'v.id')
+                ->whereNotNull('v.wls_service_id')
+                ->where('v.wls_service_id', '!=', '')
+                ->where(function ($q) {
+                    $q->whereNull('h.domainstatus')
+                      ->orWhereNotIn('h.domainstatus', ['Terminated', 'Cancelled', 'Fraud']);
+                })
+                ->where(function ($q) {
+                    $q->whereNull('v.vm_built')
+                      ->orWhere('v.vm_built', 0)
+                      ->orWhereNull('v.wls_vm_id')
+                      ->orWhere('v.wls_vm_id', '')
+                      ->orWhereNull('v.vm_status')
+                      ->orWhereIn('v.vm_status', ['', 'pending', 'creating', 'provisioning', 'unknown']);
+                })
                 ->count();
         }
         if (Capsule::schema()->hasTable('mod_wls_ticket_tasks')) {
@@ -212,11 +225,15 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
         </div>
 
         <div class="wls-sidebar-footer">
+            <?php
+            $qsTr = http_build_query(array_merge($_GET, ['lang' => 'tr']));
+            $qsEn = http_build_query(array_merge($_GET, ['lang' => 'en']));
+            ?>
             <div class="wls-lang-bar">
                 <span class="wls-lang-bar-label"><?= $e($t['lang_label']) ?></span>
                 <div class="wls-lang-pills">
-                    <a href="?lang=tr" class="<?= $lang === 'tr' ? 'active' : '' ?>">TR</a>
-                    <a href="?lang=en" class="<?= $lang === 'en' ? 'active' : '' ?>">EN</a>
+                    <a href="?<?= $e($qsTr) ?>" class="<?= $lang === 'tr' ? 'active' : '' ?>">TR</a>
+                    <a href="?<?= $e($qsEn) ?>" class="<?= $lang === 'en' ? 'active' : '' ?>">EN</a>
                 </div>
             </div>
             <a href="<?= $e($adminIndexUrl) ?>" class="wls-back-link">
@@ -529,8 +546,7 @@ function wls_flag_svg($code, $size = 'sm') {
             . '</g></svg>';
     }
     return '<svg class="' . $cls . '" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 24" aria-label="Global" role="img">'
-        . '<defs><linearGradient id="wlsGlobeGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4F46E5"/><stop offset="100%" stop-color="#06B6D4"/></linearGradient></defs>'
-        . '<rect width="36" height="24" fill="url(#wlsGlobeGrad)"/>'
+        . '<rect width="36" height="24" fill="#4F46E5"/>'
         . '<circle cx="18" cy="12" r="7.5" fill="none" stroke="#FFFFFF" stroke-width="1.4" opacity="0.95"/>'
         . '<ellipse cx="18" cy="12" rx="3.8" ry="7.5" fill="none" stroke="#FFFFFF" stroke-width="1.2" opacity="0.9"/>'
         . '<line x1="10.8" y1="9.5" x2="25.2" y2="9.5" stroke="#FFFFFF" stroke-width="1.15" opacity="0.9"/>'

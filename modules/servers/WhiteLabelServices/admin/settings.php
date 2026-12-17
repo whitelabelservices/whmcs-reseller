@@ -280,7 +280,7 @@ $t = [
                             <label for="low_balance_threshold"><?= wls_e($t['low_balance_threshold']) ?></label>
                             <input type="number" id="low_balance_threshold" name="low_balance_threshold"
                                    value="<?= wls_e((string) $currentLowBalanceThreshold) ?>"
-                                   min="0" max="100000" step="1" class="wls-tabular">
+                                   min="0" max="100000" step="0.01" class="wls-tabular">
                             <div class="hint"><?= wls_e($t['low_balance_desc']) ?></div>
                         </div>
                     </div>

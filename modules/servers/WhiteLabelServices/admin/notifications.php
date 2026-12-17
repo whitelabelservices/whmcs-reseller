@@ -359,17 +359,20 @@ function filterNotifications(filter) {
 
 function markAsRead(id) {
     $.post("ajax/notifications.php", {action: "ack", id: id}, function(d) {
-        if(d.status == "success") {
+        if(d && d.status == "success") {
             allNotifications = allNotifications.map(function(n) {
-                if(n.id == id) n.seen = 1;
+                if(String(n.id) === String(id)) n.seen = 1;
                 return n;
             });
-            updateNotificationCounts();
-            $("#notif-" + id).removeClass("unread").addClass("read");
-            $("#notif-" + id + " .wls-badge").removeClass("wls-badge-info").addClass("wls-badge-success").text(lang.read_label);
-            $("#notif-" + id + " .btn-mark-read").remove();
+            renderNotifications();
+        } else if (typeof window.wlsToast === "function") {
+            window.wlsToast((d && d.message) ? d.message : "Action failed", "error");
         }
-    }, "json");
+    }, "json").fail(function() {
+        if (typeof window.wlsToast === "function") {
+            window.wlsToast("Connection error", "error");
+        }
+    });
 }
 
 function markAllAsRead() {

@@ -13,39 +13,55 @@ function wls_require_module() {
     }
     $moduleFile = dirname(__DIR__) . '/WhiteLabelServices.php';
     if (!is_file($moduleFile)) {
-        throw new Exception('WhiteLabelServices module not found');
+        throw new Exception('Server module unavailable');
     }
     require_once $moduleFile;
     $loaded = true;
 }
 
 function wls_resolve_authenticated_client_id() {
-    // WHMCS 8.x+ CurrentUser API with sub-user permission enforcement
+    // WHMCS 8.x/9.x CurrentUser API with fail-closed sub-user permission enforcement
     if (class_exists('\WHMCS\Authentication\CurrentUser')) {
-        try {
-            $currentUser = new \WHMCS\Authentication\CurrentUser();
-            $client = $currentUser->client();
-            if ($client && !empty($client->id)) {
-                $user = $currentUser->user();
-                if ($user) {
-                    $allowed = true;
-                    if (method_exists($currentUser, 'hasPermission')) {
-                        $allowed = (bool) $currentUser->hasPermission('manageproducts');
-                    } elseif (method_exists($user, 'hasPermission')) {
-                        $allowed = (bool) $user->hasPermission('manageproducts');
-                    }
-                    if (!$allowed) {
-                        throw new Exception('Insufficient permissions to manage products');
+        $currentUser = new \WHMCS\Authentication\CurrentUser();
+        $client = $currentUser->client();
+        if (!$client || empty($client->id)) {
+            throw new Exception('Authentication required');
+        }
+        $user = $currentUser->user();
+        if ($user) {
+            $allowed = false;
+            if (method_exists($user, 'isOwner') && $user->isOwner($client)) {
+                $allowed = true;
+            } elseif (method_exists($user, 'getClientsByPermission')) {
+                $permitted = $user->getClientsByPermission('manageproducts');
+                if (is_object($permitted) && method_exists($permitted, 'contains')) {
+                    $allowed = (bool) $permitted->contains('id', $client->id);
+                } elseif (is_iterable($permitted)) {
+                    foreach ($permitted as $pClient) {
+                        if ((int) ($pClient->id ?? 0) === (int) $client->id) {
+                            $allowed = true;
+                            break;
+                        }
                     }
                 }
-                return (int) $client->id;
+            } else {
+                $pivot = Capsule::table('tblusers_clients')
+                    ->where('auth_user_id', (int) ($user->id ?? 0))
+                    ->where('client_id', (int) $client->id)
+                    ->first();
+                if ($pivot) {
+                    $perms = array_map('trim', explode(',', (string) ($pivot->permissions ?? '')));
+                    $allowed = ((int) ($pivot->owner ?? 0) === 1) || in_array('manageproducts', $perms, true);
+                }
             }
-        } catch (Exception $e) {
-            if (stripos($e->getMessage(), 'permission') !== false) {
-                throw $e;
+            if (!$allowed) {
+                throw new Exception('Insufficient permissions to manage products');
             }
-        } catch (Throwable $e) {
+        } elseif (!method_exists($currentUser, 'isMasqueradingAdmin') || !$currentUser->isMasqueradingAdmin()) {
+            // No authenticated user object and not an admin masquerading as client -> fail closed
+            throw new Exception('Authentication required');
         }
+        return (int) $client->id;
     }
 
     // WHMCS 7.x fallback: session uid + sub-account contact permission check
@@ -100,7 +116,7 @@ function wls_assert_client_owns_wls_service($serviceId, $requireActive = true) {
         ->first();
 
     if (!$product || $product->servertype !== 'WhiteLabelServices') {
-        throw new Exception('This is not a WhiteLabelServices service');
+        throw new Exception('Service is not managed by this module');
     }
 
     if ($requireActive && strtolower((string) ($service->domainstatus ?? '')) !== 'active') {

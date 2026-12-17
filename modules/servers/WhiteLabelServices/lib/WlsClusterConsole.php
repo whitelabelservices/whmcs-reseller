@@ -593,22 +593,10 @@ class WlsClusterConsole {
         } catch (Throwable $e) {
         }
 
-        $redirectBase = trim((string) ($matchedCluster['redirect_url'] ?? ''));
         $apiHost = trim((string) $matchedCluster['api_host']);
         $apiPort = (int) ($matchedCluster['api_port'] ?? 443);
-
-        if ($redirectBase !== '') {
-            $redirectUrl = rtrim($redirectBase, '?&')
-                . '?ticket=' . rawurlencode($ticket)
-                . '&vmid=' . $vmid
-                . '&node=' . rawurlencode($node);
-        } else {
-            $portPart = ($apiPort === 443) ? '' : (':' . $apiPort);
-            $redirectUrl = 'https://' . $apiHost . $portPart
-                . '/?console=kvm&novnc=1&vmid=' . $vmid
-                . '&node=' . rawurlencode($node)
-                . '&resize=scale';
-        }
+        // Never emit ticket-bearing redirect URLs to end-user browsers
+        $redirectUrl = '';
 
         if (function_exists('WLS_debugLog')) {
             WLS_debugLog('Console resolved: service=' . $serviceId . ' cluster=' . ($matchedCluster['id'] ?? $apiHost) . ' node=' . $node . ' vmid=' . $vmid . ' user=' . $pveUser);

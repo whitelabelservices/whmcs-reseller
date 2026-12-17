@@ -81,7 +81,7 @@ $t = [
     'preview_name' => $lang === 'tr' ? 'WHMCS İsim Önizleme' : 'WHMCS Name Preview',
     'below_cost' => $lang === 'tr' ? 'Zararda' : 'Below Cost',
     'low_margin' => $lang === 'tr' ? 'Düşük Marj' : 'Low Margin',
-    'margin_warn_banner' => $lang === 'tr' ? 'adet kurulu ürününüz güncel WLS maliyetinin altında (zararda) satılıyor! "Hesapla" ile kâr marjınızı koruyabilirsiniz.' : 'installed product(s) are currently priced below live WLS cost! Use "Calculate" to protect your profit margin.',
+    'margin_warn_banner' => $lang === 'tr' ? 'adet kurulu ürününüz güncel WLS maliyetinin altında (zararda) satılıyor! "Marj Uygula" ile kâr marjınızı koruyabilirsiniz.' : 'installed product(s) are currently priced below live WLS cost! Use "Apply Margin" to protect your profit margin.',
 ];
 
 $extraStyles = '
@@ -577,8 +577,9 @@ var state = {
 };
 
 $(document).ready(function() {
-    loadCategories();
-    loadProducts();
+    loadCategories(function() {
+        loadProducts();
+    });
 });
 
 function showToast(msg, type) {
@@ -605,9 +606,12 @@ function syncMarginInputs(source) {
     }
 }
 
-function loadCategories() {
+function loadCategories(doneCb) {
     $.post("ajax/pricing.php", {action: "get_categories"}, function(d) {
-        if (d.status !== "success" || !d.categories || !d.categories.categories) return;
+        if (d.status !== "success" || !d.categories || !d.categories.categories) {
+            if (typeof doneCb === "function") doneCb();
+            return;
+        }
         var $sel = $("#categoryFilter");
         var currentVal = $sel.val();
         var html = '';
@@ -623,7 +627,10 @@ function loadCategories() {
             $sel.html(html);
             if (currentVal) $sel.val(currentVal);
         }
-    }, "json");
+        if (typeof doneCb === "function") doneCb();
+    }, "json").fail(function() {
+        if (typeof doneCb === "function") doneCb();
+    });
 }
 
 function populateGroupModeSelect(groups) {
@@ -824,7 +831,7 @@ function renderUnmatched() {
     $("#selectAllUnmatched").prop("checked", false);
 
     if (list.length === 0) {
-        $("#unmatchedTable tbody").html('<tr><td colspan="8" class="empty-state"><i class="fas fa-check-circle" style="color:#4ade80;"></i><p>' + wlsEsc(lang.all_matched) + '</p></td></tr>');
+        $("#unmatchedTable tbody").html('<tr><td colspan="8" class="empty-state"><i class="fas fa-check-circle" style="color:var(--wls-emerald);"></i><p>' + wlsEsc(lang.all_matched) + '</p></td></tr>');
         return;
     }
 
@@ -837,12 +844,12 @@ function renderUnmatched() {
         var checked = state.selectedIds[String(p.wls_id)] ? ' checked' : '';
         html += '<tr id="unmatched-row-' + wlsEsc(p.wls_id) + '">';
         html += '<td><input type="checkbox" class="js-unmatched-chk" data-wls-id="' + wlsEsc(p.wls_id) + '"' + checked + '></td>';
-        html += '<td><strong style="color:#60a5fa;">#' + wlsEsc(p.wls_id) + '</strong></td>';
+        html += '<td><strong style="color:var(--wls-accent-text);">#' + wlsEsc(p.wls_id) + '</strong></td>';
         html += '<td><div class="product-name">' + wlsEsc(previewName) + '</div>' + (previewName !== p.wls_name ? '<div class="product-sub">WLS: ' + wlsEsc(p.wls_name) + '</div>' : '') + '</td>';
         html += '<td>' + renderLocPill(p.location_code, p.wls_location, p.location_flag) + '</td>';
-        html += '<td>' + (renderSpecTags(p.specs) || '<span style="color:#64748b;font-size:0.78rem;">' + wlsEsc(p.series || '-') + '</span>') + '</td>';
-        html += '<td><strong style="color:#4ade80;">' + cost.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small></td>';
-        html += '<td><strong style="color:#e2e8f0;">' + sell + '</strong> <small style="color:#94a3b8;">' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small></td>';
+        html += '<td>' + (renderSpecTags(p.specs) || '<span style="color:var(--wls-text-muted);font-size:0.78rem;">' + wlsEsc(p.series || '-') + '</span>') + '</td>';
+        html += '<td><strong style="color:var(--wls-emerald);">' + cost.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small></td>';
+        html += '<td><strong style="color:var(--wls-text);">' + sell + '</strong> <small style="color:var(--wls-text-muted);">' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small></td>';
         html += '<td><button type="button" class="btn-create js-create-product" data-wls-id="' + wlsEsc(p.wls_id) + '" data-wls-name="' + wlsEsc(p.wls_name) + '"><i class="fas fa-plus"></i> ' + wlsEsc(lang.create_product) + '</button></td>';
         html += '</tr>';
     });
@@ -967,19 +974,20 @@ function bulkImportSelected() {
             if (d.status === "success") {
                 okCount++;
                 $rowBtn.html('<i class="fas fa-check"></i> ' + wlsEsc(lang.imported_badge));
-                $("#bulkProgressLog").append('<div style="color:#4ade80;">&#10003; #' + wlsEsc(item.wls_id) + ' ' + wlsEsc(item.wls_name) + ' &rarr; ' + wlsEsc(d.group_name || '') + '</div>');
+                $("#bulkProgressLog").append('<div style="color:var(--wls-emerald);">&#10003; #' + wlsEsc(item.wls_id) + ' ' + wlsEsc(item.wls_name) + ' &rarr; ' + wlsEsc(d.group_name || '') + '</div>');
             } else {
                 failCount++;
                 $rowBtn.prop("disabled", false).html('<i class="fas fa-plus"></i> ' + wlsEsc(lang.create_product));
-                $("#bulkProgressLog").append('<div style="color:#f87171;">&#10007; #' + wlsEsc(item.wls_id) + ': ' + wlsEsc(d.message || 'Error') + '</div>');
+                $("#bulkProgressLog").append('<div style="color:var(--wls-rose);">&#10007; #' + wlsEsc(item.wls_id) + ': ' + wlsEsc(d.message || 'Error') + '</div>');
             }
             $("#bulkProgressLog").scrollTop($("#bulkProgressLog")[0].scrollHeight);
             runNext();
         }, "json").fail(function() {
             done++;
             failCount++;
+            $rowBtn.prop("disabled", false).html('<i class="fas fa-plus"></i> ' + wlsEsc(lang.create_product));
             $("#bulkProgressBar").css("width", Math.round((done / total) * 100) + "%");
-            $("#bulkProgressLog").append('<div style="color:#f87171;">&#10007; #' + wlsEsc(item.wls_id) + ': Network error</div>');
+            $("#bulkProgressLog").append('<div style="color:var(--wls-rose);">&#10007; #' + wlsEsc(item.wls_id) + ': Network error</div>');
             runNext();
         });
     }

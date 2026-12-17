@@ -249,6 +249,21 @@ try {
             ->all();
 
         $linkedPortalIds = [];
+        // Load ALL linked WLS IDs across the entire mod_wls_vps table (not just the paginated 300 rows)
+        // so resellers with 300+ services never get false orphan flags
+        if (Capsule::schema()->hasTable('mod_wls_vps')) {
+            $allLinkedRaw = Capsule::table('mod_wls_vps')
+                ->whereNotNull('wls_service_id')
+                ->where('wls_service_id', '!=', '')
+                ->pluck('wls_service_id');
+            $allLinkedList = is_array($allLinkedRaw) ? $allLinkedRaw : (is_object($allLinkedRaw) && method_exists($allLinkedRaw, 'all') ? $allLinkedRaw->all() : []);
+            foreach ($allLinkedList as $lid) {
+                $lidStr = trim((string) $lid);
+                if ($lidStr !== '') {
+                    $linkedPortalIds[$lidStr] = true;
+                }
+            }
+        }
         $items = [];
         $summary = [
             'total_whmcs' => count($hostingRows),
@@ -486,9 +501,12 @@ try {
         }
         $res = WhiteLabelServices_check_vm_status(['serviceid' => $serviceId]);
         $ok = ($res === 'success' || $res === true || (is_array($res) && !empty($res['success'])));
-        $msg = is_string($res) ? $res : (is_array($res) && !empty($res['message']) ? (string) $res['message'] : ($ok ? 'Provisioning check executed.' : 'Check completed.'));
+        $msg = is_string($res) ? $res : (is_array($res) && !empty($res['message']) ? (string) $res['message'] : ($ok ? 'Provisioning check executed.' : 'Provisioning check failed.'));
+        if (class_exists('WlsAuditLog')) {
+            WlsAuditLog::record($serviceId, 'check_provision', $ok ? 'ok' : 'error', $msg);
+        }
         echo json_encode([
-            'status' => 'success',
+            'status' => $ok ? 'success' : 'error',
             'message' => $msg,
         ]);
         exit;
@@ -502,9 +520,14 @@ try {
             exit;
         }
 
-        $hosting = Capsule::table('tblhosting')->where('id', $serviceId)->first();
+        $hosting = Capsule::table('tblhosting as h')
+            ->join('tblproducts as p', 'p.id', '=', 'h.packageid')
+            ->where('h.id', $serviceId)
+            ->where('p.servertype', 'WhiteLabelServices')
+            ->select('h.*')
+            ->first();
         if (!$hosting) {
-            echo json_encode(['status' => 'error', 'message' => 'WHMCS service not found.']);
+            echo json_encode(['status' => 'error', 'message' => 'WhiteLabelServices WHMCS service not found.']);
             exit;
         }
 

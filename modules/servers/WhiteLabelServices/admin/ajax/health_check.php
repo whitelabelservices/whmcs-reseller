@@ -18,6 +18,9 @@ header('Cache-Control: no-store, no-cache, must-revalidate, private');
 
 wls_require_admin(true);
 wls_require_admin_csrf(true);
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 
 $modulePath = dirname(__DIR__, 2) . '/WhiteLabelServices.php';
 if (is_file($modulePath) && !function_exists('WhiteLabelServices_MetaData')) {
@@ -185,7 +188,7 @@ if ($httpH === 200 && is_array($decH) && !empty($decH['ok'])) {
     ];
 }
 
-// 6. Optional Custom Console CNAME Check
+// 6. Optional Custom Console CNAME Check (SSRF-hardened with public-IP & DNS pin validation)
 $customDomain = WlsClusterConsole::getConsoleCustomDomain();
 if ($customDomain === '') {
     $checks[] = [
@@ -195,39 +198,102 @@ if ($customDomain === '') {
         'detail' => 'Using built-in default tunnel (custom CNAME not configured)',
     ];
 } else {
-    $ips = @gethostbynamel($customDomain);
-    if (empty($ips)) {
+    $expectedHost = strtolower((string) (parse_url(WlsClusterConsole::getConfigEndpoint(), PHP_URL_HOST) ?: 'whmcs.whitelabelservices.us'));
+    $cnameRecs = @dns_get_record($customDomain, DNS_CNAME);
+    $cnameMatches = false;
+    if (is_array($cnameRecs)) {
+        foreach ($cnameRecs as $rec) {
+            $target = strtolower(rtrim((string) ($rec['target'] ?? ''), '.'));
+            if ($target === $expectedHost) {
+                $cnameMatches = true;
+                break;
+            }
+        }
+    }
+
+    $resolvedIps = [];
+    $aRecs = @dns_get_record($customDomain, DNS_A);
+    if (is_array($aRecs)) {
+        foreach ($aRecs as $rec) {
+            if (!empty($rec['ip'])) $resolvedIps[] = (string) $rec['ip'];
+        }
+    }
+    $aaaaRecs = @dns_get_record($customDomain, DNS_AAAA);
+    if (is_array($aaaaRecs)) {
+        foreach ($aaaaRecs as $rec) {
+            if (!empty($rec['ipv6'])) $resolvedIps[] = (string) $rec['ipv6'];
+        }
+    }
+    if (empty($resolvedIps)) {
+        $fallbackIps = @gethostbynamel($customDomain);
+        if (is_array($fallbackIps)) {
+            $resolvedIps = $fallbackIps;
+        }
+    }
+
+    if (empty($resolvedIps)) {
         $checks[] = [
             'id' => 'cname',
             'label' => 'Custom Console CNAME (' . $customDomain . ')',
             'status' => 'error',
-            'detail' => 'DNS does not resolve yet. Point CNAME ' . $customDomain . ' -> whmcs.whitelabelservices.us',
+            'detail' => 'DNS does not resolve yet. Point CNAME ' . $customDomain . ' -> ' . $expectedHost,
         ];
     } else {
-        $chC = curl_init('https://' . $customDomain . '/health');
-        curl_setopt($chC, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($chC, CURLOPT_SSL_VERIFYPEER, true);
-        curl_setopt($chC, CURLOPT_SSL_VERIFYHOST, 2);
-        curl_setopt($chC, CURLOPT_TIMEOUT, 6);
-        $rawC = curl_exec($chC);
-        $httpC = (int) curl_getinfo($chC, CURLINFO_HTTP_CODE);
-        $errC = curl_error($chC);
-        curl_close($chC);
-        $decC = is_string($rawC) ? json_decode($rawC, true) : null;
-        if ($httpC === 200 && is_array($decC) && !empty($decC['ok'])) {
-            $checks[] = [
-                'id' => 'cname',
-                'label' => 'Custom Console CNAME (' . $customDomain . ')',
-                'status' => 'ok',
-                'detail' => 'DNS + TLS + WebSocket tunnel verified active',
-            ];
-        } else {
+        $blockedPrivate = false;
+        $pinnedIp = '';
+        foreach ($resolvedIps as $ip) {
+            if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                $blockedPrivate = true;
+                break;
+            }
+            if ($pinnedIp === '' && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                $pinnedIp = $ip;
+            }
+        }
+        if ($pinnedIp === '' && !$blockedPrivate) {
+            $pinnedIp = '[' . $resolvedIps[0] . ']';
+        }
+
+        if ($blockedPrivate) {
             $checks[] = [
                 'id' => 'cname',
                 'label' => 'Custom Console CNAME (' . $customDomain . ')',
                 'status' => 'error',
-                'detail' => 'DNS resolved, but HTTPS/TLS check failed (HTTP ' . $httpC . ($errC ? ': ' . $errC : '') . '). Verify Custom Hostname SSL.',
+                'detail' => 'Rejected: hostname resolves to a private or reserved IP address.',
             ];
+        } else {
+            $chC = curl_init('https://' . $customDomain . '/health');
+            curl_setopt($chC, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($chC, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($chC, CURLOPT_SSL_VERIFYHOST, 2);
+            curl_setopt($chC, CURLOPT_FOLLOWLOCATION, false);
+            if (defined('CURLPROTO_HTTPS')) {
+                curl_setopt($chC, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+            }
+            curl_setopt($chC, CURLOPT_RESOLVE, [$customDomain . ':443:' . $pinnedIp]);
+            curl_setopt($chC, CURLOPT_CONNECTTIMEOUT, 5);
+            curl_setopt($chC, CURLOPT_TIMEOUT, 6);
+            $rawC = curl_exec($chC);
+            $httpC = (int) curl_getinfo($chC, CURLINFO_HTTP_CODE);
+            curl_close($chC);
+            $decC = is_string($rawC) ? json_decode($rawC, true) : null;
+            if ($httpC === 200 && is_array($decC) && !empty($decC['ok'])) {
+                $checks[] = [
+                    'id' => 'cname',
+                    'label' => 'Custom Console CNAME (' . $customDomain . ')',
+                    'status' => $cnameMatches ? 'ok' : 'warn',
+                    'detail' => $cnameMatches
+                        ? 'DNS CNAME + TLS + WebSocket tunnel verified active'
+                        : 'HTTPS tunnel reachable (proxied DNS), verify CNAME points to ' . $expectedHost,
+                ];
+            } else {
+                $checks[] = [
+                    'id' => 'cname',
+                    'label' => 'Custom Console CNAME (' . $customDomain . ')',
+                    'status' => 'error',
+                    'detail' => 'DNS resolved, but HTTPS/TLS health check failed (HTTP ' . $httpC . '). Verify Custom Hostname SSL.',
+                ];
+            }
         }
     }
 }

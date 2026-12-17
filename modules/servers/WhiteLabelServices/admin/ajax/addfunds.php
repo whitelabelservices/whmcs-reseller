@@ -50,6 +50,9 @@ try {
     ];
 
     $token = WLSTokenManager::getToken($params);
+    if (!$token) {
+        throw new Exception('Failed to authenticate with WLS API.');
+    }
     $apiBaseUrl = WLSTokenManager::getApiBaseUrl();
 
     if ($action === 'info') {

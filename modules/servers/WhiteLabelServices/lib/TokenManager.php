@@ -32,7 +32,8 @@ class WLSTokenManager {
         
          
         if (self::$debugMode || $force) {
-            logActivity("WLS: " . $message);
+            $safeMsg = function_exists('WLS_redactLogSecrets') ? WLS_redactLogSecrets($message) : (string) $message;
+            logActivity("WLS: " . $safeMsg);
         }
     }
     
@@ -1389,6 +1390,25 @@ class WLSTokenManager {
             }
 
              
+            // Normalize legacy caller aliases so no fields are silently dropped
+            $aliasMap = [
+                'vm_ip' => 'ipv4',
+                'vm_username' => 'username',
+                'vm_password' => 'password',
+                'vm_memory' => 'memory',
+                'vm_disk' => 'disk',
+                'vm_cores' => 'cores',
+                'vm_template' => 'template',
+                'vm_mac' => 'mac_address',
+                'vm_all_ips' => 'all_ips',
+                'order_num' => 'order_number',
+            ];
+            foreach ($aliasMap as $legacyKey => $canonKey) {
+                if (array_key_exists($legacyKey, $updateData) && !array_key_exists($canonKey, $updateData)) {
+                    $updateData[$canonKey] = $updateData[$legacyKey];
+                }
+            }
+
             if (isset($updateData['password']) && $updateData['password'] !== null && $updateData['password'] !== '') {
                 $updateData['password'] = self::encryptSecret($updateData['password']);
             }
@@ -1429,9 +1449,8 @@ class WLSTokenManager {
 
             return $result;
 
-        } catch (Exception $e) {
-            self::debugLog("VPS GÃ¼ncelleme HatasÄ±: " . $e->getMessage());
-            self::debugLog("Debug - Error stack trace: " . $e->getTraceAsString());
+        } catch (Throwable $e) {
+            self::debugLog("VPS Update Error: " . $e->getMessage());
             return false;
         }
     }

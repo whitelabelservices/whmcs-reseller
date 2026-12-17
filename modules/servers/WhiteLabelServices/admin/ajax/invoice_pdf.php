@@ -47,6 +47,9 @@ try {
     ];
 
     $token = WLSTokenManager::getToken($params);
+    if (!$token) {
+        throw new Exception('Failed to authenticate with WLS API');
+    }
     $apiBaseUrl = WLSTokenManager::getApiBaseUrl();
 
     $ch = curl_init($apiBaseUrl . '/api/invoice/' . rawurlencode($invoiceId) . '/pdf');

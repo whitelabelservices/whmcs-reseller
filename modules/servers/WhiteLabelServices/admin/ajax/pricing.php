@@ -58,6 +58,9 @@ try {
     ];
 
     $token = WLSTokenManager::getToken($params);
+    if (!$token) {
+        throw new Exception('Failed to authenticate with WLS API.');
+    }
     $apiBaseUrl = WLSTokenManager::getApiBaseUrl();
 
     if ($action === 'get_categories') {
@@ -296,6 +299,13 @@ try {
             $priceCycle = (string) ($item['price_cycle'] ?? 'm');
 
             if ($whmcsId > 0 && $newPrice >= 0) {
+                $isWlsProduct = Capsule::table('tblproducts')
+                    ->where('id', $whmcsId)
+                    ->where('servertype', 'WhiteLabelServices')
+                    ->exists();
+                if (!$isWlsProduct) {
+                    continue;
+                }
                 $periods = [];
                 if ($wlsId !== '') {
                     try {
@@ -332,11 +342,36 @@ try {
                         if (isset($periods['t'])) $updateData['triennially'] = number_format(round($applyMargin($periods['t']) * $rateMult, 2), 2, '.', '');
                     }
 
-                    Capsule::table('tblpricing')
+                    $pricingExists = Capsule::table('tblpricing')
                         ->where('type', 'product')
                         ->where('relid', $whmcsId)
                         ->where('currency', $curr->id)
-                        ->update($updateData);
+                        ->exists();
+                    if ($pricingExists) {
+                        Capsule::table('tblpricing')
+                            ->where('type', 'product')
+                            ->where('relid', $whmcsId)
+                            ->where('currency', $curr->id)
+                            ->update($updateData);
+                    } else {
+                        Capsule::table('tblpricing')->insert(array_merge([
+                            'type' => 'product',
+                            'currency' => $curr->id,
+                            'relid' => $whmcsId,
+                            'msetupfee' => '0.00',
+                            'qsetupfee' => '0.00',
+                            'ssetupfee' => '0.00',
+                            'asetupfee' => '0.00',
+                            'bsetupfee' => '0.00',
+                            'tsetupfee' => '0.00',
+                            'monthly' => '-1.00',
+                            'quarterly' => '-1.00',
+                            'semiannually' => '-1.00',
+                            'annually' => '-1.00',
+                            'biennially' => '-1.00',
+                            'triennially' => '-1.00',
+                        ], $updateData));
+                    }
                 }
                 $count++;
             }
@@ -528,9 +563,31 @@ try {
             'updated_at' => date('Y-m-d H:i:s'),
         ];
         $apiSlot = WhiteLabelServices_SemanticKeyToConfigOptionIndex('wls_api_product');
+        $formConfigSlot = WhiteLabelServices_SemanticKeyToConfigOptionIndex('wls_form_config');
+        $encodedFormConfig = '';
+        if (isset($prod['config']['forms']) && is_array($prod['config']['forms']) && !empty($prod['config']['forms'])) {
+            $formsMap = [];
+            foreach ($prod['config']['forms'] as $fk => $fItem) {
+                if (is_array($fItem) && isset($fItem['id'])) {
+                    $formsMap[(string) $fItem['id']] = $fItem;
+                } else {
+                    $formsMap[(string) $fk] = $fItem;
+                }
+            }
+            $tmpJson = json_encode($formsMap, JSON_UNESCAPED_UNICODE);
+            if (is_string($tmpJson) && WhiteLabelServices_IsValidStoredFormConfigJsonString($tmpJson)) {
+                $encodedFormConfig = $tmpJson;
+            }
+        }
         for ($i = 1; $i <= 24; $i++) {
             $cf = WhiteLabelServices_ConfigOptionFieldName($i);
-            $productInsert[$cf] = ($apiSlot !== null && $i === $apiSlot) ? $wlsId : '';
+            if ($apiSlot !== null && $i === $apiSlot) {
+                $productInsert[$cf] = $wlsId;
+            } elseif ($formConfigSlot !== null && $i === $formConfigSlot) {
+                $productInsert[$cf] = $encodedFormConfig;
+            } else {
+                $productInsert[$cf] = '';
+            }
         }
         $productId = (int) Capsule::table('tblproducts')->insertGetId($productInsert);
 
@@ -614,6 +671,21 @@ try {
         }
 
         $currencies = Capsule::table('tblcurrencies')->get();
+        if (isset($productDetails['product']['config']['forms']) && is_array($productDetails['product']['config']['forms'])) {
+            $formsMap = [];
+            foreach ($productDetails['product']['config']['forms'] as $fk => $fItem) {
+                if (is_array($fItem) && isset($fItem['id'])) {
+                    $formsMap[(string) $fItem['id']] = $fItem;
+                } else {
+                    $formsMap[(string) $fk] = $fItem;
+                }
+            }
+            $tmpJson = json_encode($formsMap, JSON_UNESCAPED_UNICODE);
+            $fcCol = WhiteLabelServices_FormConfigStorageColumnName();
+            if ($fcCol && is_string($tmpJson) && WhiteLabelServices_IsValidStoredFormConfigJsonString($tmpJson)) {
+                Capsule::table('tblproducts')->where('id', $whmcsId)->update([$fcCol => $tmpJson]);
+            }
+        }
         $syncRes = wls_build_product_config_options($whmcsId, (string) $whmcsProd->name, $productDetails['product'], $margin, $currencies, $defaultCurrencyId, $defaultCurrencyRate, true);
 
         echo json_encode([

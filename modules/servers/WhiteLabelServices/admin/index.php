@@ -25,6 +25,9 @@ $setupSteps = [
     'service' => false,
 ];
 try {
+    if (Capsule::schema()->hasTable('mod_wls_ticket_tasks')) {
+        $pendingQueues += (int) Capsule::table('mod_wls_ticket_tasks')->where('status', 'Pending')->count();
+    }
     if (Capsule::schema()->hasTable('mod_wls_cancel_tasks')) {
         $pendingQueues += (int) Capsule::table('mod_wls_cancel_tasks')->where('status', 'Pending')->count();
     }
@@ -230,7 +233,7 @@ $extraStyles = '
                 </div>
                 <div class="wls-stat-footer">
                     <span><?= wls_e($t['wls_active']) ?></span>
-                    <a href="linked_services.php?lang=<?= wls_e($lang) ?>" style="font-weight:600;"><?= wls_e($t['view_all']) ?> &rarr;</a>
+                    <a href="order_manager.php?lang=<?= wls_e($lang) ?>" style="font-weight:600;"><?= wls_e($t['view_all']) ?> &rarr;</a>
                 </div>
             </div>
 
@@ -516,6 +519,11 @@ $(document).ready(function() {
                 );
                 $("#lowBalanceAlert").css("display", "flex");
                 $("#stats-credit").css("color", "var(--wls-rose)");
+            }
+        } else {
+            $("[id^=stats-]").text("!");
+            if (typeof window.wlsToast === "function" && data && data.message) {
+                window.wlsToast(data.message, "error");
             }
         }
     }, "json").fail(function() { $("[id^=stats-]").text("!"); });

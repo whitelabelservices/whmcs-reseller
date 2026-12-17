@@ -9,7 +9,7 @@ WhiteLabelServices VPS hizmetlerini WHMCS üzerinden sağlamak ve yönetmek içi
 ## Gereksinimler
 
 - Çalışan bir WHMCS kurulumu (`7.x`, `8.x`, `8.10+` Smarty 4 veya `9.x`)
-- PHP `7.4` – `8.4`, cURL, JSON ve geçerli SSL/CA sertifika deposu
+- PHP `7.4` – `8.4`, `cURL`, `JSON`, `OpenSSL` ve geçerli SSL/CA sertifika deposu
 - WhiteLabelServices API adresi ve reseller kullanıcı bilgileri
 - Kısa `/wls/` adresi kullanılacaksa Apache `mod_rewrite`
 - Düzenli çalışan WHMCS cron görevi (önerilen: 1–5 dakika)
@@ -119,9 +119,10 @@ Nginx veya IIS bu `.htaccess` kurallarını kullanmaz; eşdeğer yönlendirme we
 ## Kurulum kontrolü
 
 - **Test Connection** başarılı oluyor.
-- WLS API ürünleri **Ürün Fiyatlandırma > Eşleşmemiş Ürünler** altında listeleniyor.
-- İçe aktarılan ürün **Eşleşmiş Ürünler** sekmesine geçiyor ve WHMCS ürün kaydı otomatik oluşuyor.
-- `includes/hooks/whitelabelservices_loader.php` yerinde ve okunabilir.
+- WLS API ürünleri **Ürün & Lokasyon Yönetimi > Katalogdan İçe Aktar** altında listeleniyor.
+- İçe aktarılan ürün **Kurulu Ürünler (WHMCS)** sekmesine geçiyor ve WHMCS ürün kaydı + 13 dilli lokasyon grubu otomatik oluşuyor.
+- `includes/hooks/whitelabelservices_loader.php` ve `modules/servers/WhiteLabelServices/console.php` yerinde ve okunabilir.
+- Dashboard üzerindeki **Sistem Sağlığı Testi (Test)** tüm kontrollerden yeşil geçiyor.
 - WHMCS cron görevi hatasız tamamlanıyor.
 - Addon modülü yetkili yönetici hesabıyla açılıyor.
 - Apache kısa URL kullanılıyorsa `/wls/` yolu 404 vermiyor.

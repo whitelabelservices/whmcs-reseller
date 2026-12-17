@@ -50,6 +50,19 @@ add_hook('ProductDelete', 1, function ($vars) {
     }
 });
 
+add_hook('AdminProductConfigFieldsSave', 1, function ($vars) {
+    wls_hooks_require_module();
+    try {
+        if (function_exists('WhiteLabelServices_AdminProductConfigFieldsSave')) {
+            WhiteLabelServices_AdminProductConfigFieldsSave($vars);
+        }
+    } catch (Throwable $e) {
+        if (function_exists('WLS_debugLog')) {
+            WLS_debugLog('AdminProductConfigFieldsSave hook error: ' . $e->getMessage());
+        }
+    }
+});
+
 add_hook('InvoicePaid', 1, function ($vars) {
     wls_hooks_require_module();
     require_once __DIR__ . '/lib/TokenManager.php';
@@ -59,7 +72,8 @@ add_hook('InvoicePaid', 1, function ($vars) {
             return;
         }
         WLSTokenManager::ensureTablesExist();
-        // Only queue WLS upgrade/update API tasks when an Upgrade invoice item is paid (not regular renewals or initial orders)
+        // Only queue WLS upgrade API tasks when an Upgrade invoice item is paid;
+        // deduplicate against mod_wls_upgrade_tasks (populated by ChangePackage) to avoid double upgrade calls
         $items = Capsule::table('tblinvoiceitems')
             ->where('invoiceid', $invoiceId)
             ->where('type', 'Upgrade')
@@ -84,14 +98,37 @@ add_hook('InvoicePaid', 1, function ($vars) {
                 continue;
             }
             $seenServices[$serviceId] = true;
-            WLSTokenManager::addUpdateTask($invoiceId, $serviceId, [
+
+            $orderId = (int) ($upgrade->orderid ?? 0);
+            $alreadyQueued = Capsule::table('mod_wls_upgrade_tasks')
+                ->where('service_id', $serviceId)
+                ->where(function ($q) use ($orderId) {
+                    if ($orderId > 0) {
+                        $q->where('order_id', $orderId);
+                    } else {
+                        $q->where('created_at', '>=', date('Y-m-d H:i:s', time() - 300));
+                    }
+                })
+                ->whereIn('status', ['Pending', 'Completed'])
+                ->exists();
+
+            if ($alreadyQueued) {
+                if (function_exists('WLS_debugLog')) {
+                    WLS_debugLog('InvoicePaid - Skipped duplicate upgrade task (already in mod_wls_upgrade_tasks) for service #' . $serviceId);
+                }
+                continue;
+            }
+
+            WLSTokenManager::addUpgradeTask($serviceId, $orderId, 'upgrade', [
                 'invoice_id' => $invoiceId,
                 'upgrade_id' => $upgradeId,
                 'service_id' => $serviceId,
-                'userid' => $hosting->userid,
+                'package_id' => (int) $hosting->packageid,
+                'billingcycle' => (string) ($hosting->billingcycle ?? ''),
+                'userid' => (int) $hosting->userid,
             ]);
             if (function_exists('WLS_debugLog')) {
-                WLS_debugLog('InvoicePaid - Added upgrade update task for invoice #' . $invoiceId . ', service #' . $serviceId);
+                WLS_debugLog('InvoicePaid - Queued canonical upgrade task for invoice #' . $invoiceId . ', service #' . $serviceId);
             }
         }
     } catch (Throwable $e) {

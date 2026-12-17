@@ -22,6 +22,9 @@ require $initPath;
 use WHMCS\Database\Capsule;
 
 wls_require_admin(true);
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 
 try {
     $logs = Capsule::table('tblactivitylog')

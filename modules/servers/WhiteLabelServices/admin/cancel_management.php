@@ -20,6 +20,11 @@ require_once dirname(__DIR__) . '/lib/WlsAuditLog.php';
 $lang = wls_resolve_lang(true);
 $actionMsg = '';
 $actionType = 'success';
+if (!empty($_SESSION['wls_cancel_flash']) && is_array($_SESSION['wls_cancel_flash'])) {
+    $actionMsg = (string) ($_SESSION['wls_cancel_flash']['msg'] ?? '');
+    $actionType = (string) ($_SESSION['wls_cancel_flash']['type'] ?? 'success');
+    unset($_SESSION['wls_cancel_flash']);
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     wls_require_admin_csrf(false);
@@ -35,24 +40,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             ['setting_key' => 'cancel_forward_mode'],
             ['setting_value' => $mode, 'updated_at' => date('Y-m-d H:i:s')]
         );
-        $actionMsg = $lang === 'tr' ? 'İptal iletim modu güncellendi.' : 'Cancellation forwarding mode updated.';
+        $_SESSION['wls_cancel_flash'] = [
+            'msg' => $lang === 'tr' ? 'İptal iletim modu güncellendi.' : 'Cancellation forwarding mode updated.',
+            'type' => 'success',
+        ];
     } elseif ($act === 'approve_send') {
         $taskId = (int) ($_POST['task_id'] ?? 0);
         if ($taskId > 0) {
             $res = WhiteLabelServices_ExecuteCancelTaskById($taskId);
-            $actionMsg = (string) ($res['message'] ?? 'Done');
-            $actionType = !empty($res['ok']) ? 'success' : 'error';
+            $_SESSION['wls_cancel_flash'] = [
+                'msg' => (string) ($res['message'] ?? 'Done'),
+                'type' => !empty($res['ok']) ? 'success' : 'error',
+            ];
         }
     } elseif ($act === 'dismiss_task') {
         $taskId = (int) ($_POST['task_id'] ?? 0);
         if ($taskId > 0) {
-            Capsule::table('mod_wls_cancel_tasks')->where('id', $taskId)->update([
-                'status' => 'Dismissed',
-                'processed_at' => date('Y-m-d H:i:s'),
-            ]);
-            $actionMsg = $lang === 'tr' ? 'İptal görevi yoksayıldı (WLS\'e gönderilmedi).' : 'Cancellation task dismissed (not sent to WLS).';
+            $updated = Capsule::table('mod_wls_cancel_tasks')
+                ->where('id', $taskId)
+                ->whereIn('status', ['Pending', 'Failed'])
+                ->update([
+                    'status' => 'Dismissed',
+                    'processed_at' => date('Y-m-d H:i:s'),
+                ]);
+            $_SESSION['wls_cancel_flash'] = [
+                'msg' => $updated > 0
+                    ? ($lang === 'tr' ? 'İptal görevi yoksayıldı (WLS\'e gönderilmedi).' : 'Cancellation task dismissed (not sent to WLS).')
+                    : ($lang === 'tr' ? 'Görev zaten işlenmiş veya bulunamadı.' : 'Task was already processed or not found.'),
+                'type' => $updated > 0 ? 'success' : 'error',
+            ];
         }
     }
+    header('Location: cancel_management.php?lang=' . rawurlencode($lang), true, 303);
+    exit;
 }
 
 $cancelMode = WhiteLabelServices_GetCancelForwardMode();
@@ -204,7 +224,7 @@ $t = [
                             <td style="text-align:right;">
                                 <?php if ($canAct): ?>
                                 <div style="display:inline-flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-                                    <form method="POST" style="margin:0;" onsubmit="return confirm(<?= json_encode($t['confirm_send'], JSON_UNESCAPED_UNICODE) ?>);">
+                                    <form method="POST" style="margin:0;" data-confirm="<?= wls_e($t['confirm_send']) ?>" onsubmit="return confirm(this.dataset.confirm);">
                                         <input type="hidden" name="token" value="<?= wls_e(wls_admin_csrf_token()) ?>">
                                         <input type="hidden" name="action" value="approve_send">
                                         <input type="hidden" name="task_id" value="<?= (int) $r->id ?>">

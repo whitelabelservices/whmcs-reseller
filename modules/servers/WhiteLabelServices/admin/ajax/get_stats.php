@@ -22,6 +22,9 @@ require $initPath;
 use WHMCS\Database\Capsule;
 
 wls_require_admin(true);
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 
 require_once dirname(dirname(__DIR__)) . '/lib/TokenManager.php';
 

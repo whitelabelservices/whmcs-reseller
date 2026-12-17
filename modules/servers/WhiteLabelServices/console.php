@@ -45,7 +45,21 @@ try {
     if (http_response_code() === 200) {
         http_response_code(403);
     }
+    if (function_exists('WLS_debugLog')) {
+        WLS_debugLog('Console access error: ' . (string) $e->getMessage());
+    }
+    $safePublicErrors = [
+        'Invalid service ID',
+        'Authentication required',
+        'Insufficient permissions to manage products',
+        'Service not found or access denied',
+        'Service is not active',
+        'Service not found',
+    ];
+    $publicMsg = in_array((string) $e->getMessage(), $safePublicErrors, true)
+        ? (string) $e->getMessage()
+        : 'Console is currently unavailable. Please retry or contact support.';
     echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Console</title></head>'
         . '<body style="font-family:sans-serif;padding:2rem;background:#0f172a;color:#e2e8f0;">'
-        . '<h2>Console unavailable</h2><p>' . htmlspecialchars((string) $e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p></body></html>';
+        . '<h2>Console unavailable</h2><p>' . htmlspecialchars($publicMsg, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p></body></html>';
 }

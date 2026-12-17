@@ -6,11 +6,8 @@
     "category": "Server/VPS",
     "description": {
         "name": "WhiteLabelServices VPS Module",
-        "tagline": "Complete VPS Service Management",
-        "long": "WhiteLabelServices VPS Module provides complete integration for managing VPS services. Features include automated provisioning, SSO login, admin dashboard with statistics, support ticket management, and pricing synchronization."
-    },
-    "logo": {
-        "filename": "logo.png"
+        "tagline": "Complete Multi-Location VPS Service Management",
+        "long": "WhiteLabelServices VPS Module provides complete integration for managing multi-location VPS and LXC services. Features include automated provisioning, white-label HTML5 noVNC console tunnel, reseller admin portal, Order Manager, support ticket management, and 3-location pricing synchronization."
     },
     "support": {
         "homepage": "https://whitelabelservices.us",

@@ -1,15 +1,4 @@
 <?php
- 
-
-
-
-
-
-
-
-
-
-
 
 if (!defined('WHMCS')) {
     die('This file cannot be accessed directly');
@@ -21,8 +10,8 @@ function wlsportal_config()
 {
     return array(
         'name' => 'WLS Panel',
-        'description' => 'WhiteLabel Services yönetim paneline kısayol. Adres çubuğunda uzun modül yolu yerine Addon sayfası görünür.',
-        'version' => '1.0',
+        'description' => 'Launcher shortcut and role-based access controller for the WhiteLabelServices Reseller Admin Portal.',
+        'version' => '1.2.0',
         'author' => 'WhiteLabelServices',
         'language' => 'english',
         'fields' => array(),
@@ -31,12 +20,12 @@ function wlsportal_config()
 
 function wlsportal_activate()
 {
-    return array('status' => 'success', 'description' => 'WLS Panel kısayolu kullanıma hazır.');
+    return array('status' => 'success', 'description' => 'WLS Panel shortcut is ready to use.');
 }
 
 function wlsportal_deactivate()
 {
-    return array('status' => 'success', 'description' => 'Devre dışı bırakıldı.');
+    return array('status' => 'success', 'description' => 'WLS Panel shortcut deactivated.');
 }
 
 function wlsportal_output($vars)
@@ -51,7 +40,7 @@ function wlsportal_output($vars)
         $systemUrl = (string) Capsule::table('tblconfiguration')
             ->where('setting', 'SystemURL')
             ->value('value');
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
         $systemUrl = '';
     }
     $systemUrl = rtrim($systemUrl, '/');
@@ -72,8 +61,8 @@ function wlsportal_output($vars)
 
     echo '<div class="wlsportal-addon-wrap" style="max-width:100%;">';
     echo '<p style="margin:0 0 12px;color:#64748b;font-size:13px;">';
-    echo '<a href="' . htmlspecialchars($panelUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" target="_blank" rel="noopener noreferrer" class="btn btn-default btn-sm"><i class="fas fa-external-link-alt"></i> ';
-    echo ($lang === 'tr' ? 'Tam ekran (yeni sekme)' : 'Open full screen (new tab)');
+    echo '<a href="' . htmlspecialchars($panelUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm"><i class="fas fa-external-link-alt"></i> ';
+    echo ($lang === 'tr' ? 'WLS Panelini Aç (yeni sekme)' : 'Open WLS Panel (new tab)');
     echo '</a></p>';
     echo '</div>';
 }
