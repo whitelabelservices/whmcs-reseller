@@ -355,7 +355,61 @@ add_hook('AdminAreaClientSummaryPage', 1, function ($vars) {
 
 // Upgrade Guard:
 // 1. Hide OS Template / SSH Key from Configurable Options Upgrade (OS changes belong in Rebuild tab)
+//    AND preserve their current selected optionid on POST so WHMCS never defaults them to the first option (e.g. CentOS 7)
 // 2. Enforce upgrade-only packages (block downgrades to lower/equal tier packages for WLS services)
+$GLOBALS['wls_hidden_upgrade_configoptions'] = [];
+
+if (
+    !empty($_SERVER['REQUEST_METHOD'])
+    && strtoupper((string) $_SERVER['REQUEST_METHOD']) === 'POST'
+    && isset($_SERVER['SCRIPT_NAME'])
+    && stripos((string) $_SERVER['SCRIPT_NAME'], 'upgrade.php') !== false
+    && (string) ($_REQUEST['type'] ?? '') === 'configoptions'
+    && (int) ($_REQUEST['id'] ?? 0) > 0
+) {
+    try {
+        $upgSvcId = (int) $_REQUEST['id'];
+        $upgSvc = \WHMCS\Database\Capsule::table('tblhosting as h')
+            ->join('tblproducts as p', 'p.id', '=', 'h.packageid')
+            ->where('h.id', $upgSvcId)
+            ->where('p.servertype', 'WhiteLabelServices')
+            ->select('h.id', 'h.packageid')
+            ->first();
+        if ($upgSvc) {
+            $hcoRows = \WHMCS\Database\Capsule::table('tblhostingconfigoptions as hco')
+                ->join('tblproductconfigoptions as pco', 'pco.id', '=', 'hco.configid')
+                ->where('hco.relid', $upgSvcId)
+                ->select('pco.id as configid', 'pco.optionname', 'hco.optionid')
+                ->get();
+            foreach ($hcoRows as $hr) {
+                $n = strtolower(trim((string) ($hr->optionname ?? '')));
+                if (
+                    strpos($n, 'os template') !== false
+                    || strpos($n, 'operating system') !== false
+                    || strpos($n, 'işletim sistemi') !== false
+                    || strpos($n, 'isletim sistemi') !== false
+                    || strpos($n, 'ssh key') !== false
+                    || $n === 'os'
+                    || $n === 'template'
+                ) {
+                    $cid = (int) $hr->configid;
+                    $curSubId = (int) $hr->optionid;
+                    if ($cid > 0 && $curSubId > 0) {
+                        if (!isset($_POST['configoption']) || !is_array($_POST['configoption'])) {
+                            $_POST['configoption'] = [];
+                        }
+                        $_POST['configoption'][$cid] = (string) $curSubId;
+                        if (isset($_REQUEST['configoption']) && is_array($_REQUEST['configoption'])) {
+                            $_REQUEST['configoption'][$cid] = (string) $curSubId;
+                        }
+                    }
+                }
+            }
+        }
+    } catch (\Throwable $e) {
+    }
+}
+
 add_hook('ClientAreaPageUpgrade', 1, function ($vars) {
     $upgType = (string) ($vars['type'] ?? '');
     if ($upgType !== 'configoptions' && $upgType !== 'package') {
@@ -378,6 +432,7 @@ add_hook('ClientAreaPageUpgrade', 1, function ($vars) {
 
         if ($upgType === 'configoptions' && !empty($vars['configoptions']) && is_array($vars['configoptions'])) {
             $filtered = [];
+            $hiddenPreserve = [];
             foreach ($vars['configoptions'] as $opt) {
                 $name = strtolower(trim((string) ($opt['optionname'] ?? '')));
                 if (
@@ -389,10 +444,24 @@ add_hook('ClientAreaPageUpgrade', 1, function ($vars) {
                     || $name === 'os'
                     || $name === 'template'
                 ) {
+                    $cid = (int) ($opt['id'] ?? 0);
+                    $selId = (int) ($opt['selectedvalue'] ?? 0);
+                    if ($selId <= 0 && !empty($opt['options']) && is_array($opt['options'])) {
+                        foreach ($opt['options'] as $subOpt) {
+                            if (!empty($subOpt['selected']) && !empty($subOpt['id'])) {
+                                $selId = (int) $subOpt['id'];
+                                break;
+                            }
+                        }
+                    }
+                    if ($cid > 0 && $selId > 0) {
+                        $hiddenPreserve[$cid] = $selId;
+                    }
                     continue;
                 }
                 $filtered[] = $opt;
             }
+            $GLOBALS['wls_hidden_upgrade_configoptions'] = $hiddenPreserve;
             return ['configoptions' => $filtered];
         }
 
@@ -431,4 +500,13 @@ add_hook('ClientAreaPageUpgrade', 1, function ($vars) {
     } catch (\Throwable $e) {
         return;
     }
+});
+
+add_hook('ClientAreaFooterOutput', 1, function ($vars) {
+    $hidden = $GLOBALS['wls_hidden_upgrade_configoptions'] ?? [];
+    if (empty($hidden) || !is_array($hidden)) {
+        return '';
+    }
+    $json = json_encode($hidden);
+    return '<script>(function(){try{var m=' . $json . ';var f=document.querySelector("form[action*=\'upgrade.php\']");if(!f)return;Object.keys(m).forEach(function(k){if(f.querySelector("[name=\'configoption["+k+"]\']"))return;var i=document.createElement("input");i.type="hidden";i.name="configoption["+k+"]";i.value=String(m[k]);f.appendChild(i);});}catch(e){}})();</script>';
 });

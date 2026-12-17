@@ -6537,14 +6537,130 @@ function WhiteLabelServices_BuildUpgradeResourcesFromParams(array $params, $pack
  
 
 
+function WhiteLabelServices_FetchLiveUpgradeMeta($apiBaseUrl, $token, $wlsServiceId) {
+    $out = [
+        'ok' => false,
+        'allowed_packages' => [],
+        'resources_by_id' => [],
+    ];
+    $sid = (int) $wlsServiceId;
+    if ($sid <= 0 || !$token || $apiBaseUrl === '') {
+        return $out;
+    }
+    try {
+        $resp = WhiteLabelServices_APIRequest(
+            rtrim((string) $apiBaseUrl, '/') . '/api/service/' . $sid . '/upgrade',
+            $token,
+            'GET',
+            null,
+            false,
+            'service_upgrade_meta'
+        );
+        if (!is_array($resp) || !empty($resp['error'])) {
+            return $out;
+        }
+        $out['ok'] = true;
+        if (isset($resp['package']) && is_array($resp['package'])) {
+            foreach ($resp['package'] as $pkg) {
+                if (is_array($pkg) && isset($pkg['id']) && (int) $pkg['id'] > 0) {
+                    $out['allowed_packages'][] = (int) $pkg['id'];
+                }
+            }
+        }
+        if (isset($resp['resources']) && is_array($resp['resources'])) {
+            foreach ($resp['resources'] as $res) {
+                if (!is_array($res) || !isset($res['id'])) continue;
+                $fid = (string) $res['id'];
+                $out['resources_by_id'][$fid] = [
+                    'id' => $fid,
+                    'type' => (string) ($res['type'] ?? ''),
+                    'min' => isset($res['min']) && is_numeric($res['min']) ? (int) $res['min'] : null,
+                    'max' => isset($res['max']) && is_numeric($res['max']) ? (int) $res['max'] : null,
+                    'current_value' => isset($res['current_value']) ? (string) $res['current_value'] : null,
+                ];
+            }
+        }
+    } catch (Throwable $e) {
+        WLS_debugLog('FetchLiveUpgradeMeta warning for WLS #' . $sid . ': ' . $e->getMessage());
+    }
+    return $out;
+}
+
 function WhiteLabelServices_BuildServiceUpgradePostData($wlsServiceId, array $serviceParams, array $options = []) {
     $packageProductId = isset($options['package_product_id']) ? (int) $options['package_product_id'] : 0;
     $billingCycle = $options['billing_cycle'] ?? ($serviceParams['billingcycle'] ?? '');
+    $liveMeta = (isset($options['live_upgrade_meta']) && is_array($options['live_upgrade_meta']))
+        ? $options['live_upgrade_meta']
+        : null;
+
+    if ($liveMeta === null && !empty($options['api_base']) && !empty($options['token'])) {
+        $liveMeta = WhiteLabelServices_FetchLiveUpgradeMeta($options['api_base'], $options['token'], $wlsServiceId);
+    }
 
     $resources = WhiteLabelServices_BuildUpgradeResourcesFromParams(
         $serviceParams,
         $packageProductId > 0 ? $packageProductId : null
     );
+
+    $targetPackageId = null;
+    if (isset($options['wls_package_id']) && $options['wls_package_id'] !== null && $options['wls_package_id'] !== false && $options['wls_package_id'] !== '') {
+        $targetPackageId = (int) $options['wls_package_id'];
+    } elseif ($packageProductId > 0) {
+        $product = Capsule::table('tblproducts')->where('id', $packageProductId)->first();
+        if ($product) {
+            $mappedPackage = WhiteLabelServices_ExtractProductId(WhiteLabelServices_ResolveWlsApiProductRaw($product));
+            if ($mappedPackage) {
+                $targetPackageId = (int) $mappedPackage;
+            }
+        }
+    }
+
+    $includePackage = false;
+    if ($targetPackageId && $targetPackageId > 0) {
+        if ($liveMeta && !empty($liveMeta['ok'])) {
+            // Only send 'package' when target package is an allowed DIFFERENT upgrade package
+            // (HostBill rejects sending the service's current package with 'invalid_package')
+            $includePackage = in_array($targetPackageId, $liveMeta['allowed_packages'], true);
+        } else {
+            $includePackage = true;
+        }
+    }
+
+    // Reconcile resources against live WLS upgrade constraints (min/max/current_value):
+    // Prevents invalid_resource_* errors from stale WHMCS values below WLS min or unchanged resources.
+    if ($liveMeta && !empty($liveMeta['ok']) && !empty($liveMeta['resources_by_id']) && is_array($resources)) {
+        $reconciled = [];
+        foreach ($resources as $fid => $val) {
+            $fidStr = (string) $fid;
+            if (!isset($liveMeta['resources_by_id'][$fidStr])) {
+                // On package change, form IDs belong to the target package; keep them as-is
+                if ($includePackage) {
+                    $reconciled[$fidStr] = $val;
+                }
+                continue;
+            }
+            $meta = $liveMeta['resources_by_id'][$fidStr];
+            $cleanVal = $val;
+            if (is_scalar($cleanVal) && is_numeric($cleanVal)) {
+                $num = (int) $cleanVal;
+                if ($meta['min'] !== null && $num < $meta['min']) {
+                    $num = $meta['min'];
+                }
+                if ($meta['max'] !== null && $num > $meta['max']) {
+                    $num = $meta['max'];
+                }
+                $cleanVal = (string) $num;
+            }
+            // For config-options-only upgrades (same package), only send resources that actually changed
+            if (!$includePackage && $meta['current_value'] !== null && is_scalar($cleanVal)) {
+                if ((string) $cleanVal === (string) $meta['current_value']) {
+                    continue;
+                }
+            }
+            $reconciled[$fidStr] = $cleanVal;
+        }
+        $resources = $reconciled;
+    }
 
     $postData = [
         'id' => (int) $wlsServiceId,
@@ -6552,20 +6668,11 @@ function WhiteLabelServices_BuildServiceUpgradePostData($wlsServiceId, array $se
         'send' => true,
     ];
 
-    if (isset($options['wls_package_id']) && $options['wls_package_id'] !== null && $options['wls_package_id'] !== false && $options['wls_package_id'] !== '') {
-        $postData['package'] = (int) $options['wls_package_id'];
-    } elseif ($packageProductId > 0) {
-        $product = Capsule::table('tblproducts')->where('id', $packageProductId)->first();
-        if ($product) {
-            $mappedPackage = WhiteLabelServices_ExtractProductId(WhiteLabelServices_ResolveWlsApiProductRaw($product));
-            if ($mappedPackage) {
-                $postData['package'] = (int) $mappedPackage;
-            }
+    if ($includePackage) {
+        $postData['package'] = (int) $targetPackageId;
+        if ($billingCycle !== '') {
+            $postData['cycle'] = WhiteLabelServices_ConvertBillingCycle($billingCycle);
         }
-    }
-
-    if ($billingCycle !== '') {
-        $postData['cycle'] = WhiteLabelServices_ConvertBillingCycle($billingCycle);
     }
 
     return $postData;
@@ -6634,8 +6741,18 @@ function WhiteLabelServices_ProcessUpdateTasks() {
                     'package_product_id' => (int) ($serviceParams['packageid'] ?? 0),
                     'billing_cycle' => $serviceParams['billingcycle'] ?? '',
                     'wls_package_id' => $payload['package'] ?? null,
+                    'api_base' => $apiBaseUrl,
+                    'token' => $token,
                 ]
             );
+
+            $hasResChanges = is_array($postData['resources'] ?? null) && !empty($postData['resources']);
+            if (empty($postData['package']) && !$hasResChanges) {
+                WLSTokenManager::setUpdateTaskStatus($task->id, 'completed');
+                WLS_debugLog('ProcessUpdateTasks - No package or resource delta on WLS #' . $vps->wls_service_id . '; marked completed.');
+                $processed++;
+                continue;
+            }
 
             $url = $apiBaseUrl . '/api/service/' . (int) $vps->wls_service_id . '/upgrade';
             $response = WhiteLabelServices_ApiRequestWithTokenRefresh($url, $token, $params, 'POST', $postData);
@@ -6755,8 +6872,18 @@ function WhiteLabelServices_ProcessUpgradeTasks() {
                     'package_product_id' => $packageId ?: (int) ($serviceParams['packageid'] ?? 0),
                     'billing_cycle' => $data['billingcycle'] ?? ($serviceParams['billingcycle'] ?? ''),
                     'wls_package_id' => $wlsPackageId,
+                    'api_base' => $apiBaseUrl,
+                    'token' => $token,
                 ]
             );
+
+            $hasResChanges = is_array($postData['resources'] ?? null) && !empty($postData['resources']);
+            if (empty($postData['package']) && !$hasResChanges) {
+                WLSTokenManager::setUpgradeTaskStatus($task->id, 'Completed');
+                WLS_debugLog('ProcessUpgradeTasks - No package or resource delta on WLS #' . $vps->wls_service_id . '; marked completed.');
+                $processed++;
+                continue;
+            }
 
             $url = $apiBaseUrl . '/api/service/' . (int) $vps->wls_service_id . '/upgrade';
             $response = WhiteLabelServices_ApiRequestWithTokenRefresh($url, $token, $params, 'POST', $postData);
