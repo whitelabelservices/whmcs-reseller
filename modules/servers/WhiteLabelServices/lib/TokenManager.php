@@ -413,10 +413,39 @@ class WLSTokenManager {
     public static function addUpgradeTask($serviceId, $orderId, $type, $data) {
         try {
             self::createTablesIfNotExists();
+            $sid = (int) $serviceId;
+            $oid = (int) $orderId;
             $now = date('Y-m-d H:i:s');
+            $incomingArr = is_array($data) ? $data : (is_string($data) ? (json_decode($data, true) ?: []) : []);
+
+            // Deduplicate concurrent ChangePackage + InvoicePaid triggers for the same service within 10 minutes
+            $cutoff = date('Y-m-d H:i:s', time() - 600);
+            $existing = Capsule::table('mod_wls_upgrade_tasks')
+                ->where('service_id', $sid)
+                ->where('status', 'Pending')
+                ->where('created_at', '>=', $cutoff)
+                ->orderBy('id', 'desc')
+                ->first();
+
+            if ($existing) {
+                $existingArr = is_string($existing->data ?? null) ? (json_decode($existing->data, true) ?: []) : [];
+                $merged = array_merge($existingArr, array_filter($incomingArr, function ($v) {
+                    return $v !== '' && $v !== null;
+                }));
+                $updates = [
+                    'data' => json_encode($merged),
+                    'updated_at' => $now,
+                ];
+                if ($oid > 0 && (int) ($existing->order_id ?? 0) === 0) {
+                    $updates['order_id'] = $oid;
+                }
+                Capsule::table('mod_wls_upgrade_tasks')->where('id', (int) $existing->id)->update($updates);
+                return true;
+            }
+
             Capsule::table('mod_wls_upgrade_tasks')->insert([
-                'service_id' => (int) $serviceId,
-                'order_id' => (int) $orderId,
+                'service_id' => $sid,
+                'order_id' => $oid,
                 'type' => $type ?: 'upgrade',
                 'data' => is_string($data) ? $data : json_encode($data ?: []),
                 'status' => 'Pending',

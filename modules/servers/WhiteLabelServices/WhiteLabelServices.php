@@ -6490,6 +6490,15 @@ function WhiteLabelServices_ProcessUpgradeTasks() {
             if (class_exists('WlsAuditLog')) {
                 WlsAuditLog::record($whmcsServiceId, 'upgrade_wls', 'ok', 'Upgrade applied to WLS #' . $vps->wls_service_id);
             }
+            // Immediately refresh local mod_wls_vps specs (cores/RAM/disk) so client & admin see upgraded resources right away
+            try {
+                $syncParams = WhiteLabelServices_BuildModuleParamsFromHostingId($whmcsServiceId);
+                if ($syncParams) {
+                    WhiteLabelServices_SyncVMFromAPI($syncParams);
+                }
+            } catch (Throwable $syncErr) {
+                WLS_debugLog('ProcessUpgradeTasks post-upgrade sync warning for #' . $whmcsServiceId . ': ' . $syncErr->getMessage());
+            }
             $processed++;
         }
 
