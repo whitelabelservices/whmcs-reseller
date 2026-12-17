@@ -2543,13 +2543,13 @@
                             {if !empty($configoptionsupgrade) || !empty($packagesupgrade)}
                             <div class="vps-upgrade-controls">
                             {if !empty($configoptionsupgrade)}
-                            <a href="{$WEB_ROOT}/upgrade.php?step=1&amp;type=configoptions&amp;id={$serviceid|escape:'url'}" class="vps-upgrade-btn">
+                            <a href="{$WEB_ROOT}/upgrade.php?type=configoptions&amp;id={$serviceid|escape:'url'}" class="vps-upgrade-btn">
                                 <i class="fas fa-sliders-h"></i>
                                 <span data-lang="upgrade_features">{$wlsLang.upgrade_features|default:'Upgrade Resources'|escape:'html'}</span>
                             </a>
                             {/if}
                             {if !empty($packagesupgrade)}
-                            <a href="{$WEB_ROOT}/upgrade.php?step=1&amp;type=package&amp;id={$serviceid|escape:'url'}" class="vps-upgrade-btn">
+                            <a href="{$WEB_ROOT}/upgrade.php?type=package&amp;id={$serviceid|escape:'url'}" class="vps-upgrade-btn">
                                 <i class="fas fa-box-open"></i>
                                 <span data-lang="upgrade_package">{$wlsLang.upgrade_package|default:'Upgrade Package'|escape:'html'}</span>
                             </a>

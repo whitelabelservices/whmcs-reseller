@@ -746,6 +746,19 @@ function wls_auto_link_upgrade_ladders() {
             $buckets[$bucketKey][] = ['id' => (int) $p->id, 'price' => $sortPrice];
         }
 
+        $hasCfgUpgradeCol = Capsule::schema()->hasColumn('tblproducts', 'configoptionsupgrade');
+        $hasPkgUpgradeCol = Capsule::schema()->hasColumn('tblproducts', 'upgradepackages');
+
+        // Enable configurable-options upgrades on every WLS product that has config option groups linked
+        if ($hasCfgUpgradeCol) {
+            foreach ($prods as $p) {
+                $hasLinks = Capsule::table('tblproductconfiglinks')->where('pid', (int) $p->id)->exists();
+                if ($hasLinks && empty($p->configoptionsupgrade)) {
+                    Capsule::table('tblproducts')->where('id', (int) $p->id)->update(['configoptionsupgrade' => 1]);
+                }
+            }
+        }
+
         foreach ($buckets as $bucketKey => $list) {
             if (count($list) < 2) continue;
             usort($list, function ($a, $b) {
@@ -765,7 +778,9 @@ function wls_auto_link_upgrade_ladders() {
                     ]);
                     $pairsCreated++;
                 }
-                Capsule::table('tblproducts')->where('id', $srcId)->update(['upgradepackages' => 1]);
+                if ($hasPkgUpgradeCol) {
+                    Capsule::table('tblproducts')->where('id', $srcId)->update(['upgradepackages' => 1]);
+                }
                 $productsLinked++;
             }
         }
@@ -1060,6 +1075,15 @@ function wls_build_product_config_options($productId, $productName, array $prod,
                 ]);
             }
             wls_upsert_configoption_pricing($subId, $sellingPrice, $sellingSetup, $currencies, $defaultCurrencyId, $defaultCurrencyRate);
+        }
+    }
+
+    if ($configOptionCount > 0) {
+        try {
+            if (Capsule::schema()->hasColumn('tblproducts', 'configoptionsupgrade')) {
+                Capsule::table('tblproducts')->where('id', (int) $productId)->update(['configoptionsupgrade' => 1]);
+            }
+        } catch (Throwable $e) {
         }
     }
 
