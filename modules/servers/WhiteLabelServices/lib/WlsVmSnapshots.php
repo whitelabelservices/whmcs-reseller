@@ -185,8 +185,49 @@ class WlsVmSnapshots {
     }
 
     /**
+     * Resolve per-product included free snapshot count from cached wls_form_config
+     * (snapshot_limit form with dontchargedefault=1 & initialval >= 1). Defaults to 1.
+     */
+    private static function resolveProductIncludedSnapshots($productId) {
+        $included = 1;
+        $productId = (int) $productId;
+        if ($productId <= 0) {
+            return $included;
+        }
+        try {
+            $col = function_exists('WhiteLabelServices_FormConfigStorageColumnName')
+                ? WhiteLabelServices_FormConfigStorageColumnName()
+                : 'wls_form_config';
+            if ($col && Capsule::schema()->hasColumn('tblproducts', $col)) {
+                $raw = Capsule::table('tblproducts')->where('id', $productId)->value($col);
+                if (is_string($raw) && $raw !== '') {
+                    $forms = json_decode($raw, true);
+                    if (is_array($forms)) {
+                        foreach ($forms as $f) {
+                            if (!is_array($f)) continue;
+                            $var = strtolower((string) ($f['metadata']['variable'] ?? $f['variable'] ?? ''));
+                            $title = strtolower((string) ($f['title'] ?? ''));
+                            if ($var === 'snapshot_limit' || strpos($title, 'snapshot') !== false) {
+                                $cfg = isset($f['config']) && is_array($f['config']) ? $f['config'] : [];
+                                if (!empty($cfg['dontchargedefault']) && isset($cfg['initialval']) && (int) $cfg['initialval'] >= 1) {
+                                    return (int) $cfg['initialval'];
+                                }
+                                if (isset($cfg['minvalue']) && (int) $cfg['minvalue'] >= 1) {
+                                    return (int) $cfg['minvalue'];
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+        }
+        return $included;
+    }
+
+    /**
      * Resolve authoritative snapshot quota for a WHMCS service:
-     * - WLS baseline guarantees minimum 1 snapshot per VPS
+     * - Reads per-product free included snapshot allowance from wls_form_config (min 1)
      * - Adds any paid "Additional Snapshots" configurable option on the service's CURRENT package
      * - Cross-checks live WLS Portal /api/service/{id} forms[variable=snapshot_limit]
      */
@@ -204,6 +245,7 @@ class WlsVmSnapshots {
                 $currentPid = $hosting ? (int) $hosting->packageid : (int) ($params['pid'] ?? $params['packageid'] ?? 0);
 
                 if ($currentPid > 0) {
+                    $baseQuota = max(1, self::resolveProductIncludedSnapshots($currentPid));
                     $linkedGids = Capsule::table('tblproductconfiglinks')
                         ->where('pid', $currentPid)
                         ->pluck('gid');
@@ -229,6 +271,9 @@ class WlsVmSnapshots {
                                 continue;
                             }
                             $hasWhmcsOption = true;
+                            if (preg_match('/\(\s*(\d+)\s+(?:included|dahil)\b/i', (string) ($row->optionname ?? ''), $incM)) {
+                                $baseQuota = max($baseQuota, (int) $incM[1]);
+                            }
                             $optType = (int) ($row->optiontype ?? 0);
                             $isAdditional = (strpos($optName, 'additional') !== false || strpos($optName, 'ek ') !== false || strpos($optName, 'extra') !== false);
 

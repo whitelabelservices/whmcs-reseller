@@ -996,15 +996,34 @@ function wls_build_product_config_options($productId, $productName, array $prod,
             }
         }
 
-        $displayName = $includedQty > 0 ? ('Additional ' . $fieldTitle) : $fieldTitle;
+        $displayName = $includedQty > 0
+            ? ('Additional ' . $fieldTitle . ' (' . $includedQty . ' Included)')
+            : $fieldTitle;
         $configOptionCount++;
         $normKey = strtolower(trim($displayName));
+        $legacyAdditionalKey = strtolower(trim('Additional ' . $fieldTitle));
+        $legacyPrefix = $legacyAdditionalKey . ' (';
 
+        $matchedExistingOpt = null;
         if (isset($existingOptionsByName[$normKey])) {
-            $optionId = (int) $existingOptionsByName[$normKey]->id;
+            $matchedExistingOpt = $existingOptionsByName[$normKey];
+        } elseif ($includedQty > 0 && isset($existingOptionsByName[$legacyAdditionalKey])) {
+            $matchedExistingOpt = $existingOptionsByName[$legacyAdditionalKey];
+        } elseif ($includedQty > 0) {
+            foreach ($existingOptionsByName as $eName => $eObj) {
+                if (strpos($eName, $legacyPrefix) === 0) {
+                    $matchedExistingOpt = $eObj;
+                    break;
+                }
+            }
+        }
+
+        if ($matchedExistingOpt) {
+            $optionId = (int) $matchedExistingOpt->id;
             Capsule::table('tblproductconfigoptions')
                 ->where('id', $optionId)
                 ->update([
+                    'optionname' => $displayName,
                     'optiontype' => $optionType,
                     'qtyminimum' => $qtyMinimum,
                     'qtymaximum' => $qtyMaximum,
@@ -1068,16 +1087,22 @@ function wls_build_product_config_options($productId, $productName, array $prod,
             $sellingPrice = round($unitPrice * (1 + $margin / 100), 2);
             $sellingSetup = round($unitSetup * (1 + $margin / 100), 2);
 
-            $subKey = strtolower($fieldTitle);
+            $subDisplayLabel = $includedQty > 0 ? ('Extra ' . $fieldTitle) : $fieldTitle;
+            $subKey = strtolower($subDisplayLabel);
+            $legacySubKey = strtolower($fieldTitle);
             if (isset($existingSubsByName[$subKey])) {
                 $subId = (int) $existingSubsByName[$subKey]->id;
+            } elseif (isset($existingSubsByName[$legacySubKey])) {
+                $subId = (int) $existingSubsByName[$legacySubKey]->id;
+                Capsule::table('tblproductconfigoptionssub')->where('id', $subId)->update(['optionname' => $subDisplayLabel]);
             } elseif (!empty($existingSubsByName)) {
                 $firstSub = reset($existingSubsByName);
                 $subId = (int) $firstSub->id;
+                Capsule::table('tblproductconfigoptionssub')->where('id', $subId)->update(['optionname' => $subDisplayLabel]);
             } else {
                 $subId = (int) Capsule::table('tblproductconfigoptionssub')->insertGetId([
                     'configid' => $optionId,
-                    'optionname' => $fieldTitle,
+                    'optionname' => $subDisplayLabel,
                     'sortorder' => 1,
                     'hidden' => 0,
                 ]);

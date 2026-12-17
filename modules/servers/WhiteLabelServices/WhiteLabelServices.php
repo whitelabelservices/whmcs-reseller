@@ -2836,6 +2836,7 @@ function WhiteLabelServices_AdminProductConfigFieldsSave($vars) {
                 'variable' => $form['metadata']['variable'] ?? '',
                 'required' => $form['required'] ?? false,
                 'sort_order' => $form['metadata']['sort_order'] ?? 0,
+                'config' => isset($form['config']) && is_array($form['config']) ? $form['config'] : [],
                 'items' => []
             ];
 
@@ -6195,6 +6196,7 @@ function WhiteLabelServices_FetchProductConfig($productId, $token) {
                 'variable' => $form['metadata']['variable'] ?? '',
                 'required' => $form['required'] ?? false,
                 'sort_order' => $form['metadata']['sort_order'] ?? 0,
+                'config' => isset($form['config']) && is_array($form['config']) ? $form['config'] : [],
                 'items' => []
             ];
             
@@ -6742,10 +6744,25 @@ function WhiteLabelServices_MapConfigurableOptionToItemId($formConfig, $optionNa
             case 'sliderinput':
                 if (isset($targetForm['items']) && count($targetForm['items']) > 0) {
                     $item = reset($targetForm['items']);
+                    $finalQty = is_numeric($quantity) ? (int) $quantity : 0;
+                    $cfg = isset($targetForm['config']) && is_array($targetForm['config']) ? $targetForm['config'] : [];
+                    $includedQty = (!empty($cfg['dontchargedefault']) && isset($cfg['initialval'])) ? max(0, (int) $cfg['initialval']) : 0;
+                    $minVal = isset($cfg['minvalue']) ? (int) $cfg['minvalue'] : 0;
+                    $optLower = strtolower(trim((string) $optionName));
+                    $isAdditionalOpt = (strpos($optLower, 'additional ') === 0 || strpos($optLower, 'ek ') === 0 || strpos($optLower, 'extra ') === 0);
+
+                    if ($includedQty === 0 && $isAdditionalOpt && preg_match('/\(\s*(\d+)\s+(?:included|dahil)\b/i', (string) $optionName, $incM)) {
+                        $includedQty = (int) $incM[1];
+                    }
+                    if ($includedQty > 0 && $isAdditionalOpt) {
+                        $finalQty = $includedQty + max(0, $finalQty);
+                    } elseif ($minVal > 0 && $finalQty < $minVal) {
+                        $finalQty = $minVal;
+                    }
                     return [
                         'form_id' => $targetForm['id'],
                         'item_id' => $item['id'],
-                        'quantity' => $quantity
+                        'quantity' => $finalQty
                     ];
                 }
                     break;

@@ -971,7 +971,9 @@ function setPreviewTab(tab) {
 
 function saveUiConfig() {
     var $b = $('#btnPublishUi').prop('disabled', true);
-    $.post('ajax/client_ui.php', { action: 'save', config: JSON.stringify(uiState) }, function(res) {
+    var jsonStr = JSON.stringify(uiState);
+    var b64 = btoa(unescape(encodeURIComponent(jsonStr)));
+    $.post('ajax/client_ui.php', { action: 'save', config_b64: b64 }, function(res) {
         $b.prop('disabled', false);
         if (res && res.status === 'success') {
             uiState = res.config || uiState;

@@ -32,13 +32,25 @@ try {
     }
 
     if ($action === 'save') {
-        $raw = $_POST['config'] ?? null;
-        if (is_string($raw)) {
-            $decoded = json_decode($raw, true);
-        } elseif (is_array($raw)) {
-            $decoded = $raw;
-        } else {
-            $decoded = null;
+        $decoded = null;
+        if (!empty($_POST['config_b64']) && is_string($_POST['config_b64'])) {
+            $b64Raw = base64_decode((string) $_POST['config_b64'], true);
+            if (is_string($b64Raw) && $b64Raw !== '') {
+                $decoded = json_decode($b64Raw, true);
+            }
+        }
+        if (!is_array($decoded)) {
+            $raw = $_POST['config'] ?? null;
+            if (is_string($raw)) {
+                $decoded = json_decode($raw, true);
+                if (!is_array($decoded)) {
+                    // WHMCS init.php HTML-encodes $_POST strings (&quot; etc.)
+                    $unescaped = html_entity_decode($raw, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    $decoded = json_decode($unescaped, true);
+                }
+            } elseif (is_array($raw)) {
+                $decoded = $raw;
+            }
         }
         if (!is_array($decoded)) {
             echo json_encode(['status' => 'error', 'message' => 'Invalid configuration payload']);
