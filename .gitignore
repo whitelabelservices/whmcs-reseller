@@ -1,16 +1,31 @@
 .env
 .env.*
 *.log
+error_log
+php_errorlog
 *.rar
+*.zip
+*.tar.gz
+*.sql
+*.bak
+*.old
+*.orig
+*.pem
+*.key
+*.secret*
 Thumbs.db
 .DS_Store
 .idea/
 .vscode/
+backups/
 
-# Yerel/çalışma zamanı çıktıları
+# Dahili / özel dokümanlar ve çalışma zamanı çıktıları
+docs/api-spec.json
+docs/cloudflare-kv-worker.md
+docs/*internal*
+docs/*private*
 modules/servers/WhiteLabelServices/admin.zip
 modules/servers/WhiteLabelServices/notif.json
 modules/servers/WhiteLabelServices/notif_output.json
 modules/servers/WhiteLabelServices/notif_output.txt
-
-
+modules/servers/WhiteLabelServices/api.htm

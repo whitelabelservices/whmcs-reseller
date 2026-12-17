@@ -7,6 +7,8 @@
  
 
 function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
+    $lang = ($lang === 'tr') ? 'tr' : 'en';
+    $adminIndexUrl = function_exists('wls_get_admin_base_url') ? (wls_get_admin_base_url() . '/index.php') : '../../../../admin/index.php';
     $translations = [
         'en' => [
             'dashboard' => 'Dashboard',
@@ -83,7 +85,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
                 <a href="?lang=en" class="<?= $lang === 'en' ? 'active' : '' ?>">🇬🇧 EN</a>
                 <a href="?lang=tr" class="<?= $lang === 'tr' ? 'active' : '' ?>">🇹🇷 TR</a>
             </div>
-            <a href="../../../../admin/index.php" class="back-link">
+            <a href="<?= htmlspecialchars($adminIndexUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" class="back-link">
                 <i class="fas fa-arrow-left"></i> <?= $t['back_whmcs'] ?>
             </a>
         </div>
@@ -100,13 +102,35 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
 }
 
 function wls_render_head($title = 'WLS Panel', $extraStyles = '') {
+    $csrfToken = function_exists('wls_admin_csrf_token') ? wls_admin_csrf_token() : '';
     ?>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?= htmlspecialchars($title) ?></title>
+    <meta name="wls-csrf-token" content="<?= htmlspecialchars($csrfToken, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>">
+    <title><?= htmlspecialchars((string) $title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script>
+    window.WLS_CSRF_TOKEN = <?= json_encode($csrfToken, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    if (window.jQuery) {
+        jQuery.ajaxSetup({
+            headers: {
+                'X-CSRF-Token': window.WLS_CSRF_TOKEN,
+                'X-Requested-With': 'XMLHttpRequest'
+            }
+        });
+    }
+    window.wlsEsc = function(val) {
+        if (val === null || val === undefined) return '';
+        return String(val)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    };
+    </script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {

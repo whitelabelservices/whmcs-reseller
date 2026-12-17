@@ -72,8 +72,8 @@ function wlsportal_output($vars)
 
     echo '<div class="wlsportal-addon-wrap" style="max-width:100%;">';
     echo '<p style="margin:0 0 12px;color:#64748b;font-size:13px;">';
-    echo '<a href="' . htmlspecialchars($panelUrl) . '" target="_blank" rel="noopener" class="btn btn-default btn-sm"><i class="fas fa-external-link-alt"></i> ';
+    echo '<a href="' . htmlspecialchars($panelUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '" target="_blank" rel="noopener noreferrer" class="btn btn-default btn-sm"><i class="fas fa-external-link-alt"></i> ';
     echo ($lang === 'tr' ? 'Tam ekran (yeni sekme)' : 'Open full screen (new tab)');
     echo '</a></p>';
-  echo '</div></div>';
+    echo '</div>';
 }
