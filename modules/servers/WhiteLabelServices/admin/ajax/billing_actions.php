@@ -283,9 +283,56 @@ try {
             ]],
         ];
         $qRes = WhiteLabelServices_ApiCall($base . '/api/quote', $token, 'POST', $quotePayload, 'quote_sim');
+        $dec = is_array($qRes['decoded'] ?? null) ? $qRes['decoded'] : [];
+        $sum = is_array($dec['summary'] ?? null) ? $dec['summary'] : [];
+        $firstItem = (is_array($dec['items'] ?? null) && !empty($dec['items'][0]) && is_array($dec['items'][0])) ? $dec['items'][0] : [];
+        $firstProd = is_array($firstItem['product'] ?? null) ? $firstItem['product'] : [];
+
+        $subtotal = (float) ($sum['subtotal'] ?? $sum['cost'] ?? $firstProd['price'] ?? 0);
+        $setupFee = (float) ($sum['setup_fee'] ?? $firstProd['setup'] ?? 0);
+        $discount = (float) ($sum['discount'] ?? 0);
+        $taxTotal = 0.0;
+        $taxParts = [];
+        if (!empty($sum['tax']) && is_array($sum['tax'])) {
+            foreach ($sum['tax'] as $tx) {
+                if (!is_array($tx)) continue;
+                $tAmt = (float) ($tx['tax'] ?? 0);
+                $taxTotal += $tAmt;
+                $tName = trim((string) ($tx['name'] ?? 'Tax'));
+                $tRate = isset($tx['value']) ? (string) $tx['value'] : '';
+                $taxParts[] = $tName . ($tRate !== '' ? (' ' . $tRate . '%') : '');
+            }
+        }
+        $recurringPrice = 0.0;
+        if (!empty($sum['recurring']) && is_array($sum['recurring']) && isset($sum['recurring'][0]['price'])) {
+            $recurringPrice = (float) $sum['recurring'][0]['price'];
+        }
+        $grossTotal = round(max(0.0, $subtotal + $setupFee - $discount + $taxTotal), 2);
+        if ($grossTotal <= 0 && $recurringPrice > 0) {
+            $grossTotal = round($recurringPrice, 2);
+        }
+        if ($grossTotal <= 0) {
+            $grossTotal = round((float) ($sum['credit'] ?? 0) + (float) ($sum['total'] ?? 0), 2);
+        }
+
+        $parsed = [
+            'subtotal' => round($subtotal, 2),
+            'setup_fee' => round($setupFee, 2),
+            'discount' => round($discount, 2),
+            'tax_total' => round($taxTotal, 2),
+            'tax_label' => implode(', ', $taxParts),
+            'gross_total' => $grossTotal,
+            'recurring_price' => round($recurringPrice > 0 ? $recurringPrice : $grossTotal, 2),
+            'out_of_stock' => !empty($firstProd['out_of_stock']),
+            'product_name' => (string) ($firstProd['name'] ?? ''),
+            'valid' => !empty($firstItem) ? !empty($firstItem['valid']) : ($grossTotal > 0),
+            'errors' => is_array($firstItem['error'] ?? null) ? $firstItem['error'] : [],
+        ];
+
         echo json_encode([
             'status' => 'success',
-            'quote' => $qRes['decoded'] ?? null,
+            'parsed' => $parsed,
+            'quote' => $dec,
             'payments' => is_array($fees['payments'] ?? null) ? $fees['payments'] : [],
         ], JSON_UNESCAPED_UNICODE);
         exit;

@@ -276,20 +276,44 @@ function runQuoteSim() {
             $("#simResult").html('<div class="wls-alert wls-alert-error">' + wlsEsc((d && d.message) || 'Quote failed') + '</div>');
             return;
         }
-        var q = d.quote || {};
-        var total = parseFloat(q.total || q.subtotal || (q.summary && q.summary.total) || 0) || 0;
-        var sell = total * (1 + margin / 100);
-        var profit = sell - total;
+        var p = d.parsed || {};
+        var subtotal = parseFloat(p.subtotal || 0) || 0;
+        var taxTotal = parseFloat(p.tax_total || 0) || 0;
+        var grossTotal = parseFloat(p.gross_total || 0) || 0;
+        if (grossTotal <= 0 && d.quote && d.quote.summary) {
+            grossTotal = parseFloat(d.quote.summary.subtotal || d.quote.summary.cost || d.quote.summary.credit || d.quote.summary.total || 0) || 0;
+        }
+        if (grossTotal <= 0) {
+            var errMsg = (p.errors && p.errors.length) ? p.errors.join(', ') : (isTr ? 'Bu dönem için fiyat bulunamadı (bu paket seçili dönemi desteklemiyor olabilir).' : 'No price available for this billing cycle.');
+            $("#simResult").html('<div class="wls-alert wls-alert-warning" style="margin:0;"><i class="fas fa-info-circle"></i> <span>' + wlsEsc(errMsg) + '</span></div>');
+            return;
+        }
+        var sell = grossTotal * (1 + margin / 100);
+        var sell99 = Math.floor(sell) + 0.99;
+        if (sell99 < sell) sell99 = Math.ceil(sell) - 0.01;
+        var profit = sell - grossTotal;
         var feesTxt = (d.payments || []).map(function(pm) {
             return wlsEsc(pm.name) + ': ' + wlsEsc(pm.percent_fee) + '%';
         }).join(' • ');
-        var h = '<div style="padding:12px 14px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);">';
-        h += '<div class="wls-tabular" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;">';
-        h += '<div>' + (isTr ? 'WLS Toptan: ' : 'WLS Wholesale: ') + '<strong>$' + total.toFixed(2) + '</strong></div>';
-        h += '<div>' + (isTr ? 'Önerilen Satış: ' : 'Recommended Sell: ') + '<strong style="color:var(--wls-accent-text);">$' + sell.toFixed(2) + '</strong></div>';
-        h += '<div>' + (isTr ? 'Net Kâr: ' : 'Net Profit: ') + '<strong style="color:var(--wls-emerald);">$' + profit.toFixed(2) + ' (+' + margin.toFixed(0) + '%)</strong></div>';
+        var h = '<div style="padding:14px 16px;border-radius:11px;background:var(--wls-surface-2);border:1px solid var(--wls-border);">';
+        if (p.out_of_stock) {
+            h += '<div style="margin-bottom:8px;"><span class="wls-badge wls-badge-warning"><i class="fas fa-exclamation-triangle"></i> ' + (isTr ? 'Stokta Yok' : 'Out of Stock') + '</span></div>';
+        }
+        h += '<div class="wls-tabular" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;">';
+        h += '<div><div style="font-size:0.72rem;color:var(--wls-text-muted);text-transform:uppercase;font-weight:700;">' + (isTr ? 'WLS Toplam Maliyet' : 'WLS Total Cost') + '</div>'
+            + '<div style="font-size:1.15rem;font-weight:800;color:var(--wls-text);margin-top:2px;">$' + grossTotal.toFixed(2) + '</div>'
+            + (taxTotal > 0 ? ('<div style="font-size:0.72rem;color:var(--wls-text-muted);">$' + subtotal.toFixed(2) + ' + ' + wlsEsc(p.tax_label || 'Tax') + ' ($' + taxTotal.toFixed(2) + ')</div>') : '')
+            + '</div>';
+        h += '<div><div style="font-size:0.72rem;color:var(--wls-text-muted);text-transform:uppercase;font-weight:700;">' + (isTr ? 'Önerilen Satış' : 'Recommended Sell') + '</div>'
+            + '<div style="font-size:1.15rem;font-weight:800;color:var(--wls-accent-text);margin-top:2px;">$' + sell.toFixed(2) + '</div>'
+            + '<div style="font-size:0.72rem;color:var(--wls-text-muted);">.99 ' + (isTr ? 'yuvarlama:' : 'rounded:') + ' <strong>$' + sell99.toFixed(2) + '</strong></div>'
+            + '</div>';
+        h += '<div><div style="font-size:0.72rem;color:var(--wls-text-muted);text-transform:uppercase;font-weight:700;">' + (isTr ? 'Net Kâr' : 'Net Profit') + '</div>'
+            + '<div style="font-size:1.15rem;font-weight:800;color:var(--wls-emerald);margin-top:2px;">+$' + profit.toFixed(2) + '</div>'
+            + '<div style="font-size:0.72rem;color:var(--wls-text-muted);">+' + margin.toFixed(0) + '% ' + (isTr ? 'marj' : 'margin') + '</div>'
+            + '</div>';
         h += '</div>';
-        if (feesTxt) h += '<div style="margin-top:6px;font-size:0.74rem;color:var(--wls-text-muted);">' + (isTr ? 'Ödeme Yöntemi Komisyonları: ' : 'Gateway Fees: ') + feesTxt + '</div>';
+        if (feesTxt) h += '<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--wls-border);font-size:0.74rem;color:var(--wls-text-muted);">' + (isTr ? 'Ödeme Yöntemi Komisyonları: ' : 'Gateway Fees: ') + feesTxt + '</div>';
         h += '</div>';
         $("#simResult").html(h);
     }, "json").fail(function() {
