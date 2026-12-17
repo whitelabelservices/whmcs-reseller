@@ -98,6 +98,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'upgrades' => 'Upgrades',
             'notifications' => 'Notifications',
             'news' => 'News',
+            'client_ui' => 'Client UI Studio',
             'settings' => 'Settings',
             'back_whmcs' => 'Back to WHMCS',
             'lang_label' => 'Language',
@@ -124,6 +125,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'upgrades' => 'Yükseltmeler',
             'notifications' => 'Bildirimler',
             'news' => 'Duyurular',
+            'client_ui' => 'Müşteri Arayüzü',
             'settings' => 'Ayarlar',
             'back_whmcs' => 'WHMCS Yönetimine Dön',
             'lang_label' => 'Dil',
@@ -167,6 +169,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'items' => [
                 'notifications' => ['icon' => 'fas fa-bell', 'label' => $t['notifications'], 'url' => 'notifications.php', 'count' => 0, 'warn' => false],
                 'news' => ['icon' => 'fas fa-bullhorn', 'label' => $t['news'], 'url' => 'news.php', 'count' => 0, 'warn' => false],
+                'client_ui' => ['icon' => 'fas fa-palette', 'label' => $t['client_ui'], 'url' => 'client_ui.php', 'count' => 0, 'warn' => false],
                 'settings' => ['icon' => 'fas fa-sliders-h', 'label' => $t['settings'], 'url' => 'settings.php', 'count' => 0, 'warn' => false],
             ],
         ],
@@ -419,7 +422,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
 
 function wls_render_head($title = 'WLS Panel', $extraStyles = '') {
     $csrfToken = function_exists('wls_admin_csrf_token') ? wls_admin_csrf_token() : '';
-    $cssVer = '2.2.0';
+    $cssVer = '2.3.0';
     ?>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -773,6 +776,26 @@ function wls_render_page_guide($pageKey, $lang = 'en') {
                 'points' => [
                     'Click "Read More" to open the full announcement cleanly.',
                     'Whenever new plans or regions launch, import them right away from Products Manager.',
+                ],
+            ],
+        ],
+        'client_ui' => [
+            'tr' => [
+                'title' => 'Bu Sayfa Ne İşe Yarar? — Müşteri Arayüzü Tasarım Stüdyosu',
+                'summary' => 'Müşterilerinizin WHMCS\'te gördüğü VPS yönetim ekranının düzenini (Sol Yan Menü / Üst Sekme / Kompakt), temasını (Açık/Koyu), marka renklerini ve görünen bileşenlerini kod yazmadan özelleştirirsiniz.',
+                'points' => [
+                    '6 hazır kurumsal temadan birini tek tıkla uygulayabilir veya kendi HEX marka renklerinizi seçerek sağdaki canlı önizlemede anında görebilirsiniz.',
+                    'Masaüstü, Tablet ve Mobil önizleme ile düzeninizi test edip "Değişiklikleri Yayınla" dediğiniz anda tüm aktif VPS müşteri ekranlarına otomatik yansır.',
+                    'Dilediğiniz zaman tek tıkla "Varsayılana Sıfırla" diyerek stok görünüme dönebilirsiniz.',
+                ],
+            ],
+            'en' => [
+                'title' => 'What Is This Page For? — Client UI Studio',
+                'summary' => 'Customize your customers\' WHMCS VPS panel layout (Left Sidebar / Topbar / Compact), color scheme (Light/Dark/Auto), brand HEX colors, and visible sections with live preview.',
+                'points' => [
+                    'Pick from 6 curated 1-click brand presets or dial in your exact brand palette with live WCAG contrast feedback.',
+                    'Preview Desktop, Tablet, and Mobile viewports instantaneously before publishing changes live to all clients.',
+                    'Revert to clean stock defaults anytime with one click.',
                 ],
             ],
         ],

@@ -108,9 +108,17 @@
         } else if (themeMode === 'light') {
             isDark = false;
         } else {
-            var htmlTheme = document.documentElement.getAttribute('data-wls-theme');
-            if (htmlTheme === 'pearl') isDark = false;
-            else if (document.querySelector('.wls-sidebar')) isDark = true;
+            var caRoot = document.getElementById('wls-ca-root');
+            var caTheme = caRoot ? caRoot.getAttribute('data-wls-resolved-theme') : '';
+            if (caTheme === 'dark') {
+                isDark = true;
+            } else if (caTheme === 'light') {
+                isDark = false;
+            } else {
+                var htmlTheme = document.documentElement.getAttribute('data-wls-theme');
+                if (htmlTheme === 'pearl') isDark = false;
+                else if (document.querySelector('.wls-sidebar')) isDark = true;
+            }
         }
         if (isDark) {
             return {

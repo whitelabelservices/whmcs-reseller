@@ -118,7 +118,13 @@ class WlsCapabilities {
             if ($syncedTs && (time() - $syncedTs) < self::CACHE_TTL) {
                 $cached = json_decode((string) $vpsDetails->service_methods, true);
                 if (is_array($cached)) {
-                    return self::applyPolicy(array_merge(self::defaults(), $cached), $params);
+                    $merged = array_merge(self::defaults(), $cached);
+                    // Console, Metrics, and Snapshots are powered via PVE cluster API,
+                    // not upstream UserAPI /methods; keep enabled unless WlsFeaturePolicy denies them.
+                    $merged['can_console'] = true;
+                    $merged['can_metrics'] = true;
+                    $merged['can_snapshots'] = true;
+                    return self::applyPolicy($merged, $params);
                 }
             }
         }

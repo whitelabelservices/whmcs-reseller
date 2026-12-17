@@ -68,6 +68,7 @@ Paket, `modules/addons/wlsportal` altında bir yönetim paneli kısayolu içerir
 3. Paneli WHMCS addon sayfasından açın.
 
 ### Öne çıkan Bayi (Reseller) Yönetim Yetenekleri
+- **Müşteri Arayüzü Stüdyosu (`admin/client_ui.php`) & Çoklu Düzen VPS Paneli:** Bayi yönetim panelinden son kullanıcı arayüzünün düzenini (**Sol Sidebar**, **Üst Bar**, **Kompakt**), tema modunu (**Açık / Koyu / Otomatik** + isteğe bağlı müşteri tema geçişi), 4 başlık stilini, marka HEX renk paletini (canlı WCAG kontrast kontrolü), 6 hazır kurumsal şablonu ve 11 bileşen görünürlük ayarını canlı Masaüstü/Tablet/Mobil önizleme ile yönetme; 8 dilde tam yerel destek (`TR/EN/DE/FR/ES/RU/AR/AZ`).
 - **Cüzdan Ömrü (Runway) & Fatura Merkezi:** 7/14/30 günlük yenileme nakit akışı tahmini, tek tıkla eksik bakiye tamamlama, WLS faturalarını krediyle ödeme, 24 saatlik paylaşılabilir ödeme linki (`pay-link`) ve isteğe bağlı kapalı döngü otomatik yenileme (`InvoicePaid` → `/renew` + `/credit`).
 - **Gerçek Zamanlı P&L, MRR & Canlı Teklif Simülatörü (`admin/analytics.php`):** Lokasyon (`TR/DE/US`), paket ve hizmet bazlı kâr/zarar, net marj, zarardaki hizmet tespiti, CSV dışa aktarma ve canlı toptan maliyet/komisyon simülasyonu.
 - **Kur Sapması (FX Drift) & Otomatik Fiyat Koruma:** Günlük cron ile WHMCS döviz kuru sapmalarını izler, uyarı gönderir ve isteğe bağlı `.99` yuvarlamalı otomatik fiyat güncellemesi yapar.

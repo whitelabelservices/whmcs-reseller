@@ -40,6 +40,9 @@ if (!class_exists('WlsVmMetrics')) {
 if (!class_exists('WlsVmSnapshots')) {
     require_once __DIR__ . '/lib/WlsVmSnapshots.php';
 }
+if (!class_exists('WlsClientUiConfig')) {
+    require_once __DIR__ . '/lib/WlsClientUiConfig.php';
+}
 if (!class_exists('WlsClientBanners')) {
     require_once __DIR__ . '/lib/WlsClientBanners.php';
 }
@@ -3778,8 +3781,15 @@ function WhiteLabelServices_ClientArea($params) {
             'updateRDNS' => 'can_rdns',
             'addInterface' => 'can_interfaces',
             'deleteInterface' => 'can_interfaces',
+            'addNetworkInterface' => 'can_interfaces',
+            'deleteNetworkInterface' => 'can_interfaces',
             'updateLabel' => 'can_hostname',
             'getConsole' => 'can_console',
+            'getVMMetrics' => 'can_metrics',
+            'listSnapshots' => 'can_snapshots',
+            'createSnapshot' => 'can_snapshots',
+            'rollbackSnapshot' => 'can_snapshots',
+            'deleteSnapshot' => 'can_snapshots',
         ];
         if (isset($actionPolicyMap[$requestedAction]) && class_exists('WlsFeaturePolicy') && !WlsFeaturePolicy::isAllowed($actionPolicyMap[$requestedAction], $policyPid)) {
             http_response_code(403);
@@ -4353,6 +4363,14 @@ function WhiteLabelServices_ClientArea($params) {
             $templateVars['hasCancelRequest'] = (bool) $hasCancel;
         }
         
+        $wlsUiCfg = WlsClientUiConfig::get();
+        $templateVars['wlsUiConfig'] = $wlsUiCfg;
+        $templateVars['wlsUiCssVars'] = WlsClientUiConfig::toInlineStyle($wlsUiCfg);
+        $templateVars['wlsIsRtl'] = in_array(strtolower((string) ($templateVars['wlsActiveLang'] ?? '')), ['arabic', 'hebrew', 'farsi', 'persian'], true);
+        if (empty($templateVars['wlsCapabilities']) || !is_array($templateVars['wlsCapabilities'])) {
+            $templateVars['wlsCapabilities'] = WlsCapabilities::getForService($params, $vpsDetails ?? null, false);
+        }
+
         return [
             'tabOverviewReplacementTemplate' => 'templates/clientarea.tpl',
             'templateVariables' => $templateVars,

@@ -20,6 +20,7 @@ require_once dirname(__DIR__) . '/lib/WlsTelemetry.php';
 require_once dirname(__DIR__) . '/lib/WlsClusterConsole.php';
 require_once dirname(__DIR__) . '/lib/WlsNotifier.php';
 require_once dirname(__DIR__) . '/lib/WlsFeaturePolicy.php';
+require_once dirname(__DIR__) . '/lib/WlsClientUiConfig.php';
 
 $lang = wls_resolve_lang(true);
 $isTr = ($lang === 'tr');
@@ -950,6 +951,25 @@ $eventLabels = [
                                 </div>
                             </div>
                             <span class="wls-badge wls-badge-info"><?= $isTr ? '6 / 6' : '6 / 6' ?></span>
+                        </div>
+
+                        <!-- Row: Client UI Studio Cross-Link -->
+                        <?php $curUiCfg = WlsClientUiConfig::get(); ?>
+                        <div class="wls-setting-row" data-search="tema renk tasarim client ui layout sidebar topbar dark light gorunum">
+                            <div>
+                                <div class="wls-setting-title-line">
+                                    <span class="wls-setting-title"><?= $isTr ? 'Müşteri Arayüzü Tema & Yerleşim Stüdyosu' : 'Client Portal Theme & Layout Studio' ?></span>
+                                    <span class="wls-badge wls-badge-info"><?= wls_e(ucfirst($curUiCfg['layout']) . ' · ' . ucfirst($curUiCfg['theme_mode'])) ?></span>
+                                </div>
+                                <p class="wls-setting-desc"><?= $isTr
+                                    ? 'Müşterilerinizin VPS yönetim ekranını Sol Yan Menü, Üst Sekme veya Kompakt düzenle özelleştirin; marka renklerinizi, açık/koyu temayı ve kart görünürlüklerini canlı önizlemeyle yönetin.'
+                                    : 'Customize your customers\' VPS console layout (Sidebar, Topbar, Compact), brand colors, Light/Dark mode, and component visibility with an interactive live preview.' ?></p>
+                            </div>
+                            <div class="wls-setting-control">
+                                <a href="client_ui.php?lang=<?= wls_e($lang) ?>" class="wls-btn wls-btn-primary wls-btn-sm">
+                                    <i class="fas fa-palette"></i> <?= $isTr ? 'Tasarım Stüdyosunu Aç' : 'Open Client UI Studio' ?>
+                                </a>
+                            </div>
                         </div>
 
                         <!-- Row: Custom Console CNAME -->
