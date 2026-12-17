@@ -26,13 +26,21 @@ if (!function_exists('wls_hooks_require_module')) {
 add_hook('ProductDelete', 1, function ($vars) {
     wls_hooks_require_module();
     try {
-        if (isset($vars['pid'])) {
-            Capsule::table('tblcustomfields')
-                ->where('type', 'product')
-                ->where('relid', $vars['pid'])
-                ->delete();
-            if (function_exists('WLS_debugLog')) {
-                WLS_debugLog('Debug - Cleaned up custom fields for deleted product: ' . $vars['pid']);
+        $pid = isset($vars['pid']) ? (int) $vars['pid'] : 0;
+        if ($pid > 0) {
+            $product = Capsule::table('tblproducts')->where('id', $pid)->first();
+            if ($product && $product->servertype === 'WhiteLabelServices') {
+                $fieldIds = Capsule::table('tblcustomfields')
+                    ->where('type', 'product')
+                    ->where('relid', $pid)
+                    ->pluck('id');
+                if (count($fieldIds) > 0) {
+                    Capsule::table('tblcustomfieldsvalues')->whereIn('fieldid', $fieldIds)->delete();
+                    Capsule::table('tblcustomfields')->whereIn('id', $fieldIds)->delete();
+                }
+                if (function_exists('WLS_debugLog')) {
+                    WLS_debugLog('Debug - Cleaned up custom fields for deleted WLS product: ' . $pid);
+                }
             }
         }
     } catch (Exception $e) {
@@ -51,13 +59,20 @@ add_hook('InvoicePaid', 1, function ($vars) {
             return;
         }
         WLSTokenManager::ensureTablesExist();
+        // Only queue WLS upgrade/update API tasks when an Upgrade invoice item is paid (not regular renewals or initial orders)
         $items = Capsule::table('tblinvoiceitems')
             ->where('invoiceid', $invoiceId)
-            ->where('type', 'Hosting')
+            ->where('type', 'Upgrade')
             ->get();
+        $seenServices = [];
         foreach ($items as $item) {
-            $serviceId = (int) ($item->relid ?? 0);
-            if (!$serviceId) {
+            $upgradeId = (int) ($item->relid ?? 0);
+            if (!$upgradeId) {
+                continue;
+            }
+            $upgrade = Capsule::table('tblupgrades')->where('id', $upgradeId)->first();
+            $serviceId = $upgrade ? (int) ($upgrade->relid ?? 0) : 0;
+            if (!$serviceId || isset($seenServices[$serviceId])) {
                 continue;
             }
             $hosting = Capsule::table('tblhosting')->where('id', $serviceId)->first();
@@ -68,16 +83,18 @@ add_hook('InvoicePaid', 1, function ($vars) {
             if (!$product || $product->servertype !== 'WhiteLabelServices') {
                 continue;
             }
+            $seenServices[$serviceId] = true;
             WLSTokenManager::addUpdateTask($invoiceId, $serviceId, [
                 'invoice_id' => $invoiceId,
+                'upgrade_id' => $upgradeId,
                 'service_id' => $serviceId,
                 'userid' => $hosting->userid,
             ]);
             if (function_exists('WLS_debugLog')) {
-                WLS_debugLog('InvoicePaid - Added update task for invoice #' . $invoiceId . ', service #' . $serviceId);
+                WLS_debugLog('InvoicePaid - Added upgrade update task for invoice #' . $invoiceId . ', service #' . $serviceId);
             }
         }
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
         if (function_exists('WLS_debugLog')) {
             WLS_debugLog('InvoicePaid hook error: ' . $e->getMessage());
         }
@@ -88,179 +105,71 @@ add_hook('ShoppingCartValidateCheckout', 1, function ($vars) {
     wls_hooks_require_module();
     try {
         if (empty($_SESSION['cart']['products']) || !is_array($_SESSION['cart']['products'])) {
-            return $vars;
+            return [];
         }
         foreach ($_SESSION['cart']['products'] as $key => $product) {
-            $productInfo = Capsule::table('tblproducts')->where('id', $product['pid'])->first();
-            if (!$productInfo || $productInfo->servertype != 'WhiteLabelServices') {
+            $pid = (int) ($product['pid'] ?? 0);
+            if ($pid <= 0) {
                 continue;
             }
-            $_SESSION['cart']['products'][$key]['hostname'] = 'wls-auto-' . time();
-            $_SESSION['cart']['products'][$key]['ns1prefix'] = 'ns1';
-            $_SESSION['cart']['products'][$key]['ns2prefix'] = 'ns2';
-            $_SESSION['cart']['products'][$key]['rootpw'] = 'auto-generated';
+            $productInfo = Capsule::table('tblproducts')->where('id', $pid)->first();
+            if (!$productInfo || $productInfo->servertype !== 'WhiteLabelServices') {
+                continue;
+            }
+            if (empty($_SESSION['cart']['products'][$key]['hostname'])) {
+                $_SESSION['cart']['products'][$key]['hostname'] = 'wls-auto-' . time();
+            }
+            if (empty($_SESSION['cart']['products'][$key]['ns1prefix'])) {
+                $_SESSION['cart']['products'][$key]['ns1prefix'] = 'ns1';
+            }
+            if (empty($_SESSION['cart']['products'][$key]['ns2prefix'])) {
+                $_SESSION['cart']['products'][$key]['ns2prefix'] = 'ns2';
+            }
+            if (empty($_SESSION['cart']['products'][$key]['rootpw'])) {
+                $_SESSION['cart']['products'][$key]['rootpw'] = 'auto-generated';
+            }
         }
-        return $vars;
+        return [];
     } catch (Exception $e) {
         if (function_exists('WLS_debugLog')) {
             WLS_debugLog('Checkout Validation Hook Error: ' . $e->getMessage());
         }
-        return $vars;
+        return [];
     }
 });
 
 add_hook('ShoppingCartValidateProductUpdate', 1, function ($vars) {
     wls_hooks_require_module();
     try {
-        $product = Capsule::table('tblproducts')->where('id', $vars['pid'])->first();
-        if (!$product || $product->servertype != 'WhiteLabelServices') {
-            return $vars;
+        $itemIndex = isset($vars['i']) ? (int) $vars['i'] : null;
+        $pid = (int) ($vars['pid'] ?? 0);
+        if ($pid <= 0 && $itemIndex !== null && isset($_SESSION['cart']['products'][$itemIndex]['pid'])) {
+            $pid = (int) $_SESSION['cart']['products'][$itemIndex]['pid'];
         }
-        $vars['hostname'] = 'wls-' . uniqid();
-        $vars['ns1prefix'] = 'ns1';
-        $vars['ns2prefix'] = 'ns2';
-        $vars['rootpw'] = 'auto-' . uniqid();
-        return $vars;
+        if ($pid <= 0) {
+            return [];
+        }
+        $product = Capsule::table('tblproducts')->where('id', $pid)->first();
+        if (!$product || $product->servertype !== 'WhiteLabelServices') {
+            return [];
+        }
+        if ($itemIndex !== null && isset($_SESSION['cart']['products'][$itemIndex])) {
+            if (empty($_SESSION['cart']['products'][$itemIndex]['ns1prefix'])) {
+                $_SESSION['cart']['products'][$itemIndex]['ns1prefix'] = 'ns1';
+            }
+            if (empty($_SESSION['cart']['products'][$itemIndex]['ns2prefix'])) {
+                $_SESSION['cart']['products'][$itemIndex]['ns2prefix'] = 'ns2';
+            }
+            if (empty($_SESSION['cart']['products'][$itemIndex]['rootpw'])) {
+                $_SESSION['cart']['products'][$itemIndex]['rootpw'] = 'auto-' . bin2hex(random_bytes(4));
+            }
+        }
+        return [];
     } catch (Exception $e) {
         if (function_exists('WLS_debugLog')) {
             WLS_debugLog('Product Update Hook Error: ' . $e->getMessage());
         }
-        return $vars;
-    }
-});
-
-add_hook('ShoppingCartValidateProduct', 1, function ($vars) {
-    wls_hooks_require_module();
-    try {
-        $product = Capsule::table('tblproducts')->where('id', $vars['pid'])->first();
-        if (!$product || $product->servertype != 'WhiteLabelServices') {
-            return $vars;
-        }
-        if (isset($_SESSION['cart']['errors'])) {
-            foreach ($_SESSION['cart']['errors'] as $key => $error) {
-                if (strpos($error, 'hostname') !== false
-                    || strpos($error, 'nameserver') !== false
-                    || strpos($error, 'prefix') !== false) {
-                    unset($_SESSION['cart']['errors'][$key]);
-                }
-            }
-        }
-        return $vars;
-    } catch (Exception $e) {
-        if (function_exists('WLS_debugLog')) {
-            WLS_debugLog('Product Validation Hook Error: ' . $e->getMessage());
-        }
-        return $vars;
-    }
-});
-
-add_hook('ClientAreaPageProductsServices', 1, function ($vars) {
-    wls_hooks_require_module();
-    try {
-        $customCSS = '
-        <style>
-        .wls-product .form-group:has(#inputHostname),
-        .wls-product .form-group:has(#inputRootpw),
-        .wls-product .form-group:has(#inputNs1prefix),
-        .wls-product .form-group:has(#inputNs2prefix) {
-            display: none !important;
-        }
-        </style>';
-        return array_merge($vars, ['customCSS' => $customCSS]);
-    } catch (Exception $e) {
-        if (function_exists('WLS_debugLog')) {
-            WLS_debugLog('ClientArea Hook Error: ' . $e->getMessage());
-        }
-        return $vars;
-    }
-});
-
-add_hook('ClientAreaPageCart', 1, function ($vars) {
-    wls_hooks_require_module();
-    try {
-        $hasWLSProduct = false;
-        if (!empty($_SESSION['cart']['products'])) {
-            foreach ($_SESSION['cart']['products'] as $product) {
-                $productInfo = Capsule::table('tblproducts')->where('id', $product['pid'])->first();
-                if ($productInfo && $productInfo->servertype == 'WhiteLabelServices') {
-                    $hasWLSProduct = true;
-                    break;
-                }
-            }
-        }
-        if (!$hasWLSProduct) {
-            return $vars;
-        }
-        $customScript = '<script>
-        jQuery(document).ready(function($) {
-            function hideWLSFields() {
-                $("#inputRootpw").closest(".form-group,.col-sm-6").hide().end().val("auto-generated");
-                $("#inputNs1prefix").closest(".form-group,.col-sm-6").hide().end().val("ns1");
-                $("#inputNs2prefix").closest(".form-group,.col-sm-6").hide().end().val("ns2");
-                $("#containerProductValidationErrors").hide();
-            }
-            hideWLSFields();
-            $("#frmConfigureProduct").on("submit", hideWLSFields);
-            $(document).ajaxComplete(function() { setTimeout(hideWLSFields, 100); });
-        });
-        </script>
-        <style>
-        #inputRootpw,#inputNs1prefix,#inputNs2prefix{display:none!important;}
-        .form-group:has(#inputRootpw),.form-group:has(#inputNs1prefix),.form-group:has(#inputNs2prefix){display:none!important;}
-        #containerProductValidationErrors{display:none!important;}
-        </style>';
-        return array_merge($vars, ['customScript' => $customScript]);
-    } catch (Exception $e) {
-        if (function_exists('WLS_debugLog')) {
-            WLS_debugLog('Cart Page Hook Error: ' . $e->getMessage());
-        }
-        return $vars;
-    }
-});
-
-add_hook('ClientAreaHeadOutput', 1, function ($vars) {
-    wls_hooks_require_module();
-    try {
-        if (($vars['filename'] ?? '') !== 'cart') {
-            return '';
-        }
-        $hasWLSProduct = false;
-        if (!empty($_SESSION['cart']['products'])) {
-            foreach ($_SESSION['cart']['products'] as $product) {
-                $productInfo = Capsule::table('tblproducts')->where('id', $product['pid'])->first();
-                if ($productInfo && $productInfo->servertype == 'WhiteLabelServices') {
-                    $hasWLSProduct = true;
-                    break;
-                }
-            }
-        }
-        if (!$hasWLSProduct) {
-            return '';
-        }
-        return '<script>
-        jQuery(document).ready(function($) {
-            function hideWLSFields() {
-                $("#inputRootpw").closest(".form-group").hide().end().val("auto-generated");
-                $("#inputNs1prefix").closest(".form-group").hide().end().val("ns1");
-                $("#inputNs2prefix").closest(".form-group").hide().end().val("ns2");
-                $("#containerProductValidationErrors").hide();
-            }
-            hideWLSFields();
-            $("#frmConfigureProduct").on("submit", function() { hideWLSFields(); return true; });
-            $(document).ajaxComplete(function() { setTimeout(hideWLSFields, 100); });
-            setInterval(hideWLSFields, 5000);
-        });
-        </script>
-        <style>
-        #inputRootpw,#inputNs1prefix,#inputNs2prefix{display:none!important;}
-        .form-group:has(#inputRootpw),.form-group:has(#inputNs1prefix),.form-group:has(#inputNs2prefix){display:none!important;}
-        #containerProductValidationErrors{display:none!important;}
-        </style>';
-    } catch (Exception $e) {
-        if (function_exists('WLS_debugLog')) {
-            WLS_debugLog('Head Output Hook Error: ' . $e->getMessage());
-        }
-        return '';
+        return [];
     }
 });
 
@@ -273,13 +182,10 @@ add_hook('DailyCronJob', 1, function ($vars) {
         if (function_exists('WhiteLabelServices_DailyPriceUpdate')) {
             WhiteLabelServices_DailyPriceUpdate();
         }
-        if (function_exists('WhiteLabelServices_ProcessPendingOrders')) {
-            WhiteLabelServices_ProcessPendingOrders();
-        }
         if (function_exists('WLS_debugLog')) {
             WLS_debugLog('Debug - Daily cron job completed');
         }
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
         if (function_exists('WLS_debugLog')) {
             WLS_debugLog('Error in daily cron job: ' . $e->getMessage());
         }
