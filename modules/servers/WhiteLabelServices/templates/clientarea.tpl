@@ -1194,6 +1194,7 @@ window.WLS_CA_BOOT = {
     showVMDetails: {if !empty($showVMDetails)}true{else}false{/if},
     serviceStatus: '{$serviceStatus|default:""|escape:"javascript"}',
     unpaidInvoiceId: Number('{$unpaidInvoiceId|default:0|escape:"javascript"}') || 0,
+    configOptionsUpgradeUrl: {if !empty($configoptionsupgrade)}'{$WEB_ROOT|default:""|escape:"javascript"}/upgrade.php?type=configoptions&id={$serviceid|escape:"url"}'{else}''{/if},
     allowThemeToggle: {if !empty($wlsUiConfig.visibility.allow_client_theme_toggle)}true{else}false{/if},
     hideWhmcsSidebar: {if !isset($wlsUiConfig.integration.hide_whmcs_sidebar) || !empty($wlsUiConfig.integration.hide_whmcs_sidebar)}true{else}false{/if},
     defaultTab: '{$wlsUiConfig.default_tab|default:"overview"|escape:"javascript"}',
@@ -1898,13 +1899,19 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         var qText = document.getElementById('wlsBkpQuotaText');
         var qFill = document.getElementById('wlsBkpQuotaFill');
         var qRem = document.getElementById('wlsBkpRemainingText');
-        if (qText) qText.innerHTML = '<bdi class="wls-ca-ltr">' + esc(usageStr) + '</bdi>';
-        if (qFill) {
-            var pct = q.limit > 0 ? Math.min(100, Math.round((q.used / q.limit) * 100)) : 0;
-            qFill.style.width = pct + '%';
-            qFill.classList.toggle('full', q.limit > 0 && q.remaining <= 0);
+        if (q.limit <= 0) {
+            if (qText) qText.textContent = t('bkp_no_quota_title', 'No Backup Quota Included');
+            if (qFill) { qFill.style.width = '0%'; qFill.classList.remove('full'); }
+            if (qRem) qRem.textContent = t('bkp_no_quota_badge', 'Not Included');
+        } else {
+            if (qText) qText.innerHTML = '<bdi class="wls-ca-ltr">' + esc(usageStr) + '</bdi>';
+            if (qFill) {
+                var pct = Math.min(100, Math.round((q.used / q.limit) * 100));
+                qFill.style.width = pct + '%';
+                qFill.classList.toggle('full', q.remaining <= 0);
+            }
+            if (qRem) qRem.textContent = remStr;
         }
-        if (qRem) qRem.textContent = remStr;
 
         var cBtn = document.getElementById('wlsClientBkpCreateBtn');
         var uBtn = document.getElementById('wlsClientBkpUpgradeBtn');
@@ -1912,17 +1919,22 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         var pBan = document.getElementById('wlsBkpPermBanner');
         var qBan = document.getElementById('wlsBkpQuotaBanner');
 
-        if (nqBan) nqBan.style.display = (q.limit <= 0) ? 'flex' : 'none';
+        if (nqBan) nqBan.style.display = 'none';
         if (pBan) pBan.style.display = (q.limit > 0 && (!perms.storage_ready || !perms.can_create)) ? 'flex' : 'none';
         if (qBan) qBan.style.display = (q.limit > 0 && perms.can_create && q.remaining <= 0) ? 'flex' : 'none';
         if (cBtn) { cBtn.style.display = (q.limit > 0 && perms.can_create) ? 'inline-flex' : 'none'; cBtn.disabled = !q.can_create_more || !!d.vm_locked; }
-        if (uBtn) uBtn.style.display = (q.remaining <= 0) ? 'inline-flex' : 'none';
+        if (uBtn) uBtn.style.display = (q.limit > 0 && q.remaining <= 0) ? 'inline-flex' : 'none';
 
         if (!list.length) {
+            var isNoQuota = (q.limit <= 0);
+            var ctaHtml = (isNoQuota && B.configOptionsUpgradeUrl)
+                ? ('<div style="margin-top:16px;"><a href="' + esc(B.configOptionsUpgradeUrl) + '" class="wls-ca-btn wls-ca-btn-primary"><i class="fas fa-arrow-up"></i> ' + esc(t('bkp_upgrade_quota', 'Add Backup Quota')) + '</a></div>')
+                : '';
             root.innerHTML = '<div class="wls-ca-card" style="text-align:center;padding:48px 22px;">'
                 + '<div class="wls-ca-card-icon" style="width:52px;height:52px;font-size:1.35rem;margin:0 auto 12px;"><i class="fas fa-archive"></i></div>'
-                + '<h4 style="margin:0 0 6px;font-size:0.98rem;font-weight:700;">' + esc(t('bkp_empty_title', 'No Backups Yet')) + '</h4>'
-                + '<p style="margin:0 auto;max-width:460px;font-size:0.84rem;color:var(--wls-ca-text-muted);">' + esc(q.limit <= 0 ? t('bkp_no_quota', 'Your current plan has 0 backup slots. Upgrade your resources to add backup slots.') : t('bkp_empty_desc', 'Create your first full backup to protect your server data independently of your primary disk.')) + '</p>'
+                + '<h4 style="margin:0 0 6px;font-size:0.98rem;font-weight:700;">' + esc(isNoQuota ? t('bkp_no_quota_title', 'No Backup Quota Included') : t('bkp_empty_title', 'No Backups Yet')) + '</h4>'
+                + '<p style="margin:0 auto;max-width:460px;font-size:0.84rem;color:var(--wls-ca-text-muted);">' + esc(isNoQuota ? t('bkp_no_quota', 'You do not have an active backup allowance for this server yet. You can add backup slots below anytime.') : t('bkp_empty_desc', 'Create your first full backup to protect your server data independently of your primary disk.')) + '</p>'
+                + ctaHtml
                 + '</div>';
             return;
         }
