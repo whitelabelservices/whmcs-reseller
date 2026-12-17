@@ -27,15 +27,10 @@ $lang = wls_resolve_lang(true);
  
 $message = '';
 $messageType = '';
-$forceClusterRefresh = false;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     wls_require_admin_csrf(false);
-    if ($_POST['action'] === 'refresh_clusters') {
-        $forceClusterRefresh = true;
-        $message = $lang === 'tr' ? 'Küme önbelleği Cloudflare KV üzerinden yenilendi.' : 'Cluster cache refreshed from Cloudflare KV.';
-        $messageType = 'success';
-    } elseif ($_POST['action'] === 'save_settings') {
+    if ($_POST['action'] === 'save_settings') {
         $promoCode = trim((string) ($_POST['promo_code'] ?? ''));
         $promoFallbackRetry = isset($_POST['promo_fallback_retry']) ? 1 : 0;
         $provisioningAlertHours = max(1, min(168, (int) ($_POST['provisioning_alert_hours'] ?? 24)));
@@ -102,7 +97,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     ['setting_value' => $portalTicketDeptId, 'updated_at' => date('Y-m-d H:i:s')]
                 );
 
-                $forceClusterRefresh = true;
                 $message = $lang === 'tr' ? 'Ayarlar başarıyla kaydedildi!' : 'Settings saved successfully!';
                 $messageType = 'success';
                 
@@ -140,14 +134,11 @@ try {
     }
 } catch (Exception $e) {}
 
-$loadedClusters = [];
 $defaultTunnelHost = parse_url(WLS_CONFIG_ENDPOINT, PHP_URL_HOST) ?: 'whmcs.whitelabelservices.us';
 $activeConsoleWsHost = $defaultTunnelHost;
 try {
     $activeConsoleWsHost = WlsClusterConsole::getConsoleWsHost();
-    $loadedClusters = WlsClusterConsole::fetchClustersFromRegistry($forceClusterRefresh);
 } catch (Throwable $e) {
-    $loadedClusters = [];
 }
 
 $t = [
@@ -168,7 +159,6 @@ $t = [
     'developer_settings' => $lang === 'tr' ? 'Geliştirici Ayarları' : 'Developer Settings',
     'ticket_dept_id' => $lang === 'tr' ? 'Portal Destek Departman ID' : 'Portal Ticket Department ID',
     'ticket_dept_desc' => $lang === 'tr' ? 'Otomatik iletilen destek talepleri için varsayılan portal departman ID (opsiyonel)' : 'Default portal department ID for forwarded tickets (optional)',
-    'cluster_settings' => $lang === 'tr' ? 'Çoklu Lokasyon Konsol Kümeleri' : 'Multi-Location Console Clusters',
     'console_domain_card' => $lang === 'tr' ? 'Konsol & Özel Alan Adı (CNAME)' : 'Console & Custom Domain (CNAME)',
     'console_custom_domain' => $lang === 'tr' ? 'Özel Konsol Alan Adı / CNAME (Opsiyonel)' : 'Custom Console Domain / CNAME (Optional)',
     'console_note_title' => $lang === 'tr' ? 'Bilgi Notu — Nasıl Çalışır?' : 'Info Note — How It Works',
@@ -176,9 +166,7 @@ $t = [
         ? 'Son kullanıcı konsol ekranı hiçbir ayar yapmasanız bile varsayılan olarak kendi WHMCS alan adınızda açılır ve yerleşik tünel üzerinden sorunsuz çalışır. Eğer WebSocket bağlantısının da kendi alt alan adınızdan (örn. console.alanadiniz.com) geçmesini isterseniz, DNS panelinizde CNAME kaydını ' . $defaultTunnelHost . ' adresine yönlendirip alan adınızı yukarıya yazabilirsiniz. Boş bırakılırsa varsayılan tünel kullanılır.'
         : 'Customer console pages always open directly on your own WHMCS domain by default using the built-in tunnel. If you also want the underlying WebSocket connection to use your own brand subdomain (e.g. console.yourdomain.com), point a DNS CNAME record to ' . $defaultTunnelHost . ' and enter that hostname above. Leave blank to use the default tunnel.',
     'active_ws_host' => $lang === 'tr' ? 'Aktif Konsol WebSocket Tüneli' : 'Active Console WebSocket Tunnel',
-    'refresh_clusters' => $lang === 'tr' ? 'Küme Önbelleğini Yenile' : 'Refresh Cluster Cache',
     'module_version' => $lang === 'tr' ? 'Modül Sürümü' : 'Module Version',
-    'no_clusters' => $lang === 'tr' ? 'Küme bulunamadı' : 'No clusters loaded',
 ];
 ?>
 <!DOCTYPE html>
@@ -305,52 +293,6 @@ $t = [
                 <i class="fas fa-save"></i> <?= $t['save'] ?>
             </button>
         </form>
-
-        <div class="wls-card" style="margin-top: 24px;">
-            <div class="wls-card-header" style="justify-content: space-between; flex-wrap: wrap; gap: 10px;">
-                <div style="display: flex; align-items: center; gap: 10px;">
-                    <i class="fas fa-network-wired"></i>
-                    <h2><?= $t['cluster_settings'] ?> (<?= count($loadedClusters) ?>)</h2>
-                </div>
-                <form method="POST" style="margin: 0;">
-                    <input type="hidden" name="token" value="<?= wls_e(wls_admin_csrf_token()) ?>">
-                    <input type="hidden" name="action" value="refresh_clusters">
-                    <button type="submit" class="wls-btn" style="background: rgba(59, 130, 246, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.35);">
-                        <i class="fas fa-sync-alt"></i> <?= $t['refresh_clusters'] ?>
-                    </button>
-                </form>
-            </div>
-            <?php if (empty($loadedClusters)): ?>
-                <p style="color: #64748b;"><?= $t['no_clusters'] ?></p>
-            <?php else: ?>
-                <div class="table-responsive">
-                    <table class="wls-table">
-                        <thead>
-                            <tr>
-                                <th>ID</th>
-                                <th>Name</th>
-                                <th>Location</th>
-                                <th>Endpoint</th>
-                                <th>Mode</th>
-                                <th>Priority</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($loadedClusters as $cl): ?>
-                            <tr>
-                                <td><code><?= wls_e($cl['id'] ?? '-') ?></code></td>
-                                <td><?= wls_e($cl['name'] ?? '-') ?></td>
-                                <td><span class="wls-badge wls-badge-info"><?= wls_e(strtoupper((string) ($cl['location'] ?? '-'))) ?></span></td>
-                                <td><code><?= wls_e(($cl['api_host'] ?? '-') . ':' . ($cl['api_port'] ?? 8006)) ?></code></td>
-                                <td><?= wls_e($cl['console_mode'] ?? 'proxy') ?></td>
-                                <td><?= (int) ($cl['priority'] ?? 100) ?></td>
-                            </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            <?php endif; ?>
-        </div>
     </main>
 </body>
 </html>
