@@ -17,6 +17,33 @@ require_once dirname(__DIR__) . '/lib/TokenManager.php';
 
 $lang = wls_resolve_lang(true);
 
+$toggleMessage = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'toggle_auto_forward') {
+    wls_require_admin_csrf(false);
+    $nextVal = !empty($_POST['enabled']) ? 1 : 0;
+    try {
+        WLSTokenManager::ensureTablesExist();
+        Capsule::table('mod_wls_settings')->updateOrInsert(
+            ['setting_key' => 'auto_forward_tickets'],
+            ['setting_value' => $nextVal, 'updated_at' => date('Y-m-d H:i:s')]
+        );
+        $toggleMessage = $nextVal
+            ? ($lang === 'tr' ? 'Otomatik bilet iletimi etkinleştirildi.' : 'Auto ticket forwarding enabled.')
+            : ($lang === 'tr' ? 'Otomatik bilet iletimi kapatıldı.' : 'Auto ticket forwarding disabled.');
+    } catch (Exception $e) {
+    }
+}
+
+$autoForwardEnabled = false;
+try {
+    if (Capsule::schema()->hasTable('mod_wls_settings')) {
+        $autoForwardEnabled = ((int) Capsule::table('mod_wls_settings')
+            ->where('setting_key', 'auto_forward_tickets')
+            ->value('setting_value')) === 1;
+    }
+} catch (Exception $e) {
+}
+
 $ticketStats = ['Pending' => 0, 'Completed' => 0, 'Failed' => 0, 'rows' => []];
 $adminBase = wls_get_admin_base_url();
 try {
@@ -51,6 +78,10 @@ $t = [
     'created_at' => $lang === 'tr' ? 'Oluşturulma' : 'Created',
     'processed_at' => $lang === 'tr' ? 'İşlenme' : 'Processed',
     'no_tasks' => $lang === 'tr' ? 'Kuyrukta kayıt bulunmuyor.' : 'No queued records.',
+    'auto_on' => $lang === 'tr' ? 'Otomatik İletim: Açık' : 'Auto-Forward: ON',
+    'auto_off' => $lang === 'tr' ? 'Otomatik İletim: Kapalı' : 'Auto-Forward: OFF',
+    'btn_enable' => $lang === 'tr' ? 'Otomatik İletimi Aç' : 'Enable Auto-Forward',
+    'btn_disable' => $lang === 'tr' ? 'Otomatik İletimi Kapat' : 'Disable Auto-Forward',
 ];
 ?>
 <!DOCTYPE html>
@@ -67,7 +98,29 @@ $t = [
                 <div class="wls-page-kicker"><?= wls_e($t['kicker']) ?></div>
                 <h1><i class="fas fa-inbox"></i> <?= wls_e($t['ticket_management']) ?></h1>
             </div>
+            <div class="wls-page-actions">
+                <span class="wls-badge <?= $autoForwardEnabled ? 'wls-badge-success' : 'wls-badge-terminated' ?>">
+                    <span class="wls-dot"></span>
+                    <?= wls_e($autoForwardEnabled ? $t['auto_on'] : $t['auto_off']) ?>
+                </span>
+                <form method="POST" style="margin:0;">
+                    <input type="hidden" name="token" value="<?= wls_e(wls_admin_csrf_token()) ?>">
+                    <input type="hidden" name="action" value="toggle_auto_forward">
+                    <input type="hidden" name="enabled" value="<?= $autoForwardEnabled ? '0' : '1' ?>">
+                    <button type="submit" class="wls-btn <?= $autoForwardEnabled ? 'wls-btn-danger' : 'wls-btn-success' ?>">
+                        <i class="fas fa-power-off"></i>
+                        <?= wls_e($autoForwardEnabled ? $t['btn_disable'] : $t['btn_enable']) ?>
+                    </button>
+                </form>
+            </div>
         </div>
+
+        <?php if ($toggleMessage !== ''): ?>
+        <div class="wls-alert wls-alert-success">
+            <i class="fas fa-check-circle"></i>
+            <span><?= wls_e($toggleMessage) ?></span>
+        </div>
+        <?php endif; ?>
 
         <div class="wls-grid-3" style="margin-bottom: 22px;">
             <div class="wls-stat-card">

@@ -554,20 +554,20 @@ function wls_render_page_guide($pageKey, $lang = 'en') {
         'ticket_management' => [
             'tr' => [
                 'title' => 'Bu Sayfa Ne İşe Yarar? — Otomatik Talep İletim Kuyruğu',
-                'summary' => 'Son müşterilerinizin WHMCS üzerinden bir WLS sunucusu seçerek açtığı destek taleplerinin WLS\'e otomatik aktarılma durumunu takip edersiniz.',
+                'summary' => 'Son müşterilerinizin WHMCS\'te aktif bir WLS sunucusu seçerek açtığı destek taleplerinin WLS\'e otomatik aktarılmasını yönetirsiniz. Varsayılan olarak kapalıdır.',
                 'points' => [
-                    '"Bekleyen" kayıtlar bir sonraki WHMCS cron çalışmasında otomatik olarak WLS\'e iletilir.',
-                    '"Tamamlanan" kayıtlar başarıyla iletilmiş demektir; "Başarısız" olursa detayını burada görürsünüz.',
-                    'WHMCS Talep ve Hizmet numaralarına tıklayarak doğrudan WHMCS içindeki ilgili kayda gidebilirsiniz.',
+                    'Sağ üstteki düğmeden veya Ayarlar sayfasından otomatik bilet iletimini istediğiniz zaman açıp kapatabilirsiniz.',
+                    'Kapalıyken müşteri biletleri sadece kendi WHMCS\'inizde kalır, WLS\'e otomatik gitmez.',
+                    'Açıkken "Bekleyen" kayıtlar bir sonraki cron çalışmasında otomatik olarak WLS\'e iletilir.',
                 ],
             ],
             'en' => [
                 'title' => 'What Is This Page For? — Automated Ticket Forwarding Queue',
-                'summary' => 'Tracks customer support tickets opened in WHMCS for WLS services as they are automatically forwarded to the upstream portal.',
+                'summary' => 'Controls whether customer support tickets opened in WHMCS for active WLS services are automatically forwarded to WLS. Disabled by default.',
                 'points' => [
-                    '"Pending" items are automatically submitted on the next WHMCS cron run.',
-                    '"Completed" means forwarded successfully; "Failed" highlights items that need attention.',
-                    'Click any WHMCS Ticket or Service ID to jump straight to that record in WHMCS.',
+                    'Toggle auto-forwarding ON or OFF anytime using the top-right button or in Settings.',
+                    'When OFF, customer tickets stay strictly inside your own WHMCS and are never auto-sent to WLS.',
+                    'When ON, "Pending" items are automatically forwarded on the next WHMCS cron run.',
                 ],
             ],
         ],

@@ -2911,8 +2911,25 @@ function WhiteLabelServices_generateFieldName($form) {
 
 
 
+function WhiteLabelServices_IsAutoTicketForwardEnabled() {
+    try {
+        if (!Capsule::schema()->hasTable('mod_wls_settings')) {
+            return false;
+        }
+        $val = Capsule::table('mod_wls_settings')
+            ->where('setting_key', 'auto_forward_tickets')
+            ->value('setting_value');
+        return ((int) $val) === 1;
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
 function WhiteLabelServices_CreatePortalTicketIfWLS($vars) {
     try {
+        if (!WhiteLabelServices_IsAutoTicketForwardEnabled()) {
+            return;
+        }
         $ticketId = (int) (isset($vars['ticketid']) ? $vars['ticketid'] : 0);
         $subject = isset($vars['subject']) ? $vars['subject'] : '';
         $message = isset($vars['message']) ? $vars['message'] : '';
@@ -3000,6 +3017,9 @@ function WhiteLabelServices_AddCancelTaskIfWLS($vars) {
 function WhiteLabelServices_ProcessTicketTasks() {
     $processed = 0;
     try {
+        if (!WhiteLabelServices_IsAutoTicketForwardEnabled()) {
+            return 0;
+        }
         WLSTokenManager::ensureTablesExist();
         $tasks = WLSTokenManager::getPendingTicketTasks(50);
         if (empty($tasks) || count($tasks) === 0) {

@@ -36,6 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         $provisioningAlertHours = max(1, min(168, (int) ($_POST['provisioning_alert_hours'] ?? 24)));
         $defaultMargin = max(0.0, min(500.0, (float) ($_POST['default_margin'] ?? 20)));
         $debugMode = isset($_POST['debug_mode']) ? 1 : 0;
+        $autoForwardTickets = isset($_POST['auto_forward_tickets']) ? 1 : 0;
         $rawConsoleCustomDomain = trim((string) ($_POST['console_custom_domain'] ?? ''));
         $portalTicketDeptId = trim((string) ($_POST['portal_ticket_dept_id'] ?? ''));
         if ($portalTicketDeptId !== '' && !preg_match('/^[0-9]+$/', $portalTicketDeptId)) {
@@ -93,6 +94,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 );
 
                 Capsule::table('mod_wls_settings')->updateOrInsert(
+                    ['setting_key' => 'auto_forward_tickets'],
+                    ['setting_value' => $autoForwardTickets, 'updated_at' => date('Y-m-d H:i:s')]
+                );
+
+                Capsule::table('mod_wls_settings')->updateOrInsert(
                     ['setting_key' => 'portal_ticket_dept_id'],
                     ['setting_value' => $portalTicketDeptId, 'updated_at' => date('Y-m-d H:i:s')]
                 );
@@ -114,13 +120,14 @@ $currentPromoFallback = 0;
 $currentProvisioningAlertHours = 24;
 $currentMargin = 20;
 $currentDebugMode = 0;
+$currentAutoForwardTickets = 0;
 $currentConsoleCustomDomain = '';
 $currentTicketDeptId = '';
 
 try {
     if (Capsule::schema()->hasTable('mod_wls_settings')) {
         $rows = Capsule::table('mod_wls_settings')
-            ->whereIn('setting_key', ['promo_code', 'promo_fallback_retry', 'provisioning_alert_hours', 'default_margin', 'debug_mode', 'console_custom_domain', 'portal_ticket_dept_id'])
+            ->whereIn('setting_key', ['promo_code', 'promo_fallback_retry', 'provisioning_alert_hours', 'default_margin', 'debug_mode', 'auto_forward_tickets', 'console_custom_domain', 'portal_ticket_dept_id'])
             ->get();
         foreach ($rows as $row) {
             if ($row->setting_key === 'promo_code') $currentPromoCode = (string) $row->setting_value;
@@ -128,6 +135,7 @@ try {
             if ($row->setting_key === 'provisioning_alert_hours') $currentProvisioningAlertHours = max(1, min(168, intval($row->setting_value)));
             if ($row->setting_key === 'default_margin') $currentMargin = floatval($row->setting_value);
             if ($row->setting_key === 'debug_mode') $currentDebugMode = intval($row->setting_value);
+            if ($row->setting_key === 'auto_forward_tickets') $currentAutoForwardTickets = intval($row->setting_value);
             if ($row->setting_key === 'console_custom_domain') $currentConsoleCustomDomain = (string) $row->setting_value;
             if ($row->setting_key === 'portal_ticket_dept_id') $currentTicketDeptId = (string) $row->setting_value;
         }
@@ -157,6 +165,8 @@ $t = [
     'debug_mode' => $lang === 'tr' ? 'Debug Modu' : 'Debug Mode',
     'debug_mode_desc' => $lang === 'tr' ? 'Etkinleştirildiğinde API istekleri ve yanıtları System Activity Log\'a kaydedilir' : 'When enabled, API requests and responses are logged to System Activity Log',
     'developer_settings' => $lang === 'tr' ? 'Geliştirici Ayarları' : 'Developer Settings',
+    'auto_forward_tickets' => $lang === 'tr' ? 'Müşteri biletlerini WLS\'e otomatik ilet' : 'Auto-forward client tickets to WLS',
+    'auto_forward_tickets_desc' => $lang === 'tr' ? 'Varsayılan olarak kapalıdır. Açıldığında, müşterilerinizin aktif bir WLS hizmeti seçerek açtığı WHMCS destek talepleri cron ile otomatik olarak WLS portalına iletilir.' : 'Disabled by default. When enabled, WHMCS tickets opened for an active WLS service are automatically forwarded to the WLS portal via cron.',
     'ticket_dept_id' => $lang === 'tr' ? 'Portal Destek Departman ID' : 'Portal Ticket Department ID',
     'ticket_dept_desc' => $lang === 'tr' ? 'Otomatik iletilen destek talepleri için varsayılan portal departman ID (opsiyonel)' : 'Default portal department ID for forwarded tickets (optional)',
     'console_domain_card' => $lang === 'tr' ? 'Konsol & Özel Alan Adı (CNAME)' : 'Console & Custom Domain (CNAME)',
@@ -291,6 +301,18 @@ $t = [
                                        placeholder="1" class="wls-tabular">
                                 <div class="hint"><?= wls_e($t['ticket_dept_desc']) ?></div>
                             </div>
+                        </div>
+
+                        <div class="wls-form-group" style="margin-top:14px;">
+                            <label for="auto_forward_tickets" style="display:flex;align-items:flex-start;gap:11px;cursor:pointer;padding:12px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);">
+                                <input type="checkbox" id="auto_forward_tickets" name="auto_forward_tickets" value="1"
+                                       <?= $currentAutoForwardTickets ? 'checked' : '' ?>
+                                       style="width:18px;height:18px;margin-top:2px;cursor:pointer;flex-shrink:0;">
+                                <span>
+                                    <strong style="display:block;color:var(--wls-text);font-size:0.84rem;"><?= wls_e($t['auto_forward_tickets']) ?></strong>
+                                    <span style="display:block;color:var(--wls-text-muted);font-weight:400;font-size:0.78rem;margin-top:3px;"><?= wls_e($t['auto_forward_tickets_desc']) ?></span>
+                                </span>
+                            </label>
                         </div>
                     </div>
 
