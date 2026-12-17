@@ -26,6 +26,7 @@ class WlsNotifier {
                 'renewal_risk' => true,
                 'fx_drift' => true,
                 'auto_renew' => true,
+                'ticket_reply' => true,
             ],
         ];
     }

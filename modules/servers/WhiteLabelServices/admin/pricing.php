@@ -1116,28 +1116,49 @@ function syncConfigOptions(whmcsId, wlsId, btn) {
 
 <!-- Per-Product Client Feature Policy Modal -->
 <div class="wls-modal-backdrop" id="policyModal" onclick="if(event.target===this) closeProductPolicyModal();">
-    <div class="wls-modal-panel" style="max-width:480px;">
+    <div class="wls-modal-panel" style="max-width:520px;">
         <div class="wls-modal-head">
             <h3><i class="fas fa-user-shield" style="color:var(--wls-accent-text);"></i> <span id="policyModalTitle">Policy</span></h3>
             <button type="button" class="wls-modal-close" onclick="closeProductPolicyModal()"><i class="fas fa-times"></i></button>
         </div>
         <div class="wls-modal-body">
-            <label style="display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);cursor:pointer;margin-bottom:14px;">
-                <input type="checkbox" id="policyUseCustom" onchange="$('#policyFlagsWrap').css('opacity', this.checked ? '1' : '0.55');">
-                <strong style="font-size:0.83rem;"><?= $lang === 'tr' ? 'Bu paket için özel müşteri izinleri tanımla (kapalıysa Global Ayar kullanılır)' : 'Override global permissions for this specific plan' ?></strong>
-            </label>
-            <div id="policyFlagsWrap" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.8rem;"><input type="checkbox" id="pol_can_console"> noVNC Console</label>
-                <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.8rem;"><input type="checkbox" id="pol_can_rebuild"> OS Rebuild</label>
-                <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.8rem;"><input type="checkbox" id="pol_can_rdns"> Reverse DNS</label>
-                <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.8rem;"><input type="checkbox" id="pol_can_interfaces"> Add/Del NIC</label>
-                <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.8rem;"><input type="checkbox" id="pol_can_hostname"> Edit Hostname</label>
-                <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.8rem;"><input type="checkbox" id="pol_can_reset"> Hard Reset</label>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;border-radius:11px;background:var(--wls-accent-soft);border:1px solid var(--wls-accent-border);margin-bottom:14px;">
+                <div>
+                    <strong style="display:block;font-size:0.84rem;color:var(--wls-text);"><?= $lang === 'tr' ? 'Bu Paket İçin Özel Yetki Kuralı Kullan' : 'Use Custom Permissions for This Plan' ?></strong>
+                    <span style="display:block;font-size:0.75rem;color:var(--wls-text-secondary);margin-top:2px;"><?= $lang === 'tr' ? 'Kapalıysa Ayarlar > Müşteri Yetkileri sayfasındaki global kural uygulanır.' : 'When off, inherits global rules from Settings > Client Permissions.' ?></span>
+                </div>
+                <label class="wls-switch">
+                    <input type="checkbox" id="policyUseCustom" onchange="$('#policyFlagsWrap').css('opacity', this.checked ? '1' : '0.45');">
+                    <span class="wls-switch-track"></span>
+                </label>
+            </div>
+            <div id="policyFlagsWrap" style="border:1px solid var(--wls-border);border-radius:11px;overflow:hidden;transition:opacity 0.15s ease;">
+                <?php
+                $modalFlags = [
+                    'can_console' => [$lang === 'tr' ? 'HTML5 noVNC Konsol' : 'HTML5 noVNC Console', 'fa-terminal'],
+                    'can_rebuild' => [$lang === 'tr' ? 'OS Yeniden Kurulum (Rebuild)' : 'OS Rebuild', 'fa-compact-disc'],
+                    'can_rdns' => [$lang === 'tr' ? 'Reverse DNS (rDNS)' : 'Reverse DNS', 'fa-globe'],
+                    'can_interfaces' => [$lang === 'tr' ? 'Ağ Kartı (NIC) Ekle / Sil' : 'Add / Remove NIC', 'fa-network-wired'],
+                    'can_hostname' => [$lang === 'tr' ? 'Hostname Düzenleme' : 'Edit Hostname', 'fa-tag'],
+                    'can_reset' => [$lang === 'tr' ? 'Hard Reset' : 'Hard Reset', 'fa-bolt'],
+                ];
+                foreach ($modalFlags as $mfk => $mfInfo): ?>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;border-bottom:1px solid var(--wls-border);background:var(--wls-surface-2);">
+                    <span style="display:flex;align-items:center;gap:9px;font-size:0.83rem;font-weight:600;color:var(--wls-text);">
+                        <i class="fas <?= wls_e($mfInfo[1]) ?>" style="width:16px;text-align:center;color:var(--wls-text-muted);"></i>
+                        <?= wls_e($mfInfo[0]) ?>
+                    </span>
+                    <label class="wls-switch wls-switch-sm">
+                        <input type="checkbox" id="pol_<?= wls_e($mfk) ?>">
+                        <span class="wls-switch-track"></span>
+                    </label>
+                </div>
+                <?php endforeach; ?>
             </div>
         </div>
         <div class="wls-modal-foot">
             <button type="button" class="wls-btn wls-btn-secondary" onclick="closeProductPolicyModal()"><?= $lang === 'tr' ? 'İptal' : 'Cancel' ?></button>
-            <button type="button" class="wls-btn wls-btn-primary" onclick="saveProductPolicy()"><i class="fas fa-save"></i> <?= $lang === 'tr' ? 'Kaydet' : 'Save' ?></button>
+            <button type="button" class="wls-btn wls-btn-primary" onclick="saveProductPolicy()"><i class="fas fa-check"></i> <?= $lang === 'tr' ? 'Kaydet' : 'Save' ?></button>
         </div>
     </div>
 </div>
