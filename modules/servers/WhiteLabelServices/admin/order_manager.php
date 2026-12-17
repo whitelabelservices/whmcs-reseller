@@ -1,0 +1,685 @@
+<?php
+
+require_once __DIR__ . '/includes/wls_bootstrap.php';
+
+$whmcsRoot = wls_find_whmcs_root_dir(__DIR__);
+if ($whmcsRoot === null || !is_file($whmcsRoot . DIRECTORY_SEPARATOR . 'init.php')) {
+    die('WHMCS init.php not found');
+}
+require $whmcsRoot . DIRECTORY_SEPARATOR . 'init.php';
+
+wls_redirect_if_not_admin_session('client_home');
+
+require_once __DIR__ . '/includes/layout.php';
+
+$lang = wls_resolve_lang(true);
+
+$t = [
+    'kicker' => $lang === 'tr' ? 'Sipariş & Otomasyon Eşleştirme' : 'Order & Automation Matching',
+    'title' => 'Order Manager',
+    'subtitle' => $lang === 'tr' ? 'WHMCS hizmetleri ile WLS Portal karşılıklarını, canlı API bağlantısını ve otomasyon sağlığını tek ekrandan yönetin.' : 'Match WHMCS services with live WLS Portal counterparts, monitor API health, and trigger automation syncs.',
+    'refresh' => $lang === 'tr' ? 'Canlı Yenile' : 'Live Refresh',
+    'api_connected' => $lang === 'tr' ? 'WLS API Bağlı' : 'WLS API Connected',
+    'api_disconnected' => $lang === 'tr' ? 'WLS API Hatası' : 'WLS API Error',
+    'kpi_total' => $lang === 'tr' ? 'WHMCS / WLS Hizmetler' : 'WHMCS / WLS Services',
+    'kpi_synced' => $lang === 'tr' ? 'Eşleşmiş & Sağlıklı' : 'Matched & Healthy',
+    'kpi_prov' => $lang === 'tr' ? 'Kurulum / Kuyrukta' : 'Provisioning / Queue',
+    'kpi_issues' => $lang === 'tr' ? 'Uyuşmazlık / Bağlantısız' : 'Mismatches / Unlinked',
+    'tab_whmcs' => $lang === 'tr' ? 'WHMCS ↔ WLS Hizmetleri' : 'WHMCS ↔ WLS Services',
+    'tab_orphans' => $lang === 'tr' ? 'Eşleşmemiş WLS Servisleri' : 'Unmatched WLS Services',
+    'f_all' => $lang === 'tr' ? 'Tümü' : 'All',
+    'f_synced' => $lang === 'tr' ? 'Sağlıklı' : 'Healthy',
+    'f_provisioning' => $lang === 'tr' ? 'Kurulumda' : 'Provisioning',
+    'f_mismatch' => $lang === 'tr' ? 'Uyuşmazlık' : 'Mismatch',
+    'f_unlinked' => $lang === 'tr' ? 'Bağlantısız' : 'Unlinked',
+    'search_ph' => $lang === 'tr' ? 'Domain, IP, müşteri, WHMCS # veya WLS # ara...' : 'Search domain, IP, client, WHMCS # or WLS #...',
+    'th_whmcs' => $lang === 'tr' ? 'WHMCS Hizmeti & Sipariş' : 'WHMCS Service & Order',
+    'th_wls' => $lang === 'tr' ? 'WLS Karşılığı (Canlı API)' : 'WLS Counterpart (Live API)',
+    'th_vm' => $lang === 'tr' ? 'VM & Ağ Durumu' : 'VM & Network',
+    'th_auto' => $lang === 'tr' ? 'Otomasyon & Bağlantı' : 'Automation & Link',
+    'th_actions' => $lang === 'tr' ? 'İşlemler' : 'Actions',
+    'inspect' => $lang === 'tr' ? 'İncele' : 'Inspect',
+    'sync' => $lang === 'tr' ? 'Senkronla' : 'Sync',
+    'check' => $lang === 'tr' ? 'Kontrol Et' : 'Check',
+    'link' => $lang === 'tr' ? 'Bağla' : 'Link',
+    'unlink' => $lang === 'tr' ? 'Bağlantıyı Kes' : 'Unlink',
+    'close' => $lang === 'tr' ? 'Kapat' : 'Close',
+    'save_link' => $lang === 'tr' ? 'Bağla ve Senkronla' : 'Link & Sync',
+    'modal_inspect' => $lang === 'tr' ? 'Hizmet Eşleştirme & Otomasyon Detayı' : 'Service Matching & Automation Details',
+    'modal_link' => $lang === 'tr' ? 'WHMCS Hizmetini WLS Servisine Bağla' : 'Link WHMCS Service to WLS Service',
+    'col_whmcs_side' => $lang === 'tr' ? 'WHMCS Tarafı' : 'WHMCS Side',
+    'col_wls_side' => $lang === 'tr' ? 'WLS Portal & VM Tarafı' : 'WLS Portal & VM Side',
+    'col_diag' => $lang === 'tr' ? 'Otomasyon & Kuyruk Teşhisi' : 'Automation & Queue Diagnostics',
+    'no_items' => $lang === 'tr' ? 'Filtreye uyan hizmet bulunamadı.' : 'No services match your filter.',
+    'no_orphans' => $lang === 'tr' ? 'Harika! WLS Portal\'daki tüm servisler WHMCS ile eşleşmiş durumda.' : 'All WLS Portal services are matched with WHMCS.',
+    'orphan_notice' => $lang === 'tr' ? 'Aşağıdaki servisler WLS Portal hesabınızda bulunuyor ancak hiçbir WHMCS hizmetine bağlı değil. Dilerseniz WHMCS tablosundan "Bağla" ile eşleştirebilirsiniz.' : 'The services below exist in your WLS Portal account but are not linked to any WHMCS service. You can link them from the WHMCS Services tab.',
+    'st_synced' => $lang === 'tr' ? 'Eşleşmiş' : 'Matched',
+    'st_closed' => $lang === 'tr' ? 'Kapalı' : 'Closed',
+    'st_provisioning' => $lang === 'tr' ? 'Kurulumda' : 'Provisioning',
+    'st_mismatch' => $lang === 'tr' ? 'Uyuşmazlık' : 'Mismatch',
+    'st_unlinked' => $lang === 'tr' ? 'Bağlantı Yok' : 'Unlinked',
+    'iss_unpaid' => $lang === 'tr' ? 'Sipariş faturası ödenmedi' : 'Order invoice unpaid',
+    'iss_no_link' => $lang === 'tr' ? 'WLS servis ID eşleşmemiş' : 'No WLS service ID linked',
+    'iss_missing_portal' => $lang === 'tr' ? 'WLS API listesinde bulunamadı' : 'Not found in WLS API list',
+    'iss_awaiting' => $lang === 'tr' ? 'Aktivasyon bekleniyor' : 'Awaiting activation',
+    'iss_vm_not_ready' => $lang === 'tr' ? 'VM hazır / built değil' : 'VM not ready / built',
+    'iss_mq_err' => $lang === 'tr' ? 'WHMCS Modül Kuyruğu hatası' : 'WHMCS Module Queue error',
+    'select_portal_svc' => $lang === 'tr' ? 'Eşleşmemiş WLS Servisinden Seç (Opsiyonel)' : 'Pick an Unmatched WLS Service (Optional)',
+    'manual_wls_id' => $lang === 'tr' ? 'veya WLS Service ID Girin' : 'or Enter WLS Service ID',
+    'confirm_unlink' => $lang === 'tr' ? 'Bu WHMCS hizmetinin WLS bağlantısı kesilsin mi? (Canlı sunucuya dokunulmaz)' : 'Unlink this WHMCS service from WLS? (Live server will not be touched)',
+    'active_whmcs' => $lang === 'tr' ? 'Aktif WHMCS' : 'Active WHMCS',
+    'orphan_count' => $lang === 'tr' ? 'Eşleşmemiş WLS' : 'Orphan WLS',
+    'open_whmcs' => $lang === 'tr' ? 'WHMCS\'te Aç' : 'Open in WHMCS',
+];
+
+$extraStyles = '
+    .om-tabs {
+        display: inline-flex;
+        gap: 6px;
+        padding: 5px;
+        background: var(--wls-surface);
+        border: 1px solid var(--wls-border);
+        border-radius: 12px;
+        margin-bottom: 18px;
+        flex-wrap: wrap;
+    }
+    .om-tab {
+        padding: 8px 15px;
+        border-radius: 9px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--wls-text-secondary);
+        font-size: 0.84rem;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        transition: all 0.15s ease;
+    }
+    .om-tab:hover { color: var(--wls-text); background: var(--wls-hover); }
+    .om-tab.active {
+        background: var(--wls-accent-soft);
+        border-color: var(--wls-accent-border);
+        color: var(--wls-accent-text);
+    }
+    .om-toolbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 16px;
+    }
+    .om-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .om-pill-btn {
+        padding: 6px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--wls-border);
+        background: var(--wls-surface-2);
+        color: var(--wls-text-secondary);
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+    .om-pill-btn:hover, .om-pill-btn.active {
+        background: var(--wls-accent-soft);
+        border-color: var(--wls-accent-border);
+        color: var(--wls-accent-text);
+    }
+    .om-sub { font-size: 0.76rem; color: var(--wls-text-muted); margin-top: 3px; }
+    .om-kv-list { display: flex; flex-direction: column; gap: 9px; font-size: 0.83rem; }
+    .om-kv-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--wls-border);
+    }
+    .om-kv-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .om-kv-k { color: var(--wls-text-muted); font-weight: 500; }
+    .om-kv-v { color: var(--wls-text); font-weight: 600; text-align: right; word-break: break-word; }
+    .om-modal-wide { max-width: 780px; }
+    .om-compare-box {
+        background: var(--wls-surface-2);
+        border: 1px solid var(--wls-border);
+        border-radius: 12px;
+        padding: 16px;
+    }
+    .om-compare-title {
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--wls-accent-text);
+        margin-bottom: 12px;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+    }
+';
+?>
+<!DOCTYPE html>
+<html lang="<?= wls_e($lang) ?>">
+<head>
+    <?php wls_render_head('WLS ' . $t['title'], $extraStyles); ?>
+</head>
+<body>
+    <?php wls_render_sidebar('order_manager', $lang); ?>
+
+    <main class="wls-main">
+        <div class="wls-page-header">
+            <div>
+                <div class="wls-page-kicker"><?= wls_e($t['kicker']) ?></div>
+                <h1><i class="fas fa-exchange-alt"></i> <?= wls_e($t['title']) ?></h1>
+            </div>
+            <div class="wls-page-actions">
+                <span class="wls-badge wls-badge-neutral" id="omApiStatus">
+                    <i class="fas fa-spinner fa-spin"></i> API...
+                </span>
+                <button type="button" class="wls-btn wls-btn-primary" id="btnOmRefresh" onclick="loadOrderManager()">
+                    <i class="fas fa-sync-alt"></i> <?= wls_e($t['refresh']) ?>
+                </button>
+            </div>
+        </div>
+
+        <div id="omApiErrorBox" style="display:none;" class="wls-alert wls-alert-error"></div>
+
+        <!-- 4-KPI Executive Strip -->
+        <div class="wls-stat-grid">
+            <div class="wls-stat-card">
+                <div class="wls-stat-top">
+                    <span class="wls-stat-label"><?= wls_e($t['kpi_total']) ?></span>
+                    <span class="wls-badge wls-badge-info wls-tabular" id="kpiActiveWhmcs">-</span>
+                </div>
+                <div class="wls-stat-value" id="kpiTotal">-</div>
+                <div class="wls-stat-sub wls-tabular" id="kpiTotalSub">WHMCS / WLS</div>
+            </div>
+            <div class="wls-stat-card">
+                <div class="wls-stat-top">
+                    <span class="wls-stat-label"><?= wls_e($t['kpi_synced']) ?></span>
+                    <span class="wls-badge wls-badge-success"><span class="wls-dot"></span> OK</span>
+                </div>
+                <div class="wls-stat-value" style="color:var(--wls-emerald);" id="kpiSynced">-</div>
+                <div class="wls-stat-sub"><?= wls_e($t['st_synced']) ?></div>
+            </div>
+            <div class="wls-stat-card">
+                <div class="wls-stat-top">
+                    <span class="wls-stat-label"><?= wls_e($t['kpi_prov']) ?></span>
+                    <span class="wls-badge wls-badge-warning">Cron</span>
+                </div>
+                <div class="wls-stat-value" style="color:var(--wls-amber);" id="kpiProv">-</div>
+                <div class="wls-stat-sub"><?= wls_e($t['st_provisioning']) ?></div>
+            </div>
+            <div class="wls-stat-card">
+                <div class="wls-stat-top">
+                    <span class="wls-stat-label"><?= wls_e($t['kpi_issues']) ?></span>
+                    <span class="wls-badge wls-badge-danger wls-tabular" id="kpiOrphanBadge">-</span>
+                </div>
+                <div class="wls-stat-value" style="color:var(--wls-rose);" id="kpiIssues">-</div>
+                <div class="wls-stat-sub" id="kpiIssuesSub">-</div>
+            </div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="om-tabs">
+            <button type="button" class="om-tab active" data-om-tab="whmcs" onclick="switchOmTab('whmcs')">
+                <i class="fas fa-exchange-alt"></i>
+                <span><?= wls_e($t['tab_whmcs']) ?></span>
+                <span class="wls-badge wls-badge-neutral wls-tabular" id="tabWhmcsCount">0</span>
+            </button>
+            <button type="button" class="om-tab" data-om-tab="orphans" onclick="switchOmTab('orphans')">
+                <i class="fas fa-unlink"></i>
+                <span><?= wls_e($t['tab_orphans']) ?></span>
+                <span class="wls-badge wls-badge-warning wls-tabular" id="tabOrphanCount">0</span>
+            </button>
+        </div>
+
+        <!-- TAB 1: WHMCS <-> WLS Services -->
+        <div id="omPanelWhmcs" class="wls-card">
+            <div class="om-toolbar">
+                <div class="om-pills">
+                    <button type="button" class="om-pill-btn active" data-filter="all" onclick="setOmFilter('all')"><?= wls_e($t['f_all']) ?></button>
+                    <button type="button" class="om-pill-btn" data-filter="synced" onclick="setOmFilter('synced')"><?= wls_e($t['f_synced']) ?></button>
+                    <button type="button" class="om-pill-btn" data-filter="provisioning" onclick="setOmFilter('provisioning')"><?= wls_e($t['f_provisioning']) ?></button>
+                    <button type="button" class="om-pill-btn" data-filter="mismatch" onclick="setOmFilter('mismatch')"><?= wls_e($t['f_mismatch']) ?></button>
+                    <button type="button" class="om-pill-btn" data-filter="unlinked" onclick="setOmFilter('unlinked')"><?= wls_e($t['f_unlinked']) ?></button>
+                </div>
+                <input type="text" id="omSearch" class="wls-input" style="max-width:290px;" placeholder="<?= wls_e($t['search_ph']) ?>" oninput="renderOmTable()">
+            </div>
+
+            <div class="table-responsive">
+                <table class="wls-table">
+                    <thead>
+                        <tr>
+                            <th><?= wls_e($t['th_whmcs']) ?></th>
+                            <th><?= wls_e($t['th_wls']) ?></th>
+                            <th><?= wls_e($t['th_vm']) ?></th>
+                            <th><?= wls_e($t['th_auto']) ?></th>
+                            <th style="text-align:right;"><?= wls_e($t['th_actions']) ?></th>
+                        </tr>
+                    </thead>
+                    <tbody id="omTableBody">
+                        <tr><td colspan="5"><div class="wls-skeleton" style="height:44px;margin:8px 0;"></div><div class="wls-skeleton" style="height:44px;"></div></td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- TAB 2: Unmatched / Orphan WLS Portal Services -->
+        <div id="omPanelOrphans" class="wls-card" style="display:none;">
+            <div class="wls-alert wls-alert-warning" style="margin-bottom:16px;">
+                <i class="fas fa-exclamation-triangle"></i>
+                <span><?= wls_e($t['orphan_notice']) ?></span>
+            </div>
+            <div class="table-responsive">
+                <table class="wls-table">
+                    <thead>
+                        <tr>
+                            <th>WLS ID</th>
+                            <th>Domain</th>
+                            <th>Package</th>
+                            <th>Status</th>
+                            <th>Billing / Total</th>
+                            <th>Next Due</th>
+                        </tr>
+                    </thead>
+                    <tbody id="omOrphanBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <!-- Inspect / Side-by-Side Modal -->
+    <div class="wls-modal-backdrop" id="omInspectModal" onclick="if(event.target===this) closeInspectModal()">
+        <div class="wls-modal-panel om-modal-wide">
+            <div class="wls-modal-head">
+                <h3><i class="fas fa-exchange-alt" style="color:var(--wls-accent-text);"></i> <span id="omInspectTitle"><?= wls_e($t['modal_inspect']) ?></span></h3>
+                <button type="button" class="wls-modal-close" onclick="closeInspectModal()"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="wls-modal-body" id="omInspectBody" style="max-height:70vh;overflow-y:auto;"></div>
+            <div class="wls-modal-foot" id="omInspectFoot"></div>
+        </div>
+    </div>
+
+    <!-- Link Modal -->
+    <div class="wls-modal-backdrop" id="omLinkModal" onclick="if(event.target===this) closeLinkModal()">
+        <div class="wls-modal-panel">
+            <div class="wls-modal-head">
+                <h3><i class="fas fa-link" style="color:var(--wls-accent-text);"></i> <?= wls_e($t['modal_link']) ?></h3>
+                <button type="button" class="wls-modal-close" onclick="closeLinkModal()"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="wls-modal-body">
+                <input type="hidden" id="linkWhmcsId" value="">
+                <div id="linkTargetSummary" class="wls-alert wls-alert-info" style="margin-bottom:16px;"></div>
+                <div class="wls-form-group">
+                    <label for="linkPortalSelect"><?= wls_e($t['select_portal_svc']) ?></label>
+                    <select id="linkPortalSelect" onchange="if(this.value) $('#linkWlsIdInput').val(this.value);">
+                        <option value="">—</option>
+                    </select>
+                </div>
+                <div class="wls-form-group">
+                    <label for="linkWlsIdInput"><?= wls_e($t['manual_wls_id']) ?></label>
+                    <input type="text" id="linkWlsIdInput" placeholder="37352" class="wls-tabular">
+                </div>
+            </div>
+            <div class="wls-modal-foot">
+                <button type="button" class="wls-btn wls-btn-secondary" onclick="closeLinkModal()"><?= wls_e($t['close']) ?></button>
+                <button type="button" class="wls-btn wls-btn-primary" id="btnSaveLink" onclick="submitLinkService()">
+                    <i class="fas fa-link"></i> <?= wls_e($t['save_link']) ?>
+                </button>
+            </div>
+        </div>
+    </div>
+
+<script>
+var omLang = <?= json_encode($t, JSON_UNESCAPED_UNICODE) ?>;
+var omData = { items: [], orphan_portal: [], all_portal_services: [], summary: {}, api: {} };
+var omFilter = 'all';
+
+function statusBadge(st) {
+    var s = String(st || '').toLowerCase();
+    var cls = 'wls-badge-neutral';
+    if (s === 'active' || s === 'running' || s === 'paid') cls = 'wls-badge-success';
+    else if (s === 'pending' || s === 'unpaid' || s === 'rebuilding' || s === 'rebuild' || s === 'creating') cls = 'wls-badge-warning';
+    else if (s === 'suspended' || s === 'terminated' || s === 'cancelled' || s === 'fraud' || s === 'stopped') cls = 'wls-badge-danger';
+    return '<span class="wls-badge ' + cls + '">' + wlsEsc(st || '—') + '</span>';
+}
+
+function healthBadge(auto) {
+    var h = (auto && auto.health) || 'synced';
+    if (h === 'synced') return '<span class="wls-badge wls-badge-success"><span class="wls-dot"></span> ' + wlsEsc(omLang.st_synced) + '</span>';
+    if (h === 'closed_unlinked') return '<span class="wls-badge wls-badge-neutral">' + wlsEsc(omLang.st_closed) + '</span>';
+    if (h === 'provisioning') return '<span class="wls-badge wls-badge-warning"><span class="wls-dot"></span> ' + wlsEsc(omLang.st_provisioning) + '</span>';
+    if (h === 'mismatch') return '<span class="wls-badge wls-badge-danger"><span class="wls-dot"></span> ' + wlsEsc(omLang.st_mismatch) + '</span>';
+    return '<span class="wls-badge wls-badge-danger">' + wlsEsc(omLang.st_unlinked) + '</span>';
+}
+
+function formatIssueLabel(code) {
+    if (code === 'unpaid_invoice') return omLang.iss_unpaid;
+    if (code === 'missing_wls_link') return omLang.iss_no_link;
+    if (code === 'missing_on_portal') return omLang.iss_missing_portal;
+    if (code === 'awaiting_activation') return omLang.iss_awaiting;
+    if (code === 'vm_not_ready') return omLang.iss_vm_not_ready;
+    if (code === 'module_queue_error') return omLang.iss_mq_err;
+    if (code.indexOf('status_mismatch:') === 0) return code.replace('status_mismatch:', '');
+    return code;
+}
+
+function switchOmTab(tab) {
+    document.querySelectorAll('.om-tab').forEach(function(el) {
+        el.classList.toggle('active', el.getAttribute('data-om-tab') === tab);
+    });
+    document.getElementById('omPanelWhmcs').style.display = tab === 'whmcs' ? '' : 'none';
+    document.getElementById('omPanelOrphans').style.display = tab === 'orphans' ? '' : 'none';
+}
+
+function setOmFilter(f) {
+    omFilter = f;
+    document.querySelectorAll('.om-pill-btn').forEach(function(b) {
+        b.classList.toggle('active', b.getAttribute('data-filter') === f);
+    });
+    renderOmTable();
+}
+
+function loadOrderManager() {
+    var $btn = $('#btnOmRefresh');
+    $btn.prop('disabled', true).find('i').addClass('fa-spin');
+    $('#omApiErrorBox').hide();
+
+    $.post('ajax/order_manager.php', { action: 'list' }, function(res) {
+        $btn.prop('disabled', false).find('i').removeClass('fa-spin');
+        if (!res || res.status !== 'success') {
+            $('#omApiErrorBox').text((res && res.message) || 'Failed to load data').show();
+            return;
+        }
+        omData = res;
+        var api = res.api || {};
+        var s = res.summary || {};
+
+        if (api.connected) {
+            $('#omApiStatus')
+                .attr('class', 'wls-badge wls-badge-success')
+                .html('<span class="wls-dot"></span> ' + wlsEsc(omLang.api_connected) + ' (' + (api.count || 0) + ')');
+        } else {
+            $('#omApiStatus')
+                .attr('class', 'wls-badge wls-badge-danger')
+                .html('<i class="fas fa-exclamation-triangle"></i> ' + wlsEsc(omLang.api_disconnected));
+            if (api.error) {
+                $('#omApiErrorBox').html('<i class="fas fa-exclamation-triangle"></i> <span>' + wlsEsc(api.error) + '</span>').show();
+            }
+        }
+
+        $('#kpiTotal').text((s.total_whmcs || 0) + ' / ' + (s.total_portal || 0));
+        $('#kpiActiveWhmcs').text(omLang.active_whmcs + ': ' + (s.active_whmcs || 0));
+        $('#kpiTotalSub').text('WHMCS (' + (s.total_whmcs || 0) + ') • WLS API (' + (s.total_portal || 0) + ')');
+        $('#kpiSynced').text(s.synced || 0);
+        $('#kpiProv').text(s.provisioning || 0);
+        var issueTotal = (s.mismatch || 0) + (s.unlinked || 0);
+        $('#kpiIssues').text(issueTotal);
+        $('#kpiOrphanBadge').text(omLang.orphan_count + ': ' + (s.orphan_portal || 0));
+        $('#kpiIssuesSub').text(omLang.f_mismatch + ': ' + (s.mismatch || 0) + ' • ' + omLang.f_unlinked + ': ' + (s.unlinked || 0));
+
+        $('#tabWhmcsCount').text(s.total_whmcs || 0);
+        $('#tabOrphanCount').text(s.orphan_portal || 0);
+
+        renderOmTable();
+        renderOrphanTable();
+    }, 'json').fail(function(xhr) {
+        $btn.prop('disabled', false).find('i').removeClass('fa-spin');
+        $('#omApiStatus').attr('class', 'wls-badge wls-badge-danger').text(omLang.api_disconnected);
+        $('#omApiErrorBox').text('HTTP ' + xhr.status + ' — Connection error').show();
+    });
+}
+
+function renderOmTable() {
+    var q = ($('#omSearch').val() || '').toLowerCase().trim();
+    var rows = (omData.items || []).filter(function(item) {
+        if (omFilter === 'synced' && item.automation.health !== 'synced' && item.automation.health !== 'closed_unlinked') return false;
+        if (omFilter === 'provisioning' && item.automation.health !== 'provisioning') return false;
+        if (omFilter === 'mismatch' && item.automation.health !== 'mismatch') return false;
+        if (omFilter === 'unlinked' && item.automation.health !== 'unlinked') return false;
+        if (!q) return true;
+        var hay = [
+            item.service_id, item.order_id, item.domain, item.client_name, item.client_email,
+            item.product_name, item.dedicatedip, item.wls.service_id, item.wls.vm_id, item.wls.ipv4
+        ].join(' ').toLowerCase();
+        return hay.indexOf(q) !== -1;
+    });
+
+    if (!rows.length) {
+        $('#omTableBody').html('<tr><td colspan="5" style="text-align:center;padding:42px;color:var(--wls-text-muted);">' + wlsEsc(omLang.no_items) + '</td></tr>');
+        return;
+    }
+
+    var html = rows.map(function(it) {
+        var portal = it.wls.portal;
+        var whmcsHtml = '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
+            + '<strong class="wls-tabular">#' + it.service_id + '</strong> '
+            + '<span style="font-weight:600;">' + wlsEsc(it.domain || '—') + '</span> '
+            + statusBadge(it.whmcs_status)
+            + '</div>'
+            + '<div class="om-sub">'
+            + wlsEsc(it.location.flag + ' ' + it.product_name)
+            + ' &bull; ' + wlsEsc(it.client_name || '—')
+            + (it.invoice_id ? (' &bull; Inv #' + it.invoice_id + ' (' + wlsEsc(it.invoice_status || '') + ')') : '')
+            + '</div>';
+
+        var wlsHtml = '';
+        if (it.wls.service_id) {
+            wlsHtml = '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">'
+                + '<code class="wls-tabular">WLS #' + wlsEsc(it.wls.service_id) + '</code> '
+                + (portal ? statusBadge(portal.status) : '<span class="wls-badge wls-badge-neutral">Local</span>')
+                + '</div>'
+                + '<div class="om-sub wls-tabular">'
+                + (portal ? (wlsEsc(portal.name || '') + ' &bull; Due: ' + wlsEsc(portal.next_due || '—')) : 'API eşleşmesi bekleniyor')
+                + '</div>';
+        } else {
+            wlsHtml = '<span class="wls-badge wls-badge-neutral">—</span><div class="om-sub">' + wlsEsc(omLang.iss_no_link) + '</div>';
+        }
+
+        var ip = it.wls.ipv4 || it.dedicatedip || '—';
+        var vmHtml = '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">'
+            + (it.wls.vm_id ? ('<code class="wls-tabular">VM #' + wlsEsc(it.wls.vm_id) + '</code> ') : '')
+            + statusBadge(it.wls.vm_status)
+            + '</div>'
+            + '<div class="om-sub wls-tabular">' + wlsEsc(ip) + (it.wls.template ? (' &bull; ' + wlsEsc(it.wls.template)) : '') + '</div>';
+
+        var issueText = (it.automation.issues || []).map(formatIssueLabel).join(' • ');
+        var autoHtml = '<div>' + healthBadge(it.automation) + '</div>'
+            + (issueText ? '<div class="om-sub" style="color:var(--wls-amber);">' + wlsEsc(issueText) + '</div>' : (it.wls.last_sync ? '<div class="om-sub wls-tabular">Sync: ' + wlsEsc(it.wls.last_sync) + '</div>' : ''));
+
+        var acts = '<div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;">'
+            + '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" onclick="openInspectModal(' + it.service_id + ')"><i class="fas fa-eye"></i> ' + wlsEsc(omLang.inspect) + '</button>';
+        if (it.wls.service_id) {
+            acts += '<button type="button" class="wls-btn wls-btn-primary wls-btn-sm" onclick="runOmAction(\'sync_vm\', ' + it.service_id + ', this)"><i class="fas fa-sync"></i> ' + wlsEsc(omLang.sync) + '</button>';
+        } else {
+            acts += '<button type="button" class="wls-btn wls-btn-success wls-btn-sm" onclick="openLinkModal(' + it.service_id + ')"><i class="fas fa-link"></i> ' + wlsEsc(omLang.link) + '</button>';
+        }
+        acts += '</div>';
+
+        return '<tr><td>' + whmcsHtml + '</td><td>' + wlsHtml + '</td><td>' + vmHtml + '</td><td>' + autoHtml + '</td><td>' + acts + '</td></tr>';
+    }).join('');
+
+    $('#omTableBody').html(html);
+}
+
+function renderOrphanTable() {
+    var list = omData.orphan_portal || [];
+    if (!list.length) {
+        $('#omOrphanBody').html('<tr><td colspan="6" style="text-align:center;padding:42px;color:var(--wls-emerald);"><i class="fas fa-check-circle" style="margin-right:6px;"></i>' + wlsEsc(omLang.no_orphans) + '</td></tr>');
+        return;
+    }
+    var html = list.map(function(p) {
+        return '<tr>'
+            + '<td class="wls-tabular"><code>#' + wlsEsc(p.id) + '</code></td>'
+            + '<td style="font-weight:600;">' + wlsEsc(p.domain || '—') + '</td>'
+            + '<td>' + wlsEsc(p.name || '—') + '</td>'
+            + '<td>' + statusBadge(p.status) + '</td>'
+            + '<td class="wls-tabular">' + wlsEsc(p.billingcycle || '') + ' &bull; <strong>' + wlsEsc(p.total || '0') + '</strong></td>'
+            + '<td class="wls-tabular" style="color:var(--wls-text-secondary);">' + wlsEsc(p.next_due || '—') + '</td>'
+            + '</tr>';
+    }).join('');
+    $('#omOrphanBody').html(html);
+}
+
+function findItem(sid) {
+    return (omData.items || []).find(function(x) { return Number(x.service_id) === Number(sid); });
+}
+
+function openInspectModal(sid) {
+    var it = findItem(sid);
+    if (!it) return;
+    var p = it.wls.portal;
+    $('#omInspectTitle').text('WHMCS #' + it.service_id + ' — ' + (it.domain || it.product_name));
+
+    var whmcsRows = [
+        ['WHMCS Service ID', '#' + it.service_id],
+        ['WHMCS Order / Invoice', (it.order_id ? ('#' + it.order_id + ' (' + it.order_status + ')') : '—') + (it.invoice_id ? (' / Inv #' + it.invoice_id + ' (' + it.invoice_status + ')') : '')],
+        ['Client', (it.client_name || '—') + (it.client_email ? (' (' + it.client_email + ')') : '')],
+        ['Product / Location', it.location.flag + ' ' + it.product_name],
+        ['WHMCS Status', statusBadge(it.whmcs_status)],
+        ['Billing / Amount', (it.billingcycle || '—') + ' • ' + (it.amount || '—')],
+        ['Next Due Date', it.nextduedate || '—'],
+        ['Dedicated IP', it.dedicatedip || '—']
+    ];
+
+    var wlsRows = [
+        ['WLS Service ID', it.wls.service_id ? ('<code>#' + wlsEsc(it.wls.service_id) + '</code>') : '—'],
+        ['Live Portal Status', p ? statusBadge(p.status) : '<span class="wls-badge wls-badge-neutral">—</span>'],
+        ['Live Portal Package', p ? wlsEsc(p.name) : '—'],
+        ['Live Portal Next Due', p ? wlsEsc(p.next_due || '—') : '—'],
+        ['WLS VM ID / Status', (it.wls.vm_id ? ('<code>#' + wlsEsc(it.wls.vm_id) + '</code> ') : '') + statusBadge(it.wls.vm_status)],
+        ['IPv4 / IPv6', wlsEsc(it.wls.ipv4 || '—') + (it.wls.ipv6 ? (' / ' + wlsEsc(it.wls.ipv6)) : '')],
+        ['OS / Resources', wlsEsc(it.wls.template || '—') + (it.wls.cores ? (' • ' + it.wls.cores + 'C / ' + it.wls.memory + 'MB / ' + it.wls.disk + 'GB') : '')],
+        ['Cluster / Node', (it.wls.cluster_id || '—') + (it.wls.node ? (' / ' + it.wls.node) : '')]
+    ];
+
+    function buildKv(arr, rawHtmlIndices) {
+        return '<div class="om-kv-list">' + arr.map(function(pair, idx) {
+            var val = rawHtmlIndices.indexOf(idx) !== -1 ? pair[1] : wlsEsc(pair[1]);
+            return '<div class="om-kv-row"><span class="om-kv-k">' + wlsEsc(pair[0]) + '</span><span class="om-kv-v wls-tabular">' + val + '</span></div>';
+        }).join('') + '</div>';
+    }
+
+    var diagHtml = '<div class="om-compare-box" style="margin-top:16px;">'
+        + '<div class="om-compare-title"><i class="fas fa-stethoscope"></i> ' + wlsEsc(omLang.col_diag) + '</div>'
+        + '<div class="om-kv-list">'
+        + '<div class="om-kv-row"><span class="om-kv-k">Health</span><span class="om-kv-v">' + healthBadge(it.automation) + '</span></div>'
+        + '<div class="om-kv-row"><span class="om-kv-k">VM Built / Last Sync</span><span class="om-kv-v wls-tabular">' + (it.wls.vm_built ? 'Yes' : 'No') + ' • ' + wlsEsc(it.wls.last_sync || '—') + '</span></div>'
+        + '<div class="om-kv-row"><span class="om-kv-k">Provisioning Attempts</span><span class="om-kv-v wls-tabular">' + (it.wls.check_attempts || 0) + (it.wls.last_check_at ? (' (' + wlsEsc(it.wls.last_check_at) + ')') : '') + '</span></div>';
+    if (it.automation.module_queue_error) {
+        diagHtml += '<div class="om-kv-row"><span class="om-kv-k">WHMCS Module Queue Error</span><span class="om-kv-v" style="color:var(--wls-rose);">' + wlsEsc(it.automation.module_queue_error.action + ': ' + it.automation.module_queue_error.error) + '</span></div>';
+    }
+    diagHtml += '</div></div>';
+
+    var body = '<div class="wls-grid-2" style="gap:16px;">'
+        + '<div class="om-compare-box"><div class="om-compare-title"><i class="fas fa-server"></i> ' + wlsEsc(omLang.col_whmcs_side) + '</div>' + buildKv(whmcsRows, [4]) + '</div>'
+        + '<div class="om-compare-box"><div class="om-compare-title"><i class="fas fa-cloud"></i> ' + wlsEsc(omLang.col_wls_side) + '</div>' + buildKv(wlsRows, [0, 1, 4]) + '</div>'
+        + '</div>' + diagHtml;
+
+    $('#omInspectBody').html(body);
+
+    var foot = '';
+    if (it.links.whmcs_service) {
+        foot += '<a href="' + wlsEsc(it.links.whmcs_service) + '" target="_blank" class="wls-btn wls-btn-secondary"><i class="fas fa-external-link-alt"></i> ' + wlsEsc(omLang.open_whmcs) + '</a>';
+    }
+    if (it.wls.service_id) {
+        foot += '<button type="button" class="wls-btn wls-btn-danger" onclick="unlinkOmService(' + it.service_id + ')"><i class="fas fa-unlink"></i> ' + wlsEsc(omLang.unlink) + '</button>';
+        foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="runOmAction(\'check_provision\', ' + it.service_id + ', this)"><i class="fas fa-heartbeat"></i> ' + wlsEsc(omLang.check) + '</button>';
+        foot += '<button type="button" class="wls-btn wls-btn-primary" onclick="runOmAction(\'sync_vm\', ' + it.service_id + ', this)"><i class="fas fa-sync"></i> ' + wlsEsc(omLang.sync) + '</button>';
+    } else {
+        foot += '<button type="button" class="wls-btn wls-btn-success" onclick="closeInspectModal(); openLinkModal(' + it.service_id + ');"><i class="fas fa-link"></i> ' + wlsEsc(omLang.link) + '</button>';
+    }
+    foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="closeInspectModal()">' + wlsEsc(omLang.close) + '</button>';
+    $('#omInspectFoot').html(foot);
+
+    $('#omInspectModal').addClass('open');
+}
+
+function closeInspectModal() {
+    $('#omInspectModal').removeClass('open');
+}
+
+function openLinkModal(sid) {
+    var it = findItem(sid);
+    if (!it) return;
+    $('#linkWhmcsId').val(sid);
+    $('#linkWlsIdInput').val(it.wls.service_id || '');
+    $('#linkTargetSummary').html('<i class="fas fa-server"></i> <span>WHMCS <strong>#' + it.service_id + '</strong> — ' + wlsEsc(it.domain || it.product_name) + ' (' + wlsEsc(it.client_name || '—') + ')</span>');
+
+    var opts = '<option value="">—</option>';
+    (omData.orphan_portal || []).forEach(function(p) {
+        opts += '<option value="' + wlsEsc(p.id) + '">#' + wlsEsc(p.id) + ' — ' + wlsEsc(p.domain || p.name) + ' (' + wlsEsc(p.status) + ')</option>';
+    });
+    $('#linkPortalSelect').html(opts);
+    $('#omLinkModal').addClass('open');
+}
+
+function closeLinkModal() {
+    $('#omLinkModal').removeClass('open');
+}
+
+function submitLinkService() {
+    var sid = $('#linkWhmcsId').val();
+    var wlsId = ($('#linkWlsIdInput').val() || '').trim();
+    if (!sid || !wlsId) return;
+    var $btn = $('#btnSaveLink').prop('disabled', true);
+    $.post('ajax/order_manager.php', { action: 'link_service', service_id: sid, wls_service_id: wlsId }, function(res) {
+        $btn.prop('disabled', false);
+        if (res && res.status === 'success') {
+            if (window.wlsToast) wlsToast(res.message, 'success');
+            closeLinkModal();
+            loadOrderManager();
+        } else {
+            if (window.wlsToast) wlsToast((res && res.message) || 'Error', 'error');
+        }
+    }, 'json').fail(function() {
+        $btn.prop('disabled', false);
+        if (window.wlsToast) wlsToast('Connection error', 'error');
+    });
+}
+
+function unlinkOmService(sid) {
+    if (!confirm(omLang.confirm_unlink)) return;
+    $.post('ajax/order_manager.php', { action: 'unlink_service', service_id: sid }, function(res) {
+        if (res && res.status === 'success') {
+            if (window.wlsToast) wlsToast(res.message, 'success');
+            closeInspectModal();
+            loadOrderManager();
+        } else {
+            if (window.wlsToast) wlsToast((res && res.message) || 'Error', 'error');
+        }
+    }, 'json');
+}
+
+function runOmAction(action, sid, btnEl) {
+    var $b = btnEl ? $(btnEl) : null;
+    if ($b) $b.prop('disabled', true);
+    $.post('ajax/order_manager.php', { action: action, service_id: sid }, function(res) {
+        if ($b) $b.prop('disabled', false);
+        if (res && res.status === 'success') {
+            if (window.wlsToast) wlsToast(res.message, 'success');
+            closeInspectModal();
+            loadOrderManager();
+        } else {
+            if (window.wlsToast) wlsToast((res && res.message) || 'Error', 'error');
+        }
+    }, 'json').fail(function() {
+        if ($b) $b.prop('disabled', false);
+        if (window.wlsToast) wlsToast('Connection error', 'error');
+    });
+}
+
+$(document).keyup(function(e) {
+    if (e.key === 'Escape') { closeInspectModal(); closeLinkModal(); }
+});
+
+$(document).ready(function() {
+    loadOrderManager();
+});
+</script>
+</body>
+</html>

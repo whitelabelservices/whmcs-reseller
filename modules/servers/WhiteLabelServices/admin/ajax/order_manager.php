@@ -1,0 +1,543 @@
+<?php
+
+require_once __DIR__ . '/../includes/wls_bootstrap.php';
+
+$whmcsRoot = wls_find_whmcs_root_dir(__DIR__);
+if ($whmcsRoot === null || !is_file($whmcsRoot . DIRECTORY_SEPARATOR . 'init.php')) {
+    http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['status' => 'error', 'message' => 'WHMCS init.php not found']);
+    exit;
+}
+require $whmcsRoot . DIRECTORY_SEPARATOR . 'init.php';
+
+use WHMCS\Database\Capsule;
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, private');
+
+wls_require_admin_json();
+wls_require_admin_csrf(true);
+
+$modulePath = dirname(__DIR__, 2) . '/WhiteLabelServices.php';
+if (is_file($modulePath) && !function_exists('WhiteLabelServices_MetaData')) {
+    require_once $modulePath;
+}
+require_once dirname(__DIR__, 2) . '/lib/TokenManager.php';
+require_once dirname(__DIR__, 2) . '/lib/WlsCatalogHelper.php';
+
+$action = isset($_POST['action']) ? trim((string) $_POST['action']) : 'list';
+
+function wls_om_get_server_params() {
+    $server = Capsule::table('tblservers')
+        ->where('type', 'WhiteLabelServices')
+        ->where('disabled', 0)
+        ->orderBy('active', 'desc')
+        ->first();
+    if (!$server) {
+        return null;
+    }
+    return [
+        'serverid' => (int) $server->id,
+        'serverhostname' => (string) $server->hostname,
+        'serverusername' => (string) $server->username,
+        'serverpassword' => decrypt((string) $server->password),
+    ];
+}
+
+function wls_om_fetch_portal_services(&$apiMeta) {
+    $apiMeta = [
+        'connected' => false,
+        'error' => '',
+        'server_host' => '',
+        'fetched_at' => date('Y-m-d H:i:s'),
+        'count' => 0,
+    ];
+    $serverParams = wls_om_get_server_params();
+    if (!$serverParams) {
+        $apiMeta['error'] = 'No active WhiteLabelServices server configured in WHMCS.';
+        return [];
+    }
+    $apiMeta['server_host'] = $serverParams['serverhostname'];
+
+    $token = WhiteLabelServices_getToken($serverParams);
+    if (!$token) {
+        $apiMeta['error'] = 'Could not authenticate with WLS Portal API.';
+        return [];
+    }
+
+    $apiBase = WhiteLabelServices_getApiBaseUrl($serverParams);
+    $res = WhiteLabelServices_APIRequest($apiBase . '/api/service', $token, 'GET', null, false, 'order_manager');
+    if (!is_array($res) || !empty($res['_error'])) {
+        $apiMeta['error'] = is_array($res) && !empty($res['message'])
+            ? (string) $res['message']
+            : 'Failed to load services from WLS Portal API.';
+        return [];
+    }
+
+    $rawList = [];
+    if (isset($res['services']) && is_array($res['services'])) {
+        $rawList = $res['services'];
+    } elseif (isset($res['service']) && is_array($res['service'])) {
+        $rawList = $res['service'];
+    }
+
+    $byId = [];
+    foreach ($rawList as $item) {
+        if (!is_array($item) || empty($item['id'])) {
+            continue;
+        }
+        $pid = (string) $item['id'];
+        $byId[$pid] = [
+            'id' => $pid,
+            'domain' => (string) ($item['domain'] ?? ''),
+            'name' => (string) ($item['name'] ?? ''),
+            'category' => (string) ($item['category'] ?? ''),
+            'status' => (string) ($item['status'] ?? ''),
+            'billingcycle' => (string) ($item['billingcycle'] ?? ''),
+            'next_due' => (string) ($item['next_due'] ?? ''),
+            'total' => (string) ($item['total'] ?? ''),
+            'cancellation_request' => !empty($item['cancellation_request']),
+        ];
+    }
+
+    $apiMeta['connected'] = true;
+    $apiMeta['count'] = count($byId);
+    return $byId;
+}
+
+function wls_om_normalize_status($status) {
+    $s = strtolower(trim((string) $status));
+    if ($s === 'canceled') {
+        return 'cancelled';
+    }
+    return $s;
+}
+
+function wls_om_build_service_params($serviceId) {
+    $svc = Capsule::table('tblhosting')->where('id', (int) $serviceId)->first();
+    if (!$svc) {
+        return null;
+    }
+    $server = null;
+    if (!empty($svc->server)) {
+        $server = Capsule::table('tblservers')->where('id', (int) $svc->server)->first();
+    }
+    if (!$server) {
+        $server = Capsule::table('tblservers')
+            ->where('type', 'WhiteLabelServices')
+            ->where('disabled', 0)
+            ->orderBy('active', 'desc')
+            ->first();
+    }
+    if (!$server) {
+        return null;
+    }
+    return [
+        'serviceid' => (int) $svc->id,
+        'userid' => (int) $svc->userid,
+        'domain' => (string) ($svc->domain ?? ''),
+        'status' => (string) ($svc->domainstatus ?? ''),
+        'pid' => (int) ($svc->packageid ?? 0),
+        'serverid' => (int) $server->id,
+        'serverhostname' => (string) $server->hostname,
+        'serverusername' => (string) $server->username,
+        'serverpassword' => decrypt((string) $server->password),
+    ];
+}
+
+try {
+    WLSTokenManager::ensureTablesExist();
+
+    if ($action === 'list') {
+        $apiMeta = [];
+        $portalById = wls_om_fetch_portal_services($apiMeta);
+
+        $adminBase = wls_get_admin_base_url();
+
+        // Fetch WHMCS Module Queue unresolved errors per service_id
+        $moduleQueueErrors = [];
+        try {
+            if (Capsule::schema()->hasTable('tblmodulequeue')) {
+                $mqRows = Capsule::table('tblmodulequeue')
+                    ->where('service_type', 'service')
+                    ->where('completed', 0)
+                    ->orderBy('id', 'desc')
+                    ->get(['service_id', 'module_action', 'last_attempt_error', 'last_attempt']);
+                foreach ($mqRows as $mq) {
+                    $sid = (int) $mq->service_id;
+                    if (!isset($moduleQueueErrors[$sid])) {
+                        $moduleQueueErrors[$sid] = [
+                            'action' => (string) ($mq->module_action ?? ''),
+                            'error' => (string) ($mq->last_attempt_error ?? ''),
+                            'last_attempt' => (string) ($mq->last_attempt ?? ''),
+                        ];
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+        }
+
+        // Fetch WLS internal queue entries
+        $wlsQueuedServices = [];
+        try {
+            if (Capsule::schema()->hasTable('mod_wls_queue_data')) {
+                $qRows = Capsule::table('mod_wls_queue_data')->get(['queue_id', 'data', 'created_at']);
+                foreach ($qRows as $qr) {
+                    $dec = json_decode((string) ($qr->data ?? ''), true);
+                    if (is_array($dec) && !empty($dec['service_id'])) {
+                        $wlsQueuedServices[(int) $dec['service_id']] = [
+                            'queue_id' => (string) ($qr->queue_id ?? ''),
+                            'stage' => (string) ($dec['stage'] ?? 'queued'),
+                            'created_at' => (string) ($qr->created_at ?? ''),
+                        ];
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+        }
+
+        $hostingRows = Capsule::table('tblhosting as h')
+            ->join('tblproducts as p', 'p.id', '=', 'h.packageid')
+            ->leftJoin('tblclients as c', 'c.id', '=', 'h.userid')
+            ->leftJoin('tblorders as o', 'o.id', '=', 'h.orderid')
+            ->leftJoin('tblinvoices as inv', 'inv.id', '=', 'o.invoiceid')
+            ->leftJoin('mod_wls_vps as v', 'v.id', '=', 'h.id')
+            ->where('p.servertype', 'WhiteLabelServices')
+            ->select([
+                'h.id as service_id',
+                'h.userid',
+                'h.orderid',
+                'h.packageid',
+                'h.domain',
+                'h.dedicatedip',
+                'h.domainstatus',
+                'h.billingcycle',
+                'h.amount',
+                'h.nextduedate',
+                'h.regdate',
+                'p.name as product_name',
+                'o.ordernum',
+                'o.status as order_status',
+                'o.invoiceid as order_invoice_id',
+                'inv.status as invoice_status',
+                'v.wls_service_id',
+                'v.wls_vm_id',
+                'v.status as vps_row_status',
+                'v.vm_status',
+                'v.vm_built',
+                'v.vm_powered',
+                'v.ipv4 as vps_ipv4',
+                'v.ipv6 as vps_ipv6',
+                'v.cores',
+                'v.memory',
+                'v.disk',
+                'v.template',
+                'v.pve_cluster_id',
+                'v.pve_node',
+                'v.last_sync',
+                'v.last_check_at',
+                'v.check_attempts',
+                'v.timeout_notified_at',
+            ])
+            ->selectRaw("COALESCE(CONCAT(c.firstname, ' ', c.lastname), '') as client_name")
+            ->selectRaw("COALESCE(c.email, '') as client_email")
+            ->orderBy('h.id', 'desc')
+            ->limit(300)
+            ->get()
+            ->all();
+
+        $linkedPortalIds = [];
+        $items = [];
+        $summary = [
+            'total_whmcs' => count($hostingRows),
+            'total_portal' => $apiMeta['count'],
+            'synced' => 0,
+            'provisioning' => 0,
+            'mismatch' => 0,
+            'unlinked' => 0,
+            'orphan_portal' => 0,
+            'active_whmcs' => 0,
+        ];
+
+        foreach ($hostingRows as $r) {
+            $sid = (int) $r->service_id;
+            $uid = (int) $r->userid;
+            $wlsSid = trim((string) ($r->wls_service_id ?? ''));
+            $wlsVmId = trim((string) ($r->wls_vm_id ?? ''));
+            $whmcsStatus = (string) ($r->domainstatus ?? '');
+            $whmcsNorm = wls_om_normalize_status($whmcsStatus);
+            if ($whmcsNorm === 'active') {
+                $summary['active_whmcs']++;
+            }
+
+            $portalMatch = null;
+            if ($wlsSid !== '' && isset($portalById[$wlsSid])) {
+                $portalMatch = $portalById[$wlsSid];
+                $linkedPortalIds[$wlsSid] = true;
+            } elseif ($wlsSid !== '') {
+                $linkedPortalIds[$wlsSid] = true;
+            }
+
+            $locCode = WlsCatalogHelper::detectLocationCode((string) ($r->product_name ?? ''), (string) ($r->pve_cluster_id ?? ''));
+            $locMeta = WlsCatalogHelper::getLocationMeta($locCode);
+
+            $mqErr = $moduleQueueErrors[$sid] ?? null;
+            $queueInfo = $wlsQueuedServices[$sid] ?? null;
+            $vmStatus = strtolower(trim((string) ($r->vm_status ?? '')));
+            $vmBuilt = !empty($r->vm_built);
+
+            // Diagnose link & automation health
+            $health = 'synced';
+            $issues = [];
+
+            if ($wlsSid === '') {
+                if (in_array($whmcsNorm, ['cancelled', 'terminated', 'fraud'], true)) {
+                    $health = 'closed_unlinked';
+                } else {
+                    $health = 'unlinked';
+                    if (strtolower((string) ($r->invoice_status ?? '')) === 'unpaid') {
+                        $issues[] = 'unpaid_invoice';
+                    } else {
+                        $issues[] = 'missing_wls_link';
+                    }
+                }
+            } else {
+                // Linked to a WLS Service ID
+                if ($apiMeta['connected'] && $portalMatch === null) {
+                    if (!in_array($whmcsNorm, ['cancelled', 'terminated', 'fraud'], true)) {
+                        $health = 'mismatch';
+                        $issues[] = 'missing_on_portal';
+                    } else {
+                        $health = 'synced';
+                    }
+                } elseif ($portalMatch !== null) {
+                    $portalNorm = wls_om_normalize_status($portalMatch['status']);
+                    if ($whmcsNorm !== $portalNorm) {
+                        // Pending in WHMCS while Pending/Active on Portal = provisioning
+                        if ($whmcsNorm === 'pending' && in_array($portalNorm, ['pending', 'active'], true)) {
+                            $health = 'provisioning';
+                            $issues[] = 'awaiting_activation';
+                        } else {
+                            $health = 'mismatch';
+                            $issues[] = 'status_mismatch:' . $whmcsStatus . '!=' . $portalMatch['status'];
+                        }
+                    } elseif ($whmcsNorm === 'active' && (!$vmBuilt || $wlsVmId === '' || in_array($vmStatus, ['', 'unknown', 'creating', 'pending', 'rebuild', 'rebuilding'], true))) {
+                        $health = 'provisioning';
+                        $issues[] = 'vm_not_ready';
+                    }
+                } elseif ($whmcsNorm === 'pending' || ($whmcsNorm === 'active' && !$vmBuilt)) {
+                    $health = 'provisioning';
+                    $issues[] = 'vm_not_ready';
+                }
+            }
+
+            if ($mqErr !== null) {
+                $issues[] = 'module_queue_error';
+                if ($health === 'synced') {
+                    $health = 'mismatch';
+                }
+            }
+
+            if ($health === 'synced' || $health === 'closed_unlinked') {
+                $summary['synced']++;
+            } elseif ($health === 'provisioning') {
+                $summary['provisioning']++;
+            } elseif ($health === 'mismatch') {
+                $summary['mismatch']++;
+            } elseif ($health === 'unlinked') {
+                $summary['unlinked']++;
+            }
+
+            $items[] = [
+                'service_id' => $sid,
+                'user_id' => $uid,
+                'order_id' => (int) ($r->orderid ?? 0),
+                'order_num' => (string) ($r->ordernum ?? ''),
+                'order_status' => (string) ($r->order_status ?? ''),
+                'invoice_id' => (int) ($r->order_invoice_id ?? 0),
+                'invoice_status' => (string) ($r->invoice_status ?? ''),
+                'client_name' => trim((string) ($r->client_name ?? '')),
+                'client_email' => (string) ($r->client_email ?? ''),
+                'product_name' => (string) ($r->product_name ?? ''),
+                'domain' => (string) ($r->domain ?? ''),
+                'whmcs_status' => $whmcsStatus,
+                'billingcycle' => (string) ($r->billingcycle ?? ''),
+                'amount' => (string) ($r->amount ?? ''),
+                'nextduedate' => (string) ($r->nextduedate ?? ''),
+                'regdate' => (string) ($r->regdate ?? ''),
+                'dedicatedip' => (string) ($r->dedicatedip ?? ''),
+                'location' => [
+                    'code' => $locCode,
+                    'flag' => $locMeta['flag'] ?? '',
+                    'short' => $locMeta['short'] ?? strtoupper($locCode),
+                ],
+                'wls' => [
+                    'service_id' => $wlsSid,
+                    'vm_id' => $wlsVmId,
+                    'vm_status' => $vmStatus !== '' ? $vmStatus : '—',
+                    'vm_built' => $vmBuilt,
+                    'ipv4' => (string) ($r->vps_ipv4 ?? ''),
+                    'ipv6' => (string) ($r->vps_ipv6 ?? ''),
+                    'cores' => (int) ($r->cores ?? 0),
+                    'memory' => (int) ($r->memory ?? 0),
+                    'disk' => (int) ($r->disk ?? 0),
+                    'template' => (string) ($r->template ?? ''),
+                    'cluster_id' => (string) ($r->pve_cluster_id ?? ''),
+                    'node' => (string) ($r->pve_node ?? ''),
+                    'last_sync' => (string) ($r->last_sync ?? ''),
+                    'check_attempts' => (int) ($r->check_attempts ?? 0),
+                    'last_check_at' => (string) ($r->last_check_at ?? ''),
+                    'portal' => $portalMatch,
+                ],
+                'automation' => [
+                    'health' => $health,
+                    'issues' => $issues,
+                    'queue' => $queueInfo,
+                    'module_queue_error' => $mqErr,
+                ],
+                'links' => [
+                    'whmcs_service' => $uid > 0 ? ($adminBase . '/clientsservices.php?userid=' . $uid . '&id=' . $sid) : '',
+                    'whmcs_order' => !empty($r->orderid) ? ($adminBase . '/orders.php?action=view&id=' . (int) $r->orderid) : '',
+                ],
+            ];
+        }
+
+        // Collect Orphan WLS Portal services (present on WLS API, not linked in WHMCS)
+        $orphanPortal = [];
+        foreach ($portalById as $pid => $pSvc) {
+            if (!isset($linkedPortalIds[$pid])) {
+                $orphanPortal[] = $pSvc;
+            }
+        }
+        $summary['orphan_portal'] = count($orphanPortal);
+
+        echo json_encode([
+            'status' => 'success',
+            'api' => $apiMeta,
+            'summary' => $summary,
+            'items' => $items,
+            'orphan_portal' => $orphanPortal,
+            'all_portal_services' => array_values($portalById),
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'sync_vm') {
+        $serviceId = (int) ($_POST['service_id'] ?? 0);
+        if ($serviceId <= 0) {
+            echo json_encode(['status' => 'error', 'message' => 'Invalid service ID']);
+            exit;
+        }
+        $params = wls_om_build_service_params($serviceId);
+        if (!$params) {
+            echo json_encode(['status' => 'error', 'message' => 'Service or active WLS server not found']);
+            exit;
+        }
+        $res = WhiteLabelServices_SyncVMFromAPI($params);
+        if (!empty($res['error'])) {
+            echo json_encode(['status' => 'error', 'message' => (string) $res['error']]);
+            exit;
+        }
+        echo json_encode(['status' => 'success', 'message' => 'VM & WLS service synchronized from live API.']);
+        exit;
+    }
+
+    if ($action === 'check_provision') {
+        $serviceId = (int) ($_POST['service_id'] ?? 0);
+        if ($serviceId <= 0) {
+            echo json_encode(['status' => 'error', 'message' => 'Invalid service ID']);
+            exit;
+        }
+        $res = WhiteLabelServices_check_vm_status(['serviceid' => $serviceId]);
+        $ok = ($res === 'success' || $res === true || (is_array($res) && !empty($res['success'])));
+        $msg = is_string($res) ? $res : (is_array($res) && !empty($res['message']) ? (string) $res['message'] : ($ok ? 'Provisioning check executed.' : 'Check completed.'));
+        echo json_encode([
+            'status' => 'success',
+            'message' => $msg,
+        ]);
+        exit;
+    }
+
+    if ($action === 'link_service') {
+        $serviceId = (int) ($_POST['service_id'] ?? 0);
+        $wlsServiceId = trim((string) ($_POST['wls_service_id'] ?? ''));
+        if ($serviceId <= 0 || !preg_match('/^\d{1,12}$/', $wlsServiceId)) {
+            echo json_encode(['status' => 'error', 'message' => 'Valid WHMCS Service ID and numeric WLS Service ID are required.']);
+            exit;
+        }
+
+        $hosting = Capsule::table('tblhosting')->where('id', $serviceId)->first();
+        if (!$hosting) {
+            echo json_encode(['status' => 'error', 'message' => 'WHMCS service not found.']);
+            exit;
+        }
+
+        // Prevent accidental duplicate binding to two active WHMCS services
+        $dup = Capsule::table('mod_wls_vps')
+            ->where('wls_service_id', $wlsServiceId)
+            ->where('id', '!=', $serviceId)
+            ->first();
+        if ($dup) {
+            echo json_encode(['status' => 'error', 'message' => 'WLS Service #' . $wlsServiceId . ' is already linked to WHMCS Service #' . (int) $dup->id . '.']);
+            exit;
+        }
+
+        $exists = Capsule::table('mod_wls_vps')->where('id', $serviceId)->exists();
+        if ($exists) {
+            Capsule::table('mod_wls_vps')->where('id', $serviceId)->update([
+                'wls_service_id' => $wlsServiceId,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+        } else {
+            Capsule::table('mod_wls_vps')->insert([
+                'id' => $serviceId,
+                'wls_service_id' => $wlsServiceId,
+                'status' => 'Active',
+                'created_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+        }
+
+        $params = wls_om_build_service_params($serviceId);
+        $syncNote = '';
+        if ($params) {
+            $syncRes = WhiteLabelServices_SyncVMFromAPI($params);
+            if (!empty($syncRes['error'])) {
+                $syncNote = ' (Sync warning: ' . $syncRes['error'] . ')';
+            }
+        }
+
+        echo json_encode([
+            'status' => 'success',
+            'message' => 'WHMCS #' . $serviceId . ' linked to WLS #' . $wlsServiceId . ' and synced' . $syncNote,
+        ]);
+        exit;
+    }
+
+    if ($action === 'unlink_service') {
+        $serviceId = (int) ($_POST['service_id'] ?? 0);
+        if ($serviceId <= 0) {
+            echo json_encode(['status' => 'error', 'message' => 'Invalid service ID']);
+            exit;
+        }
+        Capsule::table('mod_wls_vps')->where('id', $serviceId)->update([
+            'wls_service_id' => null,
+            'wls_vm_id' => null,
+            'vm_status' => null,
+            'vm_built' => 0,
+            'pve_cluster_id' => null,
+            'pve_node' => null,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        echo json_encode([
+            'status' => 'success',
+            'message' => 'Link cleared for WHMCS #' . $serviceId . ' (live WLS server untouched).',
+        ]);
+        exit;
+    }
+
+    echo json_encode(['status' => 'error', 'message' => 'Unknown action']);
+} catch (Throwable $e) {
+    echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
+}

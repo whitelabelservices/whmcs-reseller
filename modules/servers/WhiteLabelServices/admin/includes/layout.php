@@ -80,6 +80,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'cancel_management' => 'Cancellations',
             'linked_services' => 'Linked Services',
             'pricing' => 'Products Manager',
+            'order_manager' => 'Order Manager',
             'upgrades' => 'Upgrades',
             'notifications' => 'Notifications',
             'news' => 'News',
@@ -104,6 +105,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'cancel_management' => 'İptal Yönetimi',
             'linked_services' => 'Bağlı Hizmetler',
             'pricing' => 'Ürün & Lokasyon',
+            'order_manager' => 'Order Manager',
             'upgrades' => 'Yükseltmeler',
             'notifications' => 'Bildirimler',
             'news' => 'Duyurular',
@@ -131,6 +133,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'label' => $t['grp_catalog'],
             'items' => [
                 'pricing' => ['icon' => 'fas fa-cubes', 'label' => $t['pricing'], 'url' => 'pricing.php', 'count' => 0, 'warn' => false],
+                'order_manager' => ['icon' => 'fas fa-exchange-alt', 'label' => $t['order_manager'], 'url' => 'order_manager.php', 'count' => 0, 'warn' => false],
                 'linked_services' => ['icon' => 'fas fa-link', 'label' => $t['linked_services'], 'url' => 'linked_services.php', 'count' => $counts['linked_services'], 'warn' => false],
             ],
         ],
