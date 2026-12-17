@@ -352,3 +352,43 @@ add_hook('AdminAreaClientSummaryPage', 1, function ($vars) {
         return '';
     }
 });
+
+// Hide OS Template / SSH Key from WHMCS Configurable Options Upgrade screen (OS changes belong in Rebuild tab)
+add_hook('ClientAreaPageUpgrade', 1, function ($vars) {
+    if (($vars['type'] ?? '') !== 'configoptions' || empty($vars['configoptions']) || !is_array($vars['configoptions'])) {
+        return;
+    }
+    $serviceId = (int) ($vars['id'] ?? $_REQUEST['id'] ?? 0);
+    if ($serviceId <= 0) {
+        return;
+    }
+    try {
+        $isWls = \WHMCS\Database\Capsule::table('tblhosting as h')
+            ->join('tblproducts as p', 'p.id', '=', 'h.packageid')
+            ->where('h.id', $serviceId)
+            ->where('p.servertype', 'WhiteLabelServices')
+            ->exists();
+        if (!$isWls) {
+            return;
+        }
+        $filtered = [];
+        foreach ($vars['configoptions'] as $opt) {
+            $name = strtolower(trim((string) ($opt['optionname'] ?? '')));
+            if (
+                strpos($name, 'os template') !== false
+                || strpos($name, 'operating system') !== false
+                || strpos($name, 'işletim sistemi') !== false
+                || strpos($name, 'isletim sistemi') !== false
+                || strpos($name, 'ssh key') !== false
+                || $name === 'os'
+                || $name === 'template'
+            ) {
+                continue;
+            }
+            $filtered[] = $opt;
+        }
+        return ['configoptions' => $filtered];
+    } catch (\Throwable $e) {
+        return;
+    }
+});
