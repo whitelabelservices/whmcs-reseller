@@ -148,6 +148,7 @@ return [
     'prov_still_working' => 'لا يزال التجهيز قيد التنفيذ... سيتم التحديث تلقائياً فور جاهزية خادمك.',
     'console_opening' => 'جارٍ فتح وحدة التحكم...',
     'console_error' => 'تعذر فتح وحدة التحكم',
+    'console_requires_running' => 'يرجى تشغيل الخادم أولاً قبل فتح وحدة التحكم.',
     'status_rebuilding' => 'جاري إعادة التثبيت',
     'status_rebuild' => 'جاري إعادة التثبيت',
     'status_creating' => 'جاري الإنشاء',

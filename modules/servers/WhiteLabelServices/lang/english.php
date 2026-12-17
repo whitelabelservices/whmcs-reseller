@@ -116,6 +116,7 @@ return [
     'console' => 'Console',
     'console_opening' => 'Opening console...',
     'console_error' => 'Could not open console',
+    'console_requires_running' => 'Please power on the server before opening the console.',
     'hostname_updated' => 'Hostname updated successfully',
     'enter_hostname' => 'Please enter a hostname',
     'sync_success' => 'Data synchronized!',

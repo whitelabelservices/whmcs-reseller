@@ -67,6 +67,7 @@ return [
     'console' => 'Console',
     'console_opening' => 'Ouverture de la console...',
     'console_error' => 'Impossible d\'ouvrir la console',
+    'console_requires_running' => 'Veuillez d\'abord allumer le serveur avant d\'ouvrir la console.',
     'server_settings' => 'Paramètres du serveur',
     'server_label' => 'Nom du serveur',
     'service_id_label' => 'ID du service',

@@ -116,6 +116,7 @@ return [
     'console' => 'Konsol',
     'console_opening' => 'Konsol açılıyor...',
     'console_error' => 'Konsol açılamadı',
+    'console_requires_running' => 'Konsolu açabilmek için önce sunucuyu başlatmanız gerekir.',
     'hostname_updated' => 'Hostname başarıyla güncellendi',
     'enter_hostname' => 'Lütfen bir hostname girin',
     'sync_success' => 'Veriler senkronize edildi!',

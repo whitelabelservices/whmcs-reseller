@@ -148,6 +148,7 @@ return [
     'prov_still_working' => 'Quraşdırma hələ davam edir... Server hazır olan kimi səhifə avtomatik yenilənəcək.',
     'console_opening' => 'Konsol açılır...',
     'console_error' => 'Konsol açıla bilmədi',
+    'console_requires_running' => 'Konsolu açmaq üçün əvvəlcə serveri işə salmalısınız.',
     'status_rebuilding' => 'Yenidən Quraşdırılır',
     'status_rebuild' => 'Yenidən Quraşdırılır',
     'status_creating' => 'Yaradılır',

@@ -231,9 +231,11 @@
                     <div class="wls-ca-power-group">
                         {if $vmInfo.vm_status == 'running'}
                             {if !isset($wlsCapabilities.can_console) || !empty($wlsCapabilities.can_console)}
-                            <button type="button" class="wls-ca-hbtn hbtn-console wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" onclick="openConsole()">
-                                <i class="fas fa-terminal"></i> {$wlsLang.console|default:'Console'|escape:'html'}
-                            </button>
+                            <span class="wls-ca-disabled-wrap" title="{$wlsLang.console_requires_running|default:'Please power on the server before opening the console.'|escape:'html'}" onclick="notifyConsoleNeedsStart()" style="display:inline-flex;cursor:not-allowed;">
+                                <button type="button" class="wls-ca-hbtn hbtn-console wls-power-ctl wls-ca-disabled" disabled aria-disabled="true">
+                                    <i class="fas fa-terminal"></i> {$wlsLang.console|default:'Console'|escape:'html'}
+                                </button>
+                            </span>
                             {/if}
                             <button type="button" class="wls-ca-hbtn wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" onclick="vmAction('reboot')">
                                 <i class="fas fa-redo"></i> {$wlsLang.reboot|default:'Reboot'|escape:'html'}
@@ -254,9 +256,11 @@
                                 <i class="fas fa-play"></i> {$wlsLang.power_on|default:'Power On'|escape:'html'}
                             </button>
                             {if !isset($wlsCapabilities.can_console) || !empty($wlsCapabilities.can_console)}
-                            <button type="button" class="wls-ca-hbtn hbtn-console wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" onclick="openConsole()">
-                                <i class="fas fa-terminal"></i> {$wlsLang.console|default:'Console'|escape:'html'}
-                            </button>
+                            <span class="wls-ca-disabled-wrap" title="{$wlsLang.console_requires_running|default:'Please power on the server before opening the console.'|escape:'html'}" onclick="notifyConsoleNeedsStart()" style="display:inline-flex;cursor:not-allowed;">
+                                <button type="button" class="wls-ca-hbtn hbtn-console wls-power-ctl wls-ca-disabled" disabled aria-disabled="true">
+                                    <i class="fas fa-terminal"></i> {$wlsLang.console|default:'Console'|escape:'html'}
+                                </button>
+                            </span>
                             {/if}
                         {/if}
                     </div>
@@ -1316,7 +1320,15 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         });
     };
 
+    window.notifyConsoleNeedsStart = function () {
+        showToast(t('console_requires_running', 'Please power on the server before opening the console.'), 'info');
+    };
+
     window.openConsole = function () {
+        if (String(B.vmStatus || '').toLowerCase() !== 'running') {
+            window.notifyConsoleNeedsStart();
+            return;
+        }
         var url = B.clientAreaUrl + '?action=productdetails&id=' + B.serviceId + '&customAction=launchConsole';
         var win = window.open(url, 'wls_console_' + B.serviceId, 'width=1180,height=780,resizable=yes,scrollbars=no');
         if (!win) {

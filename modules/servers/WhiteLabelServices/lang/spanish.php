@@ -67,6 +67,7 @@ return [
     'console' => 'Consola',
     'console_opening' => 'Abriendo consola...',
     'console_error' => 'No se pudo abrir la consola',
+    'console_requires_running' => 'Encienda el servidor antes de abrir la consola.',
     'server_settings' => 'Ajustes del servidor',
     'server_label' => 'Nombre del servidor',
     'service_id_label' => 'ID de servicio',

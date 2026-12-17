@@ -3737,6 +3737,15 @@ function WhiteLabelServices_ClientArea($params) {
             http_response_code(403);
             exit(htmlspecialchars($e->getMessage(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
         }
+        $vpsChk = WLSTokenManager::getVPSDetails((int) ($params['serviceid'] ?? 0));
+        if ($vpsChk && strtolower(trim((string) ($vpsChk->vm_status ?? ''))) === 'stopped') {
+            $langArr = WhiteLabelServices_loadLang($params);
+            $msg = (string) ($langArr['console_requires_running'] ?? 'Please power on the server before opening the console.');
+            http_response_code(409);
+            header('Content-Type: text/html; charset=utf-8');
+            echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Console</title></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#e2e8f0;font-family:system-ui,-apple-system,sans-serif;padding:24px;"><div style="max-width:440px;text-align:center;background:#1e293b;border:1px solid #334155;border-radius:14px;padding:28px;"><h2 style="margin:0 0 10px;font-size:1.15rem;">' . htmlspecialchars((string) ($langArr['status_stopped'] ?? 'Stopped'), ENT_QUOTES, 'UTF-8') . '</h2><p style="margin:0;color:#94a3b8;font-size:0.92rem;line-height:1.5;">' . htmlspecialchars($msg, ENT_QUOTES, 'UTF-8') . '</p></div></body></html>';
+            exit;
+        }
         WhiteLabelServices_renderConsolePage($params);
     }
 
