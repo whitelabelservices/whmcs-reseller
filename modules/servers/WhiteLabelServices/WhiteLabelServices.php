@@ -3091,7 +3091,11 @@ function WhiteLabelServices_ClientArea($params) {
                 if (isset($result['error'])) {
                     $response = ['success' => false, 'error' => $result['error']];
                 } else {
-                    $response = ['success' => true, 'message' => 'Rebuild started'];
+                    $response = [
+                        'success' => true,
+                        'message' => 'Rebuild started',
+                        'vm_status' => $result['vm_status'] ?? 'rebuilding',
+                    ];
                 }
                 break;
 
@@ -3187,19 +3191,21 @@ function WhiteLabelServices_ClientArea($params) {
                 break;
 
             case 'getVMStatus':
-                WhiteLabelServices_SyncVMFromAPI($params);
+                $syncResult = WhiteLabelServices_SyncVMFromAPI($params);
 
                 $vpsDetails = WLSTokenManager::getVPSDetails((int) $params['serviceid']);
-                $vmStatus = $vpsDetails->vm_status ?? 'unknown';
+                $vmStatus = strtolower(trim((string) ($vpsDetails->vm_status ?? 'unknown')));
 
-                $lockedStates = ['rebuild', 'rebuilding', 'creating', 'resetting', 'shutdown', 'stopping', 'starting', 'backup', 'snapshot', 'restore', 'updating'];
+                $lockedStates = ['rebuild', 'rebuilding', 'creating', 'resetting', 'reset', 'rebooting', 'shutdown', 'stopping', 'starting', 'backup', 'snapshot', 'restore', 'updating'];
                 $isLocked = in_array($vmStatus, $lockedStates, true);
 
                 $response = [
                     'success' => true,
-                    'vm_status' => strtolower((string) $vmStatus),
+                    'sync_ok' => empty($syncResult['error']),
+                    'vm_status' => $vmStatus,
                     'locked' => $isLocked,
                     'ip_address' => $vpsDetails->ipv4 ?? '',
+                    'template' => $vpsDetails->template ?? '',
                 ];
                 break;
         }
@@ -3212,6 +3218,23 @@ function WhiteLabelServices_ClientArea($params) {
         $serviceIdInt = (int) ($params['serviceid'] ?? 0);
         $serviceStatus = $params['status'] ?? 'Active';
         $vpsDetails = WLSTokenManager::getVPSDetails($serviceIdInt);
+
+        // If DB still holds a transient operation status (e.g. rebuilding/starting/stopping),
+        // refresh once from the live API so completed operations clear immediately on page load.
+        if ($vpsDetails && strtolower((string) $serviceStatus) === 'active') {
+            $cachedVmStatus = strtolower(trim((string) ($vpsDetails->vm_status ?? '')));
+            $transientStates = ['rebuild', 'rebuilding', 'creating', 'resetting', 'reset', 'rebooting', 'shutdown', 'stopping', 'starting', 'backup', 'snapshot', 'restore', 'updating'];
+            if (in_array($cachedVmStatus, $transientStates, true)) {
+                try {
+                    WhiteLabelServices_SyncVMFromAPI($params);
+                    $freshVps = WLSTokenManager::getVPSDetails($serviceIdInt);
+                    if ($freshVps) {
+                        $vpsDetails = $freshVps;
+                    }
+                } catch (Throwable $e) {
+                }
+            }
+        }
 
         // Fetch product name and detect location for white-label customer display
         $productName = '';
@@ -8566,18 +8589,25 @@ function WhiteLabelServices_rebuildVM($params, $templateId) {
         WLS_debugLog("Debug - Rebuild API response: HTTP " . $httpCode . " - " . $response);
         
         if ($httpCode === 200 || $httpCode === 202) {
-             
+            $existingNotesRaw = Capsule::table('tblhosting')
+                ->where('id', (int) $params['serviceid'])
+                ->value('notes');
+            $orderData = is_string($existingNotesRaw) && $existingNotesRaw !== ''
+                ? json_decode($existingNotesRaw, true)
+                : [];
+            if (!is_array($orderData)) {
+                $orderData = [];
+            }
             $orderData['WLS_vm_status'] = 'rebuilding';
             $orderData['rebuild_started'] = date('Y-m-d H:i:s');
             $orderData['rebuild_template'] = $templateId;
             
             Capsule::table('tblhosting')
-                ->where('id', $params['serviceid'])
+                ->where('id', (int) $params['serviceid'])
                 ->update(['notes' => json_encode($orderData)]);
             
-             
             Capsule::table('mod_wls_vps')
-                ->where('id', $params['serviceid'])
+                ->where('id', (int) $params['serviceid'])
                 ->update([
                     'vm_status' => 'rebuilding',
                     'updated_at' => date('Y-m-d H:i:s')

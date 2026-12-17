@@ -1434,82 +1434,157 @@
         }
         
          
-        .vps-lock-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: rgba(0, 0, 0, 0.7);
-            backdrop-filter: blur(5px);
+        .vps-op-banner {
+            display: none;
+            position: relative;
+            overflow: hidden;
+            background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+            border: 1px solid rgba(245, 158, 11, 0.45);
+            border-radius: 14px;
+            padding: 18px 22px 22px 22px;
+            margin-bottom: 20px;
+            color: #f8fafc;
+            box-shadow: 0 10px 25px -8px rgba(15, 23, 42, 0.35);
+        }
+        .vps-op-banner.active {
             display: flex;
-            flex-direction: column;
+            flex-wrap: wrap;
             align-items: center;
-            justify-content: center;
-            z-index: 9999;
-            opacity: 0;
-            visibility: hidden;
-            transition: all 0.3s ease;
+            justify-content: space-between;
+            gap: 16px;
         }
-        
-        .vps-lock-overlay.active {
-            opacity: 1;
-            visibility: visible;
+        .vps-op-banner-left {
+            display: flex;
+            align-items: flex-start;
+            gap: 14px;
+            flex: 1 1 320px;
+            min-width: 0;
         }
-        
-        .vps-lock-spinner {
-            width: 60px;
-            height: 60px;
-            border: 4px solid rgba(255, 255, 255, 0.2);
-            border-top-color: var(--vps-primary);
+        .vps-op-banner-spinner {
+            width: 40px;
+            height: 40px;
+            flex-shrink: 0;
+            border: 3px solid rgba(245, 158, 11, 0.25);
+            border-top-color: #f59e0b;
             border-radius: 50%;
-            animation: lockSpin 1s linear infinite;
-            margin-bottom: 25px;
+            animation: lockSpin 0.9s linear infinite;
+            margin-top: 2px;
         }
-        
         @keyframes lockSpin {
             to { transform: rotate(360deg); }
         }
-        
-        .vps-lock-content {
-            text-align: center;
-            color: white;
+        .vps-op-banner-title-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 4px;
         }
-        
-        .vps-lock-title {
-            font-size: 1.5rem;
-            font-weight: 600;
-            margin-bottom: 10px;
+        .vps-op-banner-title {
+            font-size: 1.05rem;
+            font-weight: 700;
+            color: #ffffff;
         }
-        
-        .vps-lock-status {
-            font-size: 1rem;
-            opacity: 0.8;
-            margin-bottom: 8px;
-        }
-        
-        .vps-lock-message {
-            font-size: 0.9rem;
-            opacity: 0.6;
-            max-width: 400px;
-        }
-        
-        .vps-lock-status-badge {
+        .vps-op-banner-pill {
             display: inline-flex;
             align-items: center;
-            gap: 8px;
-            background: rgba(255, 255, 255, 0.1);
-            padding: 8px 16px;
-            border-radius: 20px;
-            margin-top: 15px;
+            gap: 6px;
+            background: rgba(245, 158, 11, 0.16);
+            border: 1px solid rgba(245, 158, 11, 0.4);
+            color: #fcd34d;
+            padding: 2px 10px;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 600;
         }
-        
-        .vps-lock-status-badge .status-dot {
-            width: 10px;
-            height: 10px;
+        .vps-op-banner-pill .status-dot {
+            width: 8px;
+            height: 8px;
             background: #f59e0b;
             border-radius: 50%;
             animation: pulse 1.5s infinite;
+        }
+        .vps-op-banner-elapsed {
+            font-size: 0.78rem;
+            color: #94a3b8;
+            font-variant-numeric: tabular-nums;
+        }
+        .vps-op-banner-desc {
+            font-size: 0.87rem;
+            color: #cbd5e1;
+            line-height: 1.45;
+            margin: 0;
+        }
+        .vps-op-banner-warning {
+            display: none;
+            margin-top: 8px;
+            font-size: 0.82rem;
+            color: #fca5a5;
+        }
+        .vps-op-banner-warning.active {
+            display: block;
+        }
+        .vps-op-banner-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+            flex-shrink: 0;
+        }
+        .vps-op-banner-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 8px 14px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.08);
+            color: #f8fafc;
+            font-size: 0.84rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .vps-op-banner-btn:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.16);
+            border-color: rgba(255, 255, 255, 0.35);
+        }
+        .vps-op-banner-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        .vps-op-banner-btn-primary {
+            background: #f59e0b;
+            border-color: #f59e0b;
+            color: #0f172a;
+        }
+        .vps-op-banner-btn-primary:hover:not(:disabled) {
+            background: #fbbf24;
+            border-color: #fbbf24;
+        }
+        .vps-op-banner-progress {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 3px;
+            background: rgba(255, 255, 255, 0.08);
+            overflow: hidden;
+        }
+        .vps-op-banner-progress-bar {
+            width: 35%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, #f59e0b, #fbbf24, transparent);
+            animation: wlsOpSlide 1.8s ease-in-out infinite;
+        }
+        @keyframes wlsOpSlide {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(350%); }
+        }
+        .vps-op-disabled {
+            opacity: 0.45 !important;
+            pointer-events: none !important;
+            cursor: not-allowed !important;
         }
         
         @keyframes slideIn {
@@ -1903,21 +1978,6 @@
     <div class="vps-loading-overlay" id="loadingOverlay">
         <div class="vps-loading-spinner"></div>
     </div>
-    
-     
-    <div class="vps-lock-overlay" id="vmLockOverlay">
-        <div class="vps-lock-spinner"></div>
-        <div class="vps-lock-content">
-            <div class="vps-lock-title" id="lockTitle">VM Operation in Progress</div>
-            <div class="vps-lock-status" id="lockStatus">Please wait...</div>
-            <div class="vps-lock-message" id="lockMessage">Your server is being processed. This may take a few minutes.</div>
-            <div class="vps-lock-status-badge">
-                <span class="status-dot"></span>
-                <span id="lockStatusText">Processing</span>
-            </div>
-        </div>
-    </div>
-
      
     <div class="vps-modal-overlay" id="powerConfirmModal">
         <div class="vps-modal" style="max-width: 420px;">
@@ -2222,6 +2282,40 @@
                             {/if}
                         </div>
                     </div>
+                </div>
+            </div>
+
+            <div class="vps-op-banner" id="vmOperationBanner" role="status" aria-live="polite">
+                <div class="vps-op-banner-left">
+                    <div class="vps-op-banner-spinner" aria-hidden="true"></div>
+                    <div style="min-width: 0;">
+                        <div class="vps-op-banner-title-row">
+                            <span class="vps-op-banner-title" id="opBannerTitle">{$wlsLang.op_processing|default:'Server Operation in Progress'|escape:'html'}</span>
+                            <span class="vps-op-banner-pill">
+                                <span class="status-dot"></span>
+                                <span id="opBannerStatusText">{$wlsLang.op_status_prefix|default:'Status'|escape:'html'}</span>
+                            </span>
+                            <span class="vps-op-banner-elapsed" id="opBannerElapsed">00:00</span>
+                        </div>
+                        <p class="vps-op-banner-desc" id="opBannerDesc">{$wlsLang.op_bg_desc|default:'This operation is running in the background and may take a few minutes. You can freely browse tabs and WHMCS pages in the meantime.'|escape:'html'}</p>
+                        <div class="vps-op-banner-warning" id="opBannerWarning">
+                            <i class="fas fa-exclamation-triangle"></i>
+                            <span id="opBannerWarningText">{$wlsLang.op_poll_error|default:'Temporary connection issue while checking status. You can retry or refresh the page.'|escape:'html'}</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="vps-op-banner-actions">
+                    <button type="button" class="vps-op-banner-btn" id="opBannerCheckBtn" onclick="checkVMStatusFromAPI(true)">
+                        <i class="fas fa-sync-alt"></i>
+                        <span id="opBannerCheckLabel">{$wlsLang.op_check_now|default:'Check Status'|escape:'html'}</span>
+                    </button>
+                    <button type="button" class="vps-op-banner-btn vps-op-banner-btn-primary" id="opBannerRefreshBtn" onclick="location.reload()" style="display: none;">
+                        <i class="fas fa-redo"></i>
+                        <span>{$wlsLang.op_refresh_page|default:'Refresh Page'|escape:'html'}</span>
+                    </button>
+                </div>
+                <div class="vps-op-banner-progress" aria-hidden="true">
+                    <div class="vps-op-banner-progress-bar"></div>
                 </div>
             </div>
             
@@ -3264,114 +3358,242 @@
          
         
          
-        var statusLabels = {
-            'rebuild': 'Rebuilding Server',
-            'rebuilding': 'Rebuilding Server',
-            'creating': 'Creating Server',
-            'resetting': 'Resetting Server',
-            'shutdown': 'Shutting Down',
-            'stopping': 'Stopping Server',
-            'starting': 'Starting Server',
-            'backup': 'Backup in progress',
-            'snapshot': 'Snapshot in progress',
-            'restore': 'Restore in progress',
-            'updating': 'Updating Server'
-        };
-        
-         
+        var vmStatusPollInFlight = false;
+        var vmStatusPollErrors = 0;
+        var vmOpStartedAt = null;
+        var vmOpElapsedInterval = null;
+
+        function getOpTitle(status) {
+            var map = {
+                'rebuild': wlsT('op_rebuilding', 'Rebuilding Server'),
+                'rebuilding': wlsT('op_rebuilding', 'Rebuilding Server'),
+                'creating': wlsT('op_creating', 'Creating Server'),
+                'resetting': wlsT('op_resetting', 'Resetting Server'),
+                'reset': wlsT('op_resetting', 'Resetting Server'),
+                'rebooting': wlsT('op_rebooting', 'Rebooting Server'),
+                'shutdown': wlsT('op_stopping', 'Stopping Server'),
+                'stopping': wlsT('op_stopping', 'Stopping Server'),
+                'starting': wlsT('op_starting', 'Starting Server'),
+                'backup': wlsT('op_backup', 'Backup in Progress'),
+                'snapshot': wlsT('op_snapshot', 'Snapshot in Progress'),
+                'restore': wlsT('op_restore', 'Restore in Progress'),
+                'updating': wlsT('op_updating', 'Updating Server')
+            };
+            return map[status] || wlsT('op_processing', 'Server Operation in Progress');
+        }
+
+        function setConflictingControlsDisabled(disabled) {
+            var selectors = [
+                '.vps-power-btn[data-action="start"]',
+                '.vps-power-btn[data-action="stop"]',
+                '.vps-power-btn[data-action="reboot"]',
+                '.vps-power-btn[data-action="shutdown"]',
+                '.vps-power-btn[data-action="reset"]',
+                '#rebuild-btn'
+            ];
+            selectors.forEach(function(sel) {
+                var nodes = document.querySelectorAll(sel);
+                for (var i = 0; i < nodes.length; i++) {
+                    if (disabled) {
+                        nodes[i].classList.add('vps-op-disabled');
+                        nodes[i].setAttribute('disabled', 'disabled');
+                    } else {
+                        nodes[i].classList.remove('vps-op-disabled');
+                        if (nodes[i].id !== 'rebuild-btn') {
+                            nodes[i].removeAttribute('disabled');
+                        } else {
+                            updateRebuildButtonState();
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateOpElapsedTimer() {
+            var el = document.getElementById('opBannerElapsed');
+            if (!el || !vmOpStartedAt) return;
+            var sec = Math.max(0, Math.floor((Date.now() - vmOpStartedAt) / 1000));
+            var mm = String(Math.floor(sec / 60));
+            var ss = String(sec % 60);
+            if (mm.length < 2) mm = '0' + mm;
+            if (ss.length < 2) ss = '0' + ss;
+            el.textContent = mm + ':' + ss;
+        }
+
         function checkInitialVMLock() {
-            if (lockedStates.indexOf(currentVMStatus) !== -1) {
-                showVMLock(currentVMStatus);
+            var st = String(currentVMStatus || '').toLowerCase().trim();
+            if (lockedStates.indexOf(st) !== -1) {
+                showVMLock(st);
                 startVMStatusPolling();
             }
         }
-        
-         
+
         function showVMLock(status) {
-            var overlay = document.getElementById('vmLockOverlay');
-            var lockTitle = document.getElementById('lockTitle');
-            var lockStatus = document.getElementById('lockStatus');
-            var lockStatusText = document.getElementById('lockStatusText');
-            
-            if (overlay) {
-                overlay.classList.add('active');
-                
-                var label = statusLabels[status] || 'Processing';
-                if (lockTitle) lockTitle.textContent = label;
-                if (lockStatus) lockStatus.textContent = 'Status: ' + status;
-                if (lockStatusText) lockStatusText.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+            var st = String(status || 'processing').toLowerCase().trim();
+            var banner = document.getElementById('vmOperationBanner');
+            var titleEl = document.getElementById('opBannerTitle');
+            var statusEl = document.getElementById('opBannerStatusText');
+            var warnEl = document.getElementById('opBannerWarning');
+
+            if (banner) {
+                banner.classList.add('active');
+                if (titleEl) titleEl.textContent = getOpTitle(st);
+                if (statusEl) {
+                    var localizedStatus = wlsT('status_' + st, st.charAt(0).toUpperCase() + st.slice(1));
+                    statusEl.textContent = wlsT('op_status_prefix', 'Status') + ': ' + localizedStatus;
+                }
+                if (warnEl) warnEl.classList.remove('active');
             }
+
+            // Update hero status badge visually without blocking page navigation
+            var heroBadge = document.querySelector('.vps-status-badge');
+            if (heroBadge) {
+                heroBadge.classList.remove('running', 'stopped');
+                heroBadge.classList.add('pending');
+                var heroText = heroBadge.querySelector('span[data-lang]');
+                if (heroText) {
+                    heroText.textContent = wlsT('status_' + st, st.charAt(0).toUpperCase() + st.slice(1));
+                }
+            }
+
+            setConflictingControlsDisabled(true);
+
+            if (!vmOpStartedAt) {
+                vmOpStartedAt = Date.now();
+            }
+            updateOpElapsedTimer();
+            if (vmOpElapsedInterval) {
+                clearInterval(vmOpElapsedInterval);
+            }
+            vmOpElapsedInterval = setInterval(updateOpElapsedTimer, 1000);
         }
-        
-         
+
         function hideVMLock() {
-            var overlay = document.getElementById('vmLockOverlay');
-            if (overlay) {
-                overlay.classList.remove('active');
+            var banner = document.getElementById('vmOperationBanner');
+            if (banner) {
+                banner.classList.remove('active');
             }
-            
-             
+            setConflictingControlsDisabled(false);
+
             if (vmStatusPollingInterval) {
                 clearInterval(vmStatusPollingInterval);
                 vmStatusPollingInterval = null;
             }
+            if (vmOpElapsedInterval) {
+                clearInterval(vmOpElapsedInterval);
+                vmOpElapsedInterval = null;
+            }
+            vmOpStartedAt = null;
+            vmStatusPollErrors = 0;
         }
-        
-         
+
         function startVMStatusPolling() {
-             
             if (vmStatusPollingInterval) {
                 clearInterval(vmStatusPollingInterval);
             }
-            
-             
+            vmStatusPollErrors = 0;
+
             vmStatusPollingInterval = setInterval(function() {
-                checkVMStatusFromAPI();
-            }, 20000);
-            
-             
+                checkVMStatusFromAPI(false);
+            }, 6000);
+
             setTimeout(function() {
-                checkVMStatusFromAPI();
-            }, 5000);
+                checkVMStatusFromAPI(false);
+            }, 3000);
         }
-        
-         
-        function checkVMStatusFromAPI() {
+
+        function showOpPollWarning(showRefresh) {
+            var warnEl = document.getElementById('opBannerWarning');
+            var refreshBtn = document.getElementById('opBannerRefreshBtn');
+            if (warnEl) warnEl.classList.add('active');
+            if (refreshBtn && showRefresh) refreshBtn.style.display = 'inline-flex';
+        }
+
+        function checkVMStatusFromAPI(manual) {
+            if (vmStatusPollInFlight) return;
+            vmStatusPollInFlight = true;
+
+            var checkBtn = document.getElementById('opBannerCheckBtn');
+            var checkLabel = document.getElementById('opBannerCheckLabel');
+            if (manual && checkBtn) {
+                checkBtn.disabled = true;
+                if (checkLabel) checkLabel.textContent = wlsT('op_checking', 'Checking...');
+            }
+
             var xhr = new XMLHttpRequest();
             xhr.open('POST', wlsClientAreaUrl + '?action=productdetails&id=' + serviceId, true);
+            xhr.timeout = 15000;
             xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
             xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
             xhr.setRequestHeader('X-CSRF-Token', csrfToken);
-            
+
+            function finishPoll() {
+                vmStatusPollInFlight = false;
+                if (checkBtn) {
+                    checkBtn.disabled = false;
+                    if (checkLabel) checkLabel.textContent = wlsT('op_check_now', 'Check Status');
+                }
+            }
+
             xhr.onreadystatechange = function() {
-                if (xhr.readyState === 4 && xhr.status === 200) {
+                if (xhr.readyState !== 4) return;
+                finishPoll();
+
+                if (xhr.status === 200) {
                     try {
                         var response = JSON.parse(xhr.responseText);
-                        if (response.success) {
-                            currentVMStatus = response.vm_status;
-                            
-                             
-                            if (lockedStates.indexOf(currentVMStatus) !== -1) {
-                                 
-                                var lockStatusText = document.getElementById('lockStatusText');
-                                var lockStatus = document.getElementById('lockStatus');
-                                if (lockStatusText) lockStatusText.textContent = currentVMStatus.charAt(0).toUpperCase() + currentVMStatus.slice(1);
-                                if (lockStatus) lockStatus.textContent = 'Status: ' + currentVMStatus;
+                        if (response && response.success) {
+                            vmStatusPollErrors = 0;
+                            var warnEl = document.getElementById('opBannerWarning');
+                            if (warnEl) warnEl.classList.remove('active');
+
+                            var st = String(response.vm_status || 'unknown').toLowerCase().trim();
+                            currentVMStatus = st;
+
+                            if (lockedStates.indexOf(st) !== -1) {
+                                var titleEl = document.getElementById('opBannerTitle');
+                                var statusEl = document.getElementById('opBannerStatusText');
+                                if (titleEl) titleEl.textContent = getOpTitle(st);
+                                if (statusEl) {
+                                    var locSt = wlsT('status_' + st, st.charAt(0).toUpperCase() + st.slice(1));
+                                    statusEl.textContent = wlsT('op_status_prefix', 'Status') + ': ' + locSt;
+                                }
                             } else {
-                                 
                                 hideVMLock();
-                                location.reload();
+                                showNotification(wlsT('op_completed', 'Operation completed! Refreshing dashboard...'), 'success');
+                                setTimeout(function() {
+                                    location.reload();
+                                }, 1200);
                             }
+                            return;
                         }
                     } catch (e) {
-                        console.error('Error parsing VM status response');
+                        // Fall through to error counter below
                     }
                 }
+
+                vmStatusPollErrors++;
+                if (xhr.status === 403 || vmStatusPollErrors >= 3 || manual) {
+                    showOpPollWarning(true);
+                }
             };
+
+            xhr.ontimeout = function() {
+                finishPoll();
+                vmStatusPollErrors++;
+                if (vmStatusPollErrors >= 3 || manual) {
+                    showOpPollWarning(true);
+                }
+            };
+
             xhr.onerror = function() {
-                // Keep polling on transient network errors
+                finishPoll();
+                vmStatusPollErrors++;
+                if (vmStatusPollErrors >= 3 || manual) {
+                    showOpPollWarning(true);
+                }
             };
-            
+
             xhr.send('customAction=getVMStatus&token=' + encodeURIComponent(csrfToken) + '&ajax=1');
         }
         
@@ -3536,10 +3758,13 @@
                             var response = JSON.parse(xhr.responseText);
                             if (response.success) {
                                 showNotification(wlsT('rebuild_started', 'Rebuild started successfully'), 'success');
-                                 
                                 currentVMStatus = response.vm_status || 'rebuilding';
                                 showVMLock(currentVMStatus);
                                 startVMStatusPolling();
+                                var opBanner = document.getElementById('vmOperationBanner');
+                                if (opBanner && typeof opBanner.scrollIntoView === 'function') {
+                                    opBanner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                                }
                             } else {
                                 showNotification(response.error || 'Rebuild failed', 'error');
                             }
