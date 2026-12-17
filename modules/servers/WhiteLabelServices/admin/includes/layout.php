@@ -8,6 +8,8 @@ function wls_get_sidebar_counts() {
         'ticket_tasks' => 0,
         'cancel_tasks' => 0,
         'upgrade_tasks' => 0,
+        'has_update' => 0,
+        'latest_version' => '',
     ];
     try {
         if (!class_exists('WHMCS\\Database\\Capsule')) {
@@ -47,6 +49,13 @@ function wls_get_sidebar_counts() {
             $counts['upgrade_tasks'] = (int) Capsule::table('mod_wls_upgrade_tasks')
                 ->where('status', 'Pending')
                 ->count();
+        }
+        if (class_exists('WlsUpdater')) {
+            $upd = WlsUpdater::getCachedStatus();
+            if (!empty($upd['has_update']) && !empty($upd['signature_verified'])) {
+                $counts['has_update'] = 1;
+                $counts['latest_version'] = (string) ($upd['latest_version'] ?? '');
+            }
         }
     } catch (Throwable $e) {
     }
@@ -100,6 +109,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'notifications' => 'Notifications',
             'news' => 'News',
             'client_ui' => 'Client UI Studio',
+            'updates' => 'Updates',
             'settings' => 'Settings',
             'back_whmcs' => 'Back to WHMCS',
             'lang_label' => 'Language',
@@ -128,6 +138,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'notifications' => 'Bildirimler',
             'news' => 'Duyurular',
             'client_ui' => 'Müşteri Arayüzü',
+            'updates' => 'Güncellemeler',
             'settings' => 'Ayarlar',
             'back_whmcs' => 'WHMCS Yönetimine Dön',
             'lang_label' => 'Dil',
@@ -173,6 +184,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
                 'notifications' => ['icon' => 'fas fa-bell', 'label' => $t['notifications'], 'url' => 'notifications.php', 'count' => 0, 'warn' => false],
                 'news' => ['icon' => 'fas fa-bullhorn', 'label' => $t['news'], 'url' => 'news.php', 'count' => 0, 'warn' => false],
                 'client_ui' => ['icon' => 'fas fa-palette', 'label' => $t['client_ui'], 'url' => 'client_ui.php', 'count' => 0, 'warn' => false],
+                'updates' => ['icon' => 'fas fa-cloud-download-alt', 'label' => $t['updates'], 'url' => 'updates.php', 'count' => $counts['has_update'], 'warn' => $counts['has_update'] > 0],
                 'settings' => ['icon' => 'fas fa-sliders-h', 'label' => $t['settings'], 'url' => 'settings.php', 'count' => 0, 'warn' => false],
             ],
         ],
@@ -267,6 +279,12 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
         </div>
 
         <div class="wls-topbar-right">
+            <?php if (!empty($counts['has_update'])): ?>
+            <a href="updates.php?lang=<?= $e($lang) ?>" class="wls-topbar-pill" style="background:var(--wls-accent-soft);border-color:var(--wls-accent-border);color:var(--wls-accent-text);text-decoration:none;">
+                <i class="fas fa-cloud-download-alt"></i>
+                <span><?= $lang === 'tr' ? 'Güncelleme' : 'Update' ?> v<?= $e($counts['latest_version']) ?></span>
+            </a>
+            <?php endif; ?>
             <button type="button" class="wls-topbar-pill" id="wlsThemeToggle" onclick="wlsToggleTheme()">
                 <i class="fas fa-sun" id="wlsThemeIcon"></i>
                 <span id="wlsThemeText"><?= $e($t['theme_light']) ?></span>
@@ -819,6 +837,26 @@ function wls_render_page_guide($pageKey, $lang = 'en') {
                     'Pick from 6 curated 1-click brand presets or dial in your exact brand palette with live WCAG contrast feedback.',
                     'Preview Desktop, Tablet, and Mobile viewports instantaneously before publishing changes live to all clients.',
                     'Revert to clean stock defaults anytime with one click.',
+                ],
+            ],
+        ],
+        'updates' => [
+            'tr' => [
+                'title' => 'Bu Sayfa Ne İşe Yarar? — Güvenli Modül Güncelleme Merkezi',
+                'summary' => 'GitHub Releases üzerinden yayınlanan kriptografik imzalı (ECDSA-P256 + SHA-256) yeni sürümleri kontrol eder, otomatik tam yedek alarak günceller ve gerekirse tek tıkla eski sürüme geri dönersiniz.',
+                'points' => [
+                    'Otomatik güncelleme varsayılan olarak kapalıdır (sadece bildirim); dilerseniz sadece hata/güvenlik yamalarını (1.2.x) veya minor sürümleri otomatikleştirebilirsiniz.',
+                    'Her güncelleme öncesi 3 modül yolunun tam yedeği alınıp SHA-256 ile teyit edilmeden canlı dosyalara asla dokunulmaz; güncelleme sonrası sağlık testi başarısız olursa sistem otomatik geri alır.',
+                    'Son 3 yedek korumalı kasada saklanır ve dilediğiniz an tek tıkla geri yüklenebilir.',
+                ],
+            ],
+            'en' => [
+                'title' => 'What Is This Page For? — Secure Module Update Center',
+                'summary' => 'Check signed GitHub Releases (ECDSA-P256 + SHA-256), run preflight checks, install updates with mandatory verified pre-update backups, and roll back anytime with one click.',
+                'points' => [
+                    'Auto-update is OFF by default (notify only); you can optionally enable patch-only (1.2.x) or minor+patch updates while Major releases always require manual approval.',
+                    'Live files are never modified until a full backup of all 3 module paths is created and integrity-verified; failed post-update health checks trigger automatic rollback.',
+                    'The last 3 verified backups remain in the protected vault for 1-click rollback anytime.',
                 ],
             ],
         ],

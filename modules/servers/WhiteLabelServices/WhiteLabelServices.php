@@ -52,6 +52,9 @@ if (!class_exists('WlsClientUiConfig')) {
 if (!class_exists('WlsClientBanners')) {
     require_once __DIR__ . '/lib/WlsClientBanners.php';
 }
+if (!class_exists('WlsUpdater')) {
+    require_once __DIR__ . '/lib/WlsUpdater.php';
+}
 
 
  

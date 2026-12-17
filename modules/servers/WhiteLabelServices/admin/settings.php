@@ -314,6 +314,7 @@ $eventLabels = [
     'fx_drift' => ['icon' => 'fa-chart-line', 'label' => $isTr ? 'Kur (FX) Sapması' : 'FX Rate Drift'],
     'auto_renew' => ['icon' => 'fa-sync-alt', 'label' => $isTr ? 'Oto Yenileme Özeti' : 'Auto-Renew Events'],
     'ticket_reply' => ['icon' => 'fa-headset', 'label' => $isTr ? 'NOC Bilet Yanıtı' : 'NOC Ticket Reply'],
+    'module_update' => ['icon' => 'fa-cloud-download-alt', 'label' => $isTr ? 'Modül Güncellemeleri' : 'Module Updates'],
 ];
 ?>
 <!DOCTYPE html>
@@ -336,7 +337,9 @@ $eventLabels = [
                     <h1><i class="fas fa-sliders-h"></i> <?= wls_e($pageTitle) ?></h1>
                 </div>
                 <div class="wls-page-actions">
-                    <span class="wls-badge wls-badge-neutral wls-tabular">WLS v<?= wls_e(WLS_MODULE_VERSION) ?></span>
+                    <a href="updates.php?lang=<?= wls_e($lang) ?>" class="wls-badge wls-badge-neutral wls-tabular" style="text-decoration:none;" title="<?= $isTr ? 'Güncelleme Merkezini Aç' : 'Open Update Center' ?>">
+                        <i class="fas fa-cloud-download-alt" style="margin-right:4px;opacity:0.75;"></i>WLS v<?= wls_e(WLS_MODULE_VERSION) ?>
+                    </a>
                     <button type="submit" class="wls-btn wls-btn-primary" id="btnTopSave">
                         <i class="fas fa-check"></i> <?= $isTr ? 'Ayarları Kaydet' : 'Save Settings' ?>
                     </button>

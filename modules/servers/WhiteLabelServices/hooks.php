@@ -163,6 +163,11 @@ add_hook('AfterCronJob', 1, function($vars) {
         return function_exists('WhiteLabelServices_SyncAllVMData') ? WhiteLabelServices_SyncAllVMData() : 0;
     });
 
+    // 4. GitHub signed release check (12h ETag cached; auto-update OFF by default unless reseller opted in)
+    $runCronStep('ModuleUpdater', function () {
+        return class_exists('WlsUpdater') ? WlsUpdater::cronTick() : 0;
+    });
+
     WLS_debugLog("Debug - AfterCronJob completed in hooks.php");
 });
  

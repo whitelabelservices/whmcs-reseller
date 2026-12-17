@@ -1,0 +1,252 @@
+name: Build & Sign WLS WHMCS Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.3.0) — must match WLS_MODULE_VERSION'
+        required: true
+        type: string
+      min_php:
+        description: 'Minimum supported PHP version'
+        required: false
+        default: '7.4.0'
+        type: string
+      min_whmcs:
+        description: 'Minimum supported WHMCS version'
+        required: false
+        default: '8.0.0'
+        type: string
+      critical_security:
+        description: 'Mark as critical security update'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup PHP 8.1
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          extensions: openssl, zip
+
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+            MIN_PHP="${{ github.event.inputs.min_php }}"
+            MIN_WHMCS="${{ github.event.inputs.min_whmcs }}"
+            CRIT_SEC="${{ github.event.inputs.critical_security }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            MIN_PHP="7.4.0"
+            MIN_WHMCS="8.0.0"
+            CRIT_SEC="false"
+          fi
+          VERSION="${TAG#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid SemVer tag: $TAG (expected vX.Y.Z)"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "min_php=$MIN_PHP" >> "$GITHUB_OUTPUT"
+          echo "min_whmcs=$MIN_WHMCS" >> "$GITHUB_OUTPUT"
+          echo "critical_security=$CRIT_SEC" >> "$GITHUB_OUTPUT"
+
+      - name: Verify WLS_MODULE_VERSION matches tag
+        shell: bash
+        run: |
+          CODE_VER=$(php -r '
+            $s = file_get_contents("modules/servers/WhiteLabelServices/lib/WlsTelemetry.php");
+            if (preg_match("/define\(\x27WLS_MODULE_VERSION\x27,\s*\x27([^\x27]+)\x27\)/", $s, $m)) {
+              echo $m[1];
+            }
+          ')
+          echo "Tag version: ${{ steps.meta.outputs.version }} | Code WLS_MODULE_VERSION: $CODE_VER"
+          if [ "$CODE_VER" != "${{ steps.meta.outputs.version }}" ]; then
+            echo "::error::WLS_MODULE_VERSION ($CODE_VER) does not match tag version (${{ steps.meta.outputs.version }})"
+            exit 1
+          fi
+
+      - name: PHP Syntax Lint (all distribution files)
+        shell: bash
+        run: |
+          find modules includes -type f -name '*.php' -print0 | xargs -0 -n1 php -l >/dev/null
+          echo "All PHP files passed syntax lint."
+
+      - name: Security & Secret Scan
+        shell: bash
+        run: |
+          if grep -rnE "BEGIN (EC |RSA |OPENSSH )?PRIVATE KEY|PVEAuthCookie|api-spec\.json" modules includes; then
+            echo "::error::Sensitive secret or internal file reference detected in release payload!"
+            exit 1
+          fi
+          echo "Security & secret scan clean."
+
+      - name: Package clean distribution ZIP & generate manifest.json
+        shell: bash
+        env:
+          REL_VERSION: ${{ steps.meta.outputs.version }}
+          REL_MIN_PHP: ${{ steps.meta.outputs.min_php }}
+          REL_MIN_WHMCS: ${{ steps.meta.outputs.min_whmcs }}
+          REL_CRIT_SEC: ${{ steps.meta.outputs.critical_security }}
+        run: |
+          mkdir -p dist
+          ZIP_NAME="wls-whmcs-reseller-v${REL_VERSION}.zip"
+          ZIP_PATH="dist/${ZIP_NAME}"
+
+          php -r '
+            $zipPath = $argv[1];
+            $zip = new ZipArchive();
+            if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+                fwrite(STDERR, "Failed to create zip\n");
+                exit(1);
+            }
+            $fileCount = 0;
+            $addDir = function($relDir) use ($zip, &$fileCount) {
+                $it = new RecursiveIteratorIterator(
+                    new RecursiveDirectoryIterator($relDir, FilesystemIterator::SKIP_DOTS),
+                    RecursiveIteratorIterator::LEAVES_ONLY
+                );
+                foreach ($it as $file) {
+                    $path = str_replace("\\", "/", $file->getPathname());
+                    if (strpos($path, "modules/servers/WhiteLabelServices/storage/") === 0) continue;
+                    if (preg_match("/\.(log|bak|old|orig|zip|rar|pem|key)$/i", $path)) continue;
+                    if (basename($path) === ".DS_Store" || basename($path) === "Thumbs.db") continue;
+                    if ($file->isLink()) {
+                        fwrite(STDERR, "Symlink not allowed in release: $path\n");
+                        exit(1);
+                    }
+                    $zip->addFile($path, $path);
+                    $fileCount++;
+                }
+            };
+            $addDir("modules/servers/WhiteLabelServices");
+            $addDir("modules/addons/wlsportal");
+            $loader = "includes/hooks/whitelabelservices_loader.php";
+            if (!is_file($loader)) {
+                fwrite(STDERR, "Missing hook loader: $loader\n");
+                exit(1);
+            }
+            $zip->addFile($loader, $loader);
+            $fileCount++;
+            $zip->close();
+
+            $chk = new ZipArchive();
+            if ($chk->open($zipPath, ZipArchive::CHECKCONS) !== true) {
+                fwrite(STDERR, "ZIP CHECKCONS failed\n");
+                exit(1);
+            }
+            $chk->close();
+
+            $sha256 = hash_file("sha256", $zipPath);
+            $size = filesize($zipPath);
+
+            // Extract latest changelog section from CHANGELOG.md if present
+            $changelogEn = "WLS WHMCS Reseller Module v" . getenv("REL_VERSION");
+            if (is_file("CHANGELOG.md")) {
+                $cl = file_get_contents("CHANGELOG.md");
+                if (preg_match("/^##\s+\[?v?" . preg_quote(getenv("REL_VERSION"), "/") . "\]?.*?\n([\s\S]*?)(?:\n##\s+|\z)/m", $cl, $m)) {
+                    $changelogEn = trim($m[1]);
+                }
+            }
+            $manifest = [
+                "schema_version" => 1,
+                "version" => getenv("REL_VERSION"),
+                "channel" => "stable",
+                "released_at" => gmdate("Y-m-d\TH:i:s\Z"),
+                "min_php" => getenv("REL_MIN_PHP") ?: "7.4.0",
+                "min_whmcs" => getenv("REL_MIN_WHMCS") ?: "8.0.0",
+                "critical_security" => (getenv("REL_CRIT_SEC") === "true"),
+                "zip_filename" => basename($zipPath),
+                "zip_size" => (int) $size,
+                "sha256" => $sha256,
+                "signing_key_id" => "wls-rel-2026-ec256-1",
+                "file_count" => $fileCount,
+                "changelog_en" => mb_substr($changelogEn, 0, 8000, "UTF-8"),
+                "changelog_tr" => mb_substr($changelogEn, 0, 8000, "UTF-8"),
+            ];
+            file_put_contents("dist/manifest.json", json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+            echo "Packaged $fileCount files, size=$size, sha256=$sha256\n";
+          ' "$ZIP_PATH"
+
+      - name: Sign manifest.json with ECDSA-P256 and self-verify against embedded public key
+        shell: bash
+        env:
+          WLS_SIGNING_PRIVATE_KEY: ${{ secrets.WLS_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$WLS_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::Missing repository secret WLS_SIGNING_PRIVATE_KEY"
+            exit 1
+          fi
+          PRIV_FILE="$(mktemp)"
+          trap 'shred -u "$PRIV_FILE" 2>/dev/null || rm -f "$PRIV_FILE"' EXIT
+          chmod 600 "$PRIV_FILE"
+          printf '%s\n' "$WLS_SIGNING_PRIVATE_KEY" > "$PRIV_FILE"
+
+          openssl dgst -sha256 -sign "$PRIV_FILE" -out dist/manifest.sig.bin dist/manifest.json
+          base64 -w0 dist/manifest.sig.bin > dist/manifest.json.sig
+          rm -f dist/manifest.sig.bin
+
+          # Self-verify signature using the public key embedded inside lib/WlsUpdater.php
+          php -r '
+            $src = file_get_contents("modules/servers/WhiteLabelServices/lib/WlsUpdater.php");
+            if (!preg_match("/-----BEGIN PUBLIC KEY-----[\s\S]+?-----END PUBLIC KEY-----/", $src, $m)) {
+                fwrite(STDERR, "Embedded public key not found in WlsUpdater.php\n");
+                exit(1);
+            }
+            $pubPem = $m[0];
+            $manifestRaw = file_get_contents("dist/manifest.json");
+            $sigRaw = base64_decode(trim(file_get_contents("dist/manifest.json.sig")), true);
+            $ok = openssl_verify($manifestRaw, $sigRaw, $pubPem, OPENSSL_ALGO_SHA256);
+            if ($ok !== 1) {
+                fwrite(STDERR, "CI signature self-verification FAILED (openssl_verify=" . var_export($ok, true) . ")\n");
+                exit(1);
+            }
+            echo "CI ECDSA-P256 signature verified cleanly against embedded WlsUpdater.php public key!\n";
+          '
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VER="${{ steps.meta.outputs.version }}"
+          ZIP_PATH="dist/wls-whmcs-reseller-v${VER}.zip"
+          NOTES_FILE="$(mktemp)"
+          php -r '
+            $m = json_decode(file_get_contents("dist/manifest.json"), true);
+            echo "## WhiteLabelServices WHMCS Module v" . $m["version"] . "\n\n";
+            echo $m["changelog_en"] . "\n\n";
+            echo "### Release Integrity\n";
+            echo "- **SHA-256 (`" . $m["zip_filename"] . "`):** `" . $m["sha256"] . "`\n";
+            echo "- **Signing Key ID:** `" . $m["signing_key_id"] . "` (ECDSA P-256)\n";
+            echo "- **Min PHP:** `" . $m["min_php"] . "` | **Min WHMCS:** `" . $m["min_whmcs"] . "`\n";
+          ' > "$NOTES_FILE"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP_PATH" dist/manifest.json dist/manifest.json.sig --clobber
+            gh release edit "$TAG" --notes-file "$NOTES_FILE"
+          else
+            gh release create "$TAG" "$ZIP_PATH" dist/manifest.json dist/manifest.json.sig \
+              --title "WhiteLabelServices WHMCS v${VER}" \
+              --notes-file "$NOTES_FILE"
+          fi
+          rm -f "$NOTES_FILE"
