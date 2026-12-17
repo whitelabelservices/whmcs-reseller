@@ -12,7 +12,6 @@ if ($whmcsRoot === null || !is_file($whmcsRoot . DIRECTORY_SEPARATOR . 'init.php
 }
 $initPath = $whmcsRoot . DIRECTORY_SEPARATOR . 'init.php';
 
-define('ADMINAREA', true);
 require $initPath;
 
 use WHMCS\Database\Capsule;
@@ -21,10 +20,7 @@ wls_redirect_if_not_admin_session('client_home');
 
 require_once __DIR__ . '/includes/layout.php';
 
-$lang = $_GET['lang'] ?? $_COOKIE['wls_lang'] ?? 'en';
-if (isset($_GET['lang'])) {
-    setcookie('wls_lang', $lang, time() + 86400 * 365, '/');
-}
+$lang = wls_resolve_lang(true);
 
 $t = [
     'notifications' => $lang === 'tr' ? 'Bildirimler' : 'Notifications',
@@ -144,7 +140,7 @@ $extraStyles = '
 ';
 ?>
 <!DOCTYPE html>
-<html lang="<?= $lang ?>">
+<html lang="<?= wls_e($lang) ?>">
 <head>
     <?php wls_render_head('WLS ' . $t['notifications'], $extraStyles); ?>
 </head>
@@ -215,6 +211,13 @@ function updateNotificationCounts() {
     $("#btnMarkAllRead").prop('disabled', unreadCount === 0);
 }
 
+function parseNotifTime(val) {
+    if (!val) return 0;
+    var s = String(val).trim().replace(' ', 'T');
+    var t = Date.parse(s);
+    return isNaN(t) ? 0 : t;
+}
+
 function loadNotifications() {
     $.post("ajax/notifications.php", {action: "list"}, function(d) {
         var notifications = [];
@@ -230,7 +233,7 @@ function loadNotifications() {
                 var aUnread = isUnreadNotif(a) ? 0 : 1;
                 var bUnread = isUnreadNotif(b) ? 0 : 1;
                 if(aUnread === bUnread) {
-                    return new Date(b.date_added || b.date) - new Date(a.date_added || a.date);
+                    return parseNotifTime(b.date_added || b.date) - parseNotifTime(a.date_added || a.date);
                 }
                 return aUnread - bUnread;
             });
@@ -269,22 +272,30 @@ function renderNotifications() {
         
         var bodyText = (n.body || n.content || n.message || '').replace(/<[^>]*>/g, '').substring(0, 200);
         if(bodyText.length >= 200) bodyText += '...';
+        var safeId = wlsEsc(n.id);
         
-        html += '<div class="notification-card ' + cardClass + '" id="notif-' + n.id + '" onclick="viewNotification(' + n.id + ')">';
+        html += '<div class="notification-card ' + cardClass + '" id="notif-' + safeId + '" data-notif-id="' + safeId + '">';
         html += '<div class="notification-header">';
-        html += '<span class="notification-title">' + (n.subject || n.title || 'Notification') + '</span>';
-        html += '<span class="wls-badge ' + badgeClass + '">' + badgeText + '</span>';
+        html += '<span class="notification-title">' + wlsEsc(n.subject || n.title || 'Notification') + '</span>';
+        html += '<span class="wls-badge ' + badgeClass + '">' + wlsEsc(badgeText) + '</span>';
         html += '</div>';
-        html += '<div class="notification-body">' + bodyText + '</div>';
+        html += '<div class="notification-body">' + wlsEsc(bodyText) + '</div>';
         html += '<div class="notification-meta">';
-        html += '<span class="notification-date"><i class="fas fa-clock"></i> ' + (n.date_added || n.date || '') + '</span>';
+        html += '<span class="notification-date"><i class="fas fa-clock"></i> ' + wlsEsc(n.date_added || n.date || '') + '</span>';
         if(isUnread) {
-            html += '<button class="btn-mark-read" onclick="event.stopPropagation(); markAsRead(' + n.id + ')"><i class="fas fa-check"></i> ' + lang.mark_read + '</button>';
+            html += '<button type="button" class="btn-mark-read js-mark-read" data-notif-id="' + safeId + '"><i class="fas fa-check"></i> ' + wlsEsc(lang.mark_read) + '</button>';
         }
         html += '</div></div>';
     });
     
     $("#notificationsList").html(html);
+    $("#notificationsList").off("click", ".notification-card").on("click", ".notification-card", function() {
+        viewNotification($(this).attr("data-notif-id"));
+    });
+    $("#notificationsList").off("click", ".js-mark-read").on("click", ".js-mark-read", function(e) {
+        e.stopPropagation();
+        markAsRead($(this).attr("data-notif-id"));
+    });
 }
 
 function filterNotifications(filter) {
@@ -323,12 +334,13 @@ function markAllAsRead() {
                 n.seen = 1;
                 return n;
             });
-            updateNotificationCounts();
             renderNotifications();
         }
         $("#btnMarkAllRead").html('<i class="fas fa-check-double"></i> ' + lang.mark_all_read);
+        updateNotificationCounts();
     }, "json").fail(function() {
         $("#btnMarkAllRead").html('<i class="fas fa-check-double"></i> ' + lang.mark_all_read);
+        updateNotificationCounts();
     });
 }
 
@@ -338,9 +350,10 @@ function viewNotification(id) {
     
     var isUnread = n.seen === "0" || n.seen === 0 || n.seen === null || n.seen === undefined;
     
-    var html = '<h4>' + (n.subject || n.title || 'Notification') + '</h4>';
-    html += '<div class="meta-info"><span><i class="fas fa-clock"></i> ' + (n.date_added || n.date || '') + '</span></div>';
-    html += '<div class="content">' + (n.body || n.content || n.message || '') + '</div>';
+    var rawBody = (n.body || n.content || n.message || '').replace(/<[^>]*>/g, '');
+    var html = '<h4>' + wlsEsc(n.subject || n.title || 'Notification') + '</h4>';
+    html += '<div class="meta-info"><span><i class="fas fa-clock"></i> ' + wlsEsc(n.date_added || n.date || '') + '</span></div>';
+    html += '<div class="content">' + wlsEsc(rawBody).replace(/\n/g, '<br>') + '</div>';
     
     $("#notifModalBody").html(html);
     $("#notifModal").fadeIn(200);

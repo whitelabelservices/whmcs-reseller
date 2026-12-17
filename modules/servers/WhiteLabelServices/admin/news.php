@@ -12,7 +12,6 @@ if ($whmcsRoot === null || !is_file($whmcsRoot . DIRECTORY_SEPARATOR . 'init.php
 }
 $initPath = $whmcsRoot . DIRECTORY_SEPARATOR . 'init.php';
 
-define('ADMINAREA', true);
 require $initPath;
 
 use WHMCS\Database\Capsule;
@@ -21,10 +20,7 @@ wls_redirect_if_not_admin_session('client_home');
 
 require_once __DIR__ . '/includes/layout.php';
 
-$lang = $_GET['lang'] ?? $_COOKIE['wls_lang'] ?? 'en';
-if (isset($_GET['lang'])) {
-    setcookie('wls_lang', $lang, time() + 86400 * 365, '/');
-}
+$lang = wls_resolve_lang(true);
 
 $t = [
     'news' => $lang === 'tr' ? 'Haberler & Duyurular' : 'News & Announcements',
@@ -90,7 +86,7 @@ $extraStyles = '
 ';
 ?>
 <!DOCTYPE html>
-<html lang="<?= $lang ?>">
+<html lang="<?= wls_e($lang) ?>">
 <head>
     <?php wls_render_head('WLS ' . $t['news'], $extraStyles); ?>
 </head>
@@ -127,22 +123,26 @@ function loadNews() {
         if(d.status == "success" && d.data && d.data.news && d.data.news.length > 0) {
             var html = '';
             d.data.news.forEach(function(n) {
+                var plainBody = (n.body || n.content || '').replace(/<[^>]*>/g, ' ').trim();
+                var excerpt = plainBody.substring(0, 200);
+                if(plainBody.length > 200) excerpt += '...';
                 html += '<div class="news-card">';
                 html += '<div class="news-header">';
-                html += '<h3><i class="fas fa-bullhorn"></i> ' + (n.title || 'News') + '</h3>';
-                html += '<div class="date"><i class="fas fa-calendar"></i> ' + (n.date || n.created_at || '') + '</div>';
+                html += '<h3><i class="fas fa-bullhorn"></i> ' + wlsEsc(n.title || 'News') + '</h3>';
+                html += '<div class="date"><i class="fas fa-calendar"></i> ' + wlsEsc(n.date || n.created_at || '') + '</div>';
                 html += '</div>';
                 html += '<div class="news-body">';
-                var excerpt = (n.body || n.content || '').substring(0, 200);
-                if((n.body || n.content || '').length > 200) excerpt += '...';
-                html += '<p>' + excerpt + '</p>';
-                html += '<button class="btn-read-more" onclick="viewNews(' + n.id + ')"><i class="fas fa-arrow-right"></i> ' + lang.read_more + '</button>';
+                html += '<p>' + wlsEsc(excerpt) + '</p>';
+                html += '<button type="button" class="btn-read-more js-read-news" data-news-id="' + wlsEsc(n.id) + '"><i class="fas fa-arrow-right"></i> ' + wlsEsc(lang.read_more) + '</button>';
                 html += '</div>';
                 html += '</div>';
             });
             $("#newsList").html(html);
+            $("#newsList").off("click", ".js-read-news").on("click", ".js-read-news", function() {
+                viewNews($(this).attr("data-news-id"));
+            });
         } else {
-            $("#newsList").html('<div class="empty-state"><i class="fas fa-newspaper"></i><p>' + lang.no_news + '</p></div>');
+            $("#newsList").html('<div class="empty-state"><i class="fas fa-newspaper"></i><p>' + wlsEsc(lang.no_news) + '</p></div>');
         }
     }, "json").fail(function() {
         $("#newsList").html('<div class="empty-state"><i class="fas fa-exclamation-triangle"></i><p>Error loading news</p></div>');
@@ -153,11 +153,12 @@ function viewNews(id) {
     $.post("ajax/notifications.php", {action: "news_detail", id: id}, function(d) {
         if(d.status == "success" && d.data) {
             var n = d.data.news || d.data;
-            var html = '<button class="wls-btn wls-btn-secondary" onclick="loadNews()" style="margin-bottom:20px;"><i class="fas fa-arrow-left"></i> ' + lang.back + '</button>';
+            var plainContent = (n.body || n.content || '').replace(/<[^>]*>/g, '');
+            var html = '<button type="button" class="wls-btn wls-btn-secondary" onclick="loadNews()" style="margin-bottom:20px;"><i class="fas fa-arrow-left"></i> ' + wlsEsc(lang.back) + '</button>';
             html += '<div class="news-detail">';
-            html += '<h2>' + (n.title || 'News') + '</h2>';
-            html += '<div class="meta"><i class="fas fa-calendar"></i> ' + lang.published + ': ' + (n.date || n.created_at || '') + '</div>';
-            html += '<div class="content">' + (n.body || n.content || '') + '</div>';
+            html += '<h2>' + wlsEsc(n.title || 'News') + '</h2>';
+            html += '<div class="meta"><i class="fas fa-calendar"></i> ' + wlsEsc(lang.published) + ': ' + wlsEsc(n.date || n.created_at || '') + '</div>';
+            html += '<div class="content">' + wlsEsc(plainContent).replace(/\n/g, '<br>') + '</div>';
             html += '</div>';
             
             $("#newsList").hide();

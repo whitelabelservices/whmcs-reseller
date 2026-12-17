@@ -1,9 +1,11 @@
 <?php
- 
 
+header('Content-Type: application/json; charset=utf-8');
 
-
-
+if (empty($_SERVER['HTTP_X_REQUESTED_WITH']) || strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) !== 'xmlhttprequest') {
+    http_response_code(403);
+    die(json_encode(['success' => false, 'message' => 'Direct access not allowed']));
+}
 
 require_once dirname(__DIR__) . '/includes/wls_bootstrap.php';
 
@@ -11,7 +13,7 @@ $whmcsRoot = wls_find_whmcs_root_dir(__DIR__);
 $initPath = $whmcsRoot ? ($whmcsRoot . DIRECTORY_SEPARATOR . 'init.php') : '';
 
 if ($whmcsRoot === null || !is_file($initPath)) {
-    header('Content-Type: application/json; charset=utf-8');
+    http_response_code(500);
     die(json_encode(['success' => false, 'message' => 'WHMCS init not found']));
 }
 
@@ -19,16 +21,8 @@ require $initPath;
 
 use WHMCS\Database\Capsule;
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
-header('Content-Type: application/json; charset=utf-8');
-
-if (empty($_SESSION['adminid'])) {
-    http_response_code(403);
-    die(json_encode(['success' => false, 'message' => 'Unauthorized — sign in to WHMCS admin (same browser); if using an iframe, open the panel in a new tab.']));
-}
+wls_require_admin(true);
+wls_require_admin_csrf(true);
 
 require_once dirname(dirname(__DIR__)) . '/WhiteLabelServices.php';
 

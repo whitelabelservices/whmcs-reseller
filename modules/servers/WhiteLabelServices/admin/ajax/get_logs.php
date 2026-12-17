@@ -1,10 +1,7 @@
 <?php
- 
 
+header('Content-Type: application/json; charset=utf-8');
 
-
-
- 
 if (empty($_SERVER['HTTP_X_REQUESTED_WITH']) || strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) !== 'xmlhttprequest') {
     http_response_code(403);
     die(json_encode(['status' => 'error', 'message' => 'Direct access not allowed']));
@@ -16,6 +13,7 @@ $whmcsRoot = wls_find_whmcs_root_dir(__DIR__);
 $initPath = $whmcsRoot ? ($whmcsRoot . DIRECTORY_SEPARATOR . 'init.php') : '';
 
 if ($whmcsRoot === null || !is_file($initPath)) {
+    http_response_code(500);
     die(json_encode(['status' => 'error', 'message' => 'WHMCS not found']));
 }
 
@@ -23,20 +21,11 @@ require $initPath;
 
 use WHMCS\Database\Capsule;
 
- 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
-if (empty($_SESSION['adminid'])) {
-    die(json_encode(['status' => 'error', 'message' => 'Unauthorized']));
-}
-
-header('Content-Type: application/json');
+wls_require_admin(true);
 
 try {
     $logs = Capsule::table('tblactivitylog')
-        ->where(function($query) {
+        ->where(function ($query) {
             $query->where('description', 'like', '%WLS%')
                   ->orWhere('description', 'like', '%WhiteLabelServices%');
         })
@@ -54,6 +43,6 @@ try {
 
     echo json_encode(['status' => 'success', 'logs' => $result]);
 
-} catch (Exception $e) {
+} catch (Throwable $e) {
     echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
 }

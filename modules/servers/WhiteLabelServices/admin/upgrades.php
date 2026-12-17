@@ -12,7 +12,6 @@ if ($whmcsRoot === null || !is_file($whmcsRoot . DIRECTORY_SEPARATOR . 'init.php
 }
 $initPath = $whmcsRoot . DIRECTORY_SEPARATOR . 'init.php';
 
-define('ADMINAREA', true);
 require $initPath;
 
 use WHMCS\Database\Capsule;
@@ -22,10 +21,7 @@ wls_redirect_if_not_admin_session('client_home');
 require_once __DIR__ . '/includes/layout.php';
 require_once dirname(__DIR__) . '/lib/TokenManager.php';
 
-$lang = $_GET['lang'] ?? $_COOKIE['wls_lang'] ?? 'en';
-if (isset($_GET['lang'])) {
-    setcookie('wls_lang', $lang, time() + 86400 * 365, '/');
-}
+$lang = wls_resolve_lang(true);
 
 $upgradeStats = ['Pending' => 0, 'Completed' => 0, 'Failed' => 0, 'rows' => []];
 try {
@@ -37,7 +33,8 @@ try {
         $upgradeStats['rows'] = Capsule::table('mod_wls_upgrade_tasks')
             ->orderBy('id', 'desc')
             ->limit(30)
-            ->get();
+            ->get()
+            ->all();
     }
 } catch (Exception $e) {}
 
@@ -82,7 +79,7 @@ $extraStyles = '
 ';
 ?>
 <!DOCTYPE html>
-<html lang="<?= $lang ?>">
+<html lang="<?= wls_e($lang) ?>">
 <head>
     <?php wls_render_head('WLS ' . $t['upgrade_management'], $extraStyles); ?>
 </head>

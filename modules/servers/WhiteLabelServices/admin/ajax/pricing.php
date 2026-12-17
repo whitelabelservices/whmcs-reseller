@@ -1,10 +1,7 @@
 <?php
- 
 
+header('Content-Type: application/json; charset=utf-8');
 
-
-
- 
 if (empty($_SERVER['HTTP_X_REQUESTED_WITH']) || strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) !== 'xmlhttprequest') {
     http_response_code(403);
     die(json_encode(['status' => 'error', 'message' => 'Direct access not allowed']));
@@ -16,6 +13,7 @@ $whmcsRoot = wls_find_whmcs_root_dir(__DIR__);
 $initPath = $whmcsRoot ? ($whmcsRoot . DIRECTORY_SEPARATOR . 'init.php') : '';
 
 if ($whmcsRoot === null || !is_file($initPath)) {
+    http_response_code(500);
     die(json_encode(['status' => 'error', 'message' => 'WHMCS not found']));
 }
 
@@ -23,260 +21,317 @@ require $initPath;
 
 use WHMCS\Database\Capsule;
 
- 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
-if (empty($_SESSION['adminid'])) {
-    die(json_encode(['status' => 'error', 'message' => 'Unauthorized']));
-}
+wls_require_admin(true);
 
 require_once dirname(dirname(__DIR__)) . '/lib/TokenManager.php';
+require_once dirname(dirname(__DIR__)) . '/lib/WlsCatalogHelper.php';
 require_once dirname(dirname(__DIR__)) . '/WhiteLabelServices.php';
 
-header('Content-Type: application/json');
-
 $action = $_POST['action'] ?? 'get_products';
+if (in_array($action, ['update_price', 'create_product', 'sync_config_options'], true)) {
+    wls_require_admin_csrf(true);
+}
 
 try {
     $server = Capsule::table('tblservers')
         ->where('type', 'WhiteLabelServices')
-        ->where('active', 1)
+        ->where('disabled', 0)
+        ->orderBy('active', 'desc')
         ->first();
 
-    if (!$server) throw new Exception("Aktif WLS sunucusu bulunamadı.");
+    if (!$server) {
+        throw new Exception('Aktif WLS sunucusu bulunamadı.');
+    }
+
+    $defaultCurrency = Capsule::table('tblcurrencies')->where('default', 1)->first();
+    if (!$defaultCurrency) {
+        $defaultCurrency = Capsule::table('tblcurrencies')->orderBy('id', 'asc')->first();
+    }
+    $defaultCurrencyId = $defaultCurrency ? (int) $defaultCurrency->id : 1;
+    $defaultCurrencyRate = ($defaultCurrency && (float) $defaultCurrency->rate > 0) ? (float) $defaultCurrency->rate : 1.0;
 
     $params = [
         'serverhostname' => $server->hostname,
         'serverusername' => $server->username,
         'serverpassword' => decrypt($server->password),
-        'serverid' => $server->id
+        'serverid' => $server->id,
     ];
 
     $token = WLSTokenManager::getToken($params);
     $apiBaseUrl = WLSTokenManager::getApiBaseUrl();
 
-    if ($action == 'get_categories') {
-         
-        $categories = wls_api_call($apiBaseUrl . "/api/category", $token);
-        echo json_encode(['status' => 'success', 'categories' => $categories]);
+    if ($action === 'get_categories') {
+        $categoriesResp = wls_api_call($apiBaseUrl . '/api/category', $token);
+        $supportedSlugs = ['clouds', 'vps', 'cloud', 'cloud-server', 'cloud-vps', 'containers', 'container'];
+        $filtered = [];
+        foreach (($categoriesResp['categories'] ?? []) as $cat) {
+            $slug = strtolower((string) ($cat['slug'] ?? ''));
+            $isSupported = in_array($slug, $supportedSlugs, true);
+            $cat['wls_supported'] = $isSupported;
+            if ($isSupported) {
+                $filtered[] = $cat;
+            }
+        }
+        echo json_encode([
+            'status' => 'success',
+            'categories' => ['categories' => !empty($filtered) ? $filtered : ($categoriesResp['categories'] ?? [])],
+        ]);
         exit;
     }
 
-    if ($action == 'get_products') {
+    if ($action === 'get_products') {
         $wlsProducts = [];
-        $categoryId = $_POST['category_id'] ?? null;
-        
+        $rawCategoryId = $_POST['category_id'] ?? null;
+        $categoryId = ($rawCategoryId !== null && $rawCategoryId !== '') ? wls_sanitize_api_segment($rawCategoryId, true) : null;
+        $selectedCategorySlug = '';
+
         try {
-             
+            $categoriesResponse = wls_api_call($apiBaseUrl . '/api/category', $token);
+            $categories = $categoriesResponse['categories'] ?? [];
+
             if (!$categoryId) {
-                $categoriesResponse = wls_api_call($apiBaseUrl . "/api/category", $token);
-                
-                 
-                $prioritySlugs = ['vps', 'clouds', 'cloud', 'cloud-server', 'container', 'containers'];
-                
-                if (isset($categoriesResponse['categories'])) {
-                    $categories = $categoriesResponse['categories'];
-                    
-                     
-                    foreach ($prioritySlugs as $targetSlug) {
-                         
-                        foreach ($categories as $cat) {
-                            if (isset($cat['slug']) && $cat['slug'] === $targetSlug) {
-                                $categoryId = $cat['id'];
-                                break 2;  
-                            }
-                             
-                            if (isset($cat['subcategories'])) {
-                                foreach ($cat['subcategories'] as $subcat) {
-                                    if (isset($subcat['slug']) && $subcat['slug'] === $targetSlug) {
-                                        $categoryId = $subcat['id'];
-                                        break 3;  
-                                    }
+                $prioritySlugs = ['clouds', 'vps', 'cloud', 'cloud-server', 'containers', 'container'];
+                foreach ($prioritySlugs as $targetSlug) {
+                    foreach ($categories as $cat) {
+                        if (isset($cat['slug']) && $cat['slug'] === $targetSlug) {
+                            $categoryId = (string) $cat['id'];
+                            $selectedCategorySlug = (string) $cat['slug'];
+                            break 2;
+                        }
+                        if (!empty($cat['subcategories'])) {
+                            foreach ($cat['subcategories'] as $subcat) {
+                                if (isset($subcat['slug']) && $subcat['slug'] === $targetSlug) {
+                                    $categoryId = (string) $subcat['id'];
+                                    $selectedCategorySlug = (string) $subcat['slug'];
+                                    break 3;
                                 }
                             }
                         }
                     }
-                    
-                     
-                    if (!$categoryId) {
-                        $firstCat = reset($categories);
-                        $categoryId = $firstCat['id'] ?? null;
+                }
+                if (!$categoryId && !empty($categories)) {
+                    $firstCat = reset($categories);
+                    $categoryId = (string) ($firstCat['id'] ?? '');
+                    $selectedCategorySlug = (string) ($firstCat['slug'] ?? '');
+                }
+            } else {
+                foreach ($categories as $cat) {
+                    if ((string) ($cat['id'] ?? '') === (string) $categoryId) {
+                        $selectedCategorySlug = (string) ($cat['slug'] ?? '');
+                        break;
                     }
                 }
             }
-            
+
             if ($categoryId) {
-                $wlsResponse = wls_api_call($apiBaseUrl . "/api/category/{$categoryId}/product", $token);
-                if (isset($wlsResponse['products'])) {
+                $safeCatId = wls_sanitize_api_segment($categoryId, true);
+                $wlsResponse = $safeCatId !== '' ? wls_api_call($apiBaseUrl . '/api/category/' . rawurlencode($safeCatId) . '/product', $token) : [];
+                if (!empty($wlsResponse['products']) && is_array($wlsResponse['products'])) {
                     foreach ($wlsResponse['products'] as $prod) {
-                         
-                        $price = 0;
-                        $currency = 'USD';  
-                        
-                        if (isset($prod['periods']) && is_array($prod['periods'])) {
-                            foreach ($prod['periods'] as $period) {
-                                 
-                                if (isset($period['value']) && $period['value'] === 'm') {
-                                    $price = floatval($period['price'] ?? 0);
-                                    
-                                     
-                                    if (isset($period['formatted'])) {
-                                        if (strpos($period['formatted'], '₺') !== false || strpos($period['formatted'], 'TL') !== false) {
-                                            $currency = 'TRY';
-                                        } elseif (strpos($period['formatted'], '$') !== false) {
-                                            $currency = 'USD';
-                                        } elseif (strpos($period['formatted'], '€') !== false) {
-                                            $currency = 'EUR';
-                                        }
-                                    }
-                                    break;
-                                }
-                            }
-                             
-                            if ($price == 0) {
-                                foreach ($prod['periods'] as $period) {
-                                    if (!empty($period['selected'])) {
-                                        $price = floatval($period['price'] ?? 0);
-                                        break;
-                                    }
-                                }
-                            }
-                        } else {
-                             
-                            $price = floatval($prod['price'] ?? $prod['total'] ?? $prod['monthly'] ?? 0);
-                        }
-                        
-                         
-                        $name = $prod['name'] ?? 'Unknown';
-                        $description = $prod['description'] ?? '';
-                        $location = 'Istanbul, TR';  
-                        
-                         
-                        if (preg_match('/LOCATION:\s*([^<\r\n]+)/i', $description, $locMatch)) {
-                            $location = trim($locMatch[1]);
-                        } elseif (strpos($name, 'US - ') === 0 || strpos($name, 'US-') === 0) {
-                            $location = 'New York, US';
-                        }
-                        
-                        $wlsProducts[$prod['id']] = [
+                        $name = (string) ($prod['name'] ?? 'Unknown');
+                        $description = (string) ($prod['description'] ?? '');
+                        $priceInfo = WlsCatalogHelper::extractPriceInfo($prod);
+                        $locCode = WlsCatalogHelper::detectLocationCode($name, $description);
+                        $locMeta = WlsCatalogHelper::getLocationMeta($locCode);
+                        $series = WlsCatalogHelper::detectSeries($name, $selectedCategorySlug);
+                        $specs = WlsCatalogHelper::extractSpecsSummary($description);
+
+                        $wlsProducts[(string) $prod['id']] = [
                             'id' => $prod['id'],
                             'name' => $name,
-                            'price' => $price,
-                            'currency' => $currency,
-                            'location' => $location,
-                            'description' => $description
+                            'price' => $priceInfo['price'],
+                            'currency' => $priceInfo['currency'],
+                            'price_cycle' => $priceInfo['cycle'],
+                            'location_code' => $locCode,
+                            'location' => $locMeta['short'],
+                            'location_flag' => $locMeta['flag'],
+                            'series' => $series,
+                            'specs' => $specs,
+                            'description' => $description,
                         ];
                     }
                 }
             }
-        } catch (Exception $e) {}
+        } catch (Throwable $e) {
+        }
 
         $wlsApiIdx = WhiteLabelServices_SemanticKeyToConfigOptionIndex('wls_api_product');
         $wlsApiCol = $wlsApiIdx ? WhiteLabelServices_ConfigOptionFieldName($wlsApiIdx) : 'configoption1';
         $whmcsProducts = Capsule::table('tblproducts')
-            ->select('tblproducts.id', 'tblproducts.name', Capsule::raw('`tblproducts`.`' . $wlsApiCol . '` as wls_id'), 'tblpricing.monthly', 'tblpricing.currency')
-            ->join('tblpricing', 'tblproducts.id', '=', 'tblpricing.relid')
+            ->select(
+                'tblproducts.id',
+                'tblproducts.name',
+                'tblproducts.gid',
+                'tblproducts.hidden',
+                Capsule::raw('`tblproducts`.`' . $wlsApiCol . '` as wls_id'),
+                'tblproductgroups.name as group_name',
+                'tblpricing.monthly',
+                'tblpricing.annually',
+                'tblpricing.currency'
+            )
+            ->leftJoin('tblproductgroups', 'tblproducts.gid', '=', 'tblproductgroups.id')
+            ->leftJoin('tblpricing', function ($join) use ($defaultCurrencyId) {
+                $join->on('tblproducts.id', '=', 'tblpricing.relid')
+                    ->where('tblpricing.type', '=', 'product')
+                    ->where('tblpricing.currency', '=', $defaultCurrencyId);
+            })
             ->where('tblproducts.servertype', 'WhiteLabelServices')
-            ->where('tblpricing.type', 'product')
+            ->orderBy('tblproducts.gid', 'asc')
+            ->orderBy('tblproducts.id', 'asc')
             ->get();
 
-         
         $matchedWlsIds = [];
         $matched = [];
-        
+        $matchedCounts = ['all' => 0, 'tr' => 0, 'de' => 0, 'us' => 0];
+
         foreach ($whmcsProducts as $p) {
-            $wlsId = $p->wls_id;
-            $matchedWlsIds[] = $wlsId;
-            
-            $wlsInfo = isset($wlsProducts[$wlsId]) ? $wlsProducts[$wlsId] : null;
+            $extractedId = WhiteLabelServices_ExtractProductId((string) ($p->wls_id ?? ''));
+            $wlsId = $extractedId !== '' ? $extractedId : trim((string) ($p->wls_id ?? ''));
+            if ($wlsId !== '') {
+                $matchedWlsIds[(string) $wlsId] = true;
+            }
+
+            $wlsInfo = isset($wlsProducts[(string) $wlsId]) ? $wlsProducts[(string) $wlsId] : null;
+            $locCode = $wlsInfo ? $wlsInfo['location_code'] : WlsCatalogHelper::detectLocationCode($p->name, (string) ($p->group_name ?? ''));
+            $locMeta = WlsCatalogHelper::getLocationMeta($locCode);
+            $priceCycle = $wlsInfo ? $wlsInfo['price_cycle'] : (((float) ($p->monthly ?? -1) < 0 && (float) ($p->annually ?? -1) >= 0) ? 'a' : 'm');
+            $currentPrice = ($priceCycle === 'a' && (float) ($p->monthly ?? -1) < 0)
+                ? max(0.0, (float) ($p->annually ?? 0))
+                : max(0.0, (float) ($p->monthly ?? 0));
+
+            $matchedCounts['all']++;
+            if (isset($matchedCounts[$locCode])) {
+                $matchedCounts[$locCode]++;
+            }
+
             $matched[] = [
-                'whmcs_id' => $p->id,
-                'whmcs_name' => $p->name,
-                'current_price' => $p->monthly ?: 0,
-                'currency' => $p->currency,
+                'whmcs_id' => (int) $p->id,
+                'whmcs_name' => (string) $p->name,
+                'whmcs_group_id' => (int) ($p->gid ?? 0),
+                'whmcs_group_name' => (string) ($p->group_name ?? '-'),
+                'whmcs_hidden' => (int) ($p->hidden ?? 0),
+                'current_price' => $currentPrice,
+                'price_cycle' => $priceCycle,
+                'currency' => $p->currency ?: $defaultCurrencyId,
                 'wls_id' => $wlsId,
-                'wls_name' => $wlsInfo ? $wlsInfo['name'] : 'Bulunamadı',
+                'wls_name' => $wlsInfo ? $wlsInfo['name'] : 'Kategori Dışı / Bulunamadı',
                 'wls_price' => $wlsInfo ? $wlsInfo['price'] : 0,
                 'wls_currency' => $wlsInfo ? $wlsInfo['currency'] : '-',
-                'wls_location' => $wlsInfo ? ($wlsInfo['location'] ?? '') : '',
-                'wls_description' => $wlsInfo ? ($wlsInfo['description'] ?? '') : ''
+                'location_code' => $locCode,
+                'wls_location' => $locMeta['short'],
+                'location_flag' => $locMeta['flag'],
+                'series' => $wlsInfo ? $wlsInfo['series'] : WlsCatalogHelper::detectSeries($p->name),
+                'specs' => $wlsInfo ? $wlsInfo['specs'] : [],
+                'wls_description' => $wlsInfo ? ($wlsInfo['description'] ?? '') : '',
             ];
         }
-        
-         
+
         $unmatched = [];
+        $unmatchedCounts = ['all' => 0, 'tr' => 0, 'de' => 0, 'us' => 0];
         foreach ($wlsProducts as $wlsId => $wls) {
-            if (!in_array($wlsId, $matchedWlsIds)) {
+            if (!isset($matchedWlsIds[(string) $wlsId])) {
+                $lc = $wls['location_code'];
+                $unmatchedCounts['all']++;
+                if (isset($unmatchedCounts[$lc])) {
+                    $unmatchedCounts[$lc]++;
+                }
                 $unmatched[] = [
-                    'wls_id' => $wlsId,
+                    'wls_id' => $wls['id'],
                     'wls_name' => $wls['name'],
                     'wls_price' => $wls['price'],
                     'wls_currency' => $wls['currency'],
-                    'wls_location' => $wls['location'] ?? '',
-                    'wls_description' => $wls['description'] ?? ''
+                    'price_cycle' => $wls['price_cycle'],
+                    'location_code' => $lc,
+                    'wls_location' => $wls['location'],
+                    'location_flag' => $wls['location_flag'],
+                    'series' => $wls['series'],
+                    'specs' => $wls['specs'],
+                    'wls_description' => $wls['description'] ?? '',
                 ];
             }
         }
 
+        $whmcsGroups = Capsule::table('tblproductgroups')
+            ->select('id', 'name', 'slug')
+            ->orderBy('order', 'asc')
+            ->orderBy('id', 'asc')
+            ->get()
+            ->all();
+
         echo json_encode([
-            'status' => 'success', 
+            'status' => 'success',
+            'selected_category_id' => $categoryId,
+            'selected_category_slug' => $selectedCategorySlug,
+            'locations' => WlsCatalogHelper::getLocations(),
+            'location_counts' => [
+                'matched' => $matchedCounts,
+                'unmatched' => $unmatchedCounts,
+            ],
+            'whmcs_groups' => $whmcsGroups,
             'matched' => $matched,
             'unmatched' => $unmatched,
-            'products' => $matched  
+            'products' => $matched,
         ]);
+        exit;
+    }
 
-    } elseif ($action == 'update_price') {
+    if ($action === 'update_price') {
         $items = $_POST['items'] ?? [];
-        $margin = floatval($_POST['margin'] ?? 20);  
-        
-        if (!is_array($items)) throw new Exception("Geçersiz veri");
+        $margin = isset($_POST['margin']) && is_numeric($_POST['margin']) ? (float) $_POST['margin'] : 20.0;
+
+        if (!is_array($items)) {
+            throw new Exception('Geçersiz veri');
+        }
 
         $count = 0;
-        $applyMargin = function($price) use ($margin) {
+        $applyMargin = function ($price) use ($margin) {
             return round($price * (1 + $margin / 100), 2);
         };
-        
+        $currencies = Capsule::table('tblcurrencies')->get();
+
         foreach ($items as $item) {
-            $whmcsId = intval($item['whmcs_id'] ?? 0);
-            $newPrice = floatval($item['new_price'] ?? 0);
-            $wlsId = $item['wls_id'] ?? '';
-            
-            if ($whmcsId > 0 && $newPrice > 0) {
-                 
+            $whmcsId = (int) ($item['whmcs_id'] ?? 0);
+            $newPrice = (float) ($item['new_price'] ?? -1);
+            $wlsId = wls_sanitize_api_segment($item['wls_id'] ?? '', true);
+            $priceCycle = (string) ($item['price_cycle'] ?? 'm');
+
+            if ($whmcsId > 0 && $newPrice >= 0) {
                 $periods = [];
-                if (!empty($wlsId)) {
+                if ($wlsId !== '') {
                     try {
-                        $productDetails = wls_api_call($apiBaseUrl . "/api/order/{$wlsId}", $token);
+                        $productDetails = wls_api_call($apiBaseUrl . '/api/order/' . rawurlencode($wlsId), $token);
                         if (isset($productDetails['product']['config']['product'])) {
                             foreach ($productDetails['product']['config']['product'] as $configItem) {
-                                if ($configItem['id'] === 'cycle' && isset($configItem['items'])) {
+                                if (($configItem['id'] ?? '') === 'cycle' && isset($configItem['items'])) {
                                     foreach ($configItem['items'] as $periodItem) {
-                                        $periods[$periodItem['value']] = floatval($periodItem['price']);
+                                        $periods[$periodItem['value']] = (float) ($periodItem['price'] ?? 0);
                                     }
                                 }
                             }
                         }
-                    } catch (Exception $e) {
-                         
+                    } catch (Throwable $e) {
                     }
                 }
-                
-                 
-                $currencies = Capsule::table('tblcurrencies')->get();
+
                 foreach ($currencies as $curr) {
-                    $updateData = ['monthly' => number_format($newPrice, 2, '.', '')];
-                    
-                     
-                    if (!empty($periods)) {
-                        if (isset($periods['q'])) $updateData['quarterly'] = number_format($applyMargin($periods['q']), 2, '.', '');
-                        if (isset($periods['s'])) $updateData['semiannually'] = number_format($applyMargin($periods['s']), 2, '.', '');
-                        if (isset($periods['a'])) $updateData['annually'] = number_format($applyMargin($periods['a']), 2, '.', '');
-                        if (isset($periods['b'])) $updateData['biennially'] = number_format($applyMargin($periods['b']), 2, '.', '');
-                        if (isset($periods['t'])) $updateData['triennially'] = number_format($applyMargin($periods['t']), 2, '.', '');
+                    $currRate = ((float) ($curr->rate ?? 1.0)) > 0 ? (float) $curr->rate : 1.0;
+                    $rateMult = ((int) $curr->id === $defaultCurrencyId) ? 1.0 : ($currRate / $defaultCurrencyRate);
+                    $updateData = [];
+
+                    if ($priceCycle === 'a' && !isset($periods['m'])) {
+                        $updateData['annually'] = number_format(round($newPrice * $rateMult, 2), 2, '.', '');
+                    } else {
+                        $updateData['monthly'] = number_format(round($newPrice * $rateMult, 2), 2, '.', '');
                     }
-                    
+
+                    if (!empty($periods)) {
+                        if (isset($periods['q'])) $updateData['quarterly'] = number_format(round($applyMargin($periods['q']) * $rateMult, 2), 2, '.', '');
+                        if (isset($periods['s'])) $updateData['semiannually'] = number_format(round($applyMargin($periods['s']) * $rateMult, 2), 2, '.', '');
+                        if (isset($periods['a']) && !isset($updateData['annually'])) $updateData['annually'] = number_format(round($applyMargin($periods['a']) * $rateMult, 2), 2, '.', '');
+                        if (isset($periods['b'])) $updateData['biennially'] = number_format(round($applyMargin($periods['b']) * $rateMult, 2), 2, '.', '');
+                        if (isset($periods['t'])) $updateData['triennially'] = number_format(round($applyMargin($periods['t']) * $rateMult, 2), 2, '.', '');
+                    }
+
                     Capsule::table('tblpricing')
                         ->where('type', 'product')
                         ->where('relid', $whmcsId)
@@ -286,98 +341,163 @@ try {
                 $count++;
             }
         }
-        
-        echo json_encode(['status' => 'success', 'message' => "$count ürün güncellendi (tüm dönemler)."]);
-        
-    } elseif ($action == 'create_product') {
-        $wlsId = $_POST['wls_id'] ?? '';
-        $name = $_POST['name'] ?? '';
-        $margin = floatval($_POST['margin'] ?? 20);  
-        
-        if (empty($wlsId)) {
-            throw new Exception("WLS ID gerekli");
+
+        echo json_encode(['status' => 'success', 'message' => "$count ürün güncellendi (tüm dönemler ve para birimleri)."]);
+        exit;
+    }
+
+    if ($action === 'create_product') {
+        $wlsId = wls_sanitize_api_segment($_POST['wls_id'] ?? '', true);
+        $customName = trim((string) ($_POST['name'] ?? ''));
+        $margin = isset($_POST['margin']) && is_numeric($_POST['margin']) ? (float) $_POST['margin'] : 20.0;
+        $groupMode = (string) ($_POST['group_mode'] ?? 'by_location');
+        $targetGroupId = (int) ($_POST['target_group_id'] ?? 0);
+        $brandPrefix = trim((string) ($_POST['brand_prefix'] ?? ''));
+        $stripLocPrefix = !empty($_POST['strip_loc_prefix']) && $_POST['strip_loc_prefix'] !== '0';
+        $hiddenFlag = (!empty($_POST['hidden']) && $_POST['hidden'] !== '0') ? 1 : 0;
+        $requestedLang = strtolower(trim((string) ($_POST['lang'] ?? '')));
+        if ($requestedLang !== 'tr' && $requestedLang !== 'en') {
+            $sysLang = strtolower((string) Capsule::table('tblconfiguration')->where('setting', 'Language')->value('value'));
+            $requestedLang = (strpos($sysLang, 'turk') === 0) ? 'tr' : 'en';
         }
-        
-         
-        $productDetails = wls_api_call($apiBaseUrl . "/api/order/{$wlsId}", $token);
-        
+
+        if ($wlsId === '') {
+            throw new Exception('WLS ID gerekli');
+        }
+
+        // Prevent duplicate import for the same WLS product ID
+        $apiSlotCheck = WhiteLabelServices_SemanticKeyToConfigOptionIndex('wls_api_product');
+        $apiColCheck = $apiSlotCheck ? WhiteLabelServices_ConfigOptionFieldName($apiSlotCheck) : 'configoption1';
+        $existingProducts = Capsule::table('tblproducts')
+            ->select('id', 'name', Capsule::raw('`' . $apiColCheck . '` as wls_id'))
+            ->where('servertype', 'WhiteLabelServices')
+            ->get();
+        foreach ($existingProducts as $ep) {
+            $epId = WhiteLabelServices_ExtractProductId((string) ($ep->wls_id ?? ''));
+            if ($epId !== '' && (string) $epId === (string) $wlsId) {
+                throw new Exception("Bu WLS ürünü zaten mevcut (#{$ep->id} - {$ep->name}).");
+            }
+        }
+
+        $productDetails = wls_api_call($apiBaseUrl . '/api/order/' . rawurlencode($wlsId), $token);
         if (!isset($productDetails['product'])) {
             throw new Exception("Ürün detayları API'den alınamadı");
         }
-        
+
         $prod = $productDetails['product'];
-        $productName = $name ?: ($prod['name'] ?? 'Unknown Product');
-        $description = $prod['description'] ?? '';
-        
-         
+        $rawApiName = (string) ($prod['name'] ?? 'Unknown Product');
+        $description = (string) ($prod['description'] ?? '');
+        $locCode = WlsCatalogHelper::detectLocationCode($rawApiName, $description);
+        $locMeta = WlsCatalogHelper::getLocationMeta($locCode);
+        $series = WlsCatalogHelper::detectSeries($rawApiName);
+
+        if ($brandPrefix !== '' || $stripLocPrefix) {
+            $productName = WlsCatalogHelper::formatBrandedName($customName !== '' ? $customName : $rawApiName, $brandPrefix, $stripLocPrefix);
+        } else {
+            $productName = $customName !== '' ? $customName : $rawApiName;
+        }
+
         $periods = [];
-        if (isset($prod['config']['product'])) {
+        if (isset($prod['config']['product']) && is_array($prod['config']['product'])) {
             foreach ($prod['config']['product'] as $configItem) {
-                if ($configItem['id'] === 'cycle' && isset($configItem['items'])) {
+                if (($configItem['id'] ?? '') === 'cycle' && isset($configItem['items'])) {
                     foreach ($configItem['items'] as $item) {
                         $periods[$item['value']] = [
-                            'price' => floatval($item['price']),
-                            'setup' => floatval($item['setup'] ?? 0)
+                            'price' => (float) ($item['price'] ?? 0),
+                            'setup' => (float) ($item['setup'] ?? 0),
                         ];
                     }
                 }
             }
         }
-        
-         
-        $groupName = 'Cloud VPS';
-        $group = Capsule::table('tblproductgroups')->where('name', $groupName)->first();
-        
-        if (!$group) {
-            $groupId = Capsule::table('tblproductgroups')->insertGetId([
-                'name' => $groupName,
-                'slug' => 'cloud-vps',
-                'headline' => 'Cloud VPS Services',
-                'tagline' => '',
-                'orderfrmtpl' => '',
-                'disabledgateways' => '',
-                'hidden' => 0,
-                'order' => 0,
-                'created_at' => date('Y-m-d H:i:s'),
-                'updated_at' => date('Y-m-d H:i:s')
-            ]);
-        } else {
-            $groupId = $group->id;
+
+        // Resolve target WHMCS Product Group (location-aware, single, or user-selected existing group)
+        $groupId = 0;
+        $resolvedGroupName = '';
+        if ($groupMode === 'existing' && $targetGroupId > 0) {
+            $existingGrp = Capsule::table('tblproductgroups')->where('id', $targetGroupId)->first();
+            if ($existingGrp) {
+                $groupId = (int) $existingGrp->id;
+                $resolvedGroupName = (string) $existingGrp->name;
+            }
         }
-        
-         
+
+        if ($groupId <= 0) {
+            $nameEn = 'Cloud VPS';
+            $nameTr = 'Cloud Sunucular';
+            $headlineEn = 'High-Performance Cloud VPS Services';
+            $headlineTr = 'Yüksek Performanslı Cloud Sunucu Hizmetleri';
+            if ($groupMode === 'single') {
+                $targetSlug = 'cloud-vps';
+            } else {
+                // Default: by_location (localized per location + WHMCS dynamic translations)
+                if ($series === 'lxc') {
+                    $nameEn = $locMeta['lxc_group_name_en'] ?? $locMeta['lxc_group_name'];
+                    $nameTr = $locMeta['lxc_group_name_tr'] ?? $locMeta['lxc_group_name'];
+                    $targetSlug = $locMeta['lxc_group_slug'];
+                } else {
+                    $nameEn = $locMeta['group_name_en'] ?? $locMeta['group_name'];
+                    $nameTr = $locMeta['group_name_tr'] ?? $locMeta['group_name'];
+                    $targetSlug = $locMeta['group_slug'];
+                }
+                $headlineEn = $locMeta['group_headline_en'] ?? $locMeta['group_headline'];
+                $headlineTr = $locMeta['group_headline_tr'] ?? $locMeta['group_headline'];
+            }
+
+            $targetName = ($requestedLang === 'tr') ? $nameTr : $nameEn;
+            $targetHeadline = ($requestedLang === 'tr') ? $headlineTr : $headlineEn;
+
+            $group = Capsule::table('tblproductgroups')
+                ->where('slug', $targetSlug)
+                ->orWhere('name', $nameTr)
+                ->orWhere('name', $nameEn)
+                ->first();
+
+            if (!$group) {
+                $groupId = (int) Capsule::table('tblproductgroups')->insertGetId([
+                    'name' => $targetName,
+                    'slug' => $targetSlug,
+                    'headline' => $targetHeadline,
+                    'tagline' => '',
+                    'orderfrmtpl' => '',
+                    'disabledgateways' => '',
+                    'hidden' => 0,
+                    'order' => (int) ($locMeta['sort'] ?? 0),
+                    'created_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+                $resolvedGroupName = $targetName;
+                wls_seed_product_group_translations($groupId, $nameEn, $nameTr, $headlineEn, $headlineTr);
+            } else {
+                $groupId = (int) $group->id;
+                $resolvedGroupName = (string) $group->name;
+                wls_seed_product_group_translations($groupId, $nameEn, $nameTr, $headlineEn, $headlineTr);
+            }
+        }
+
         $welcomeEmailId = 0;
         $emailTemplate = Capsule::table('tblemailtemplates')
             ->where('name', 'LIKE', '%Dedicated%VPS%Welcome%')
             ->orWhere('name', 'LIKE', '%VPS%Server%Welcome%')
             ->first();
         if ($emailTemplate) {
-            $welcomeEmailId = $emailTemplate->id;
+            $welcomeEmailId = (int) $emailTemplate->id;
         }
-        
-         
+
         $serverGroupId = 0;
-        $wlsServer = Capsule::table('tblservers')
-            ->where('type', 'WhiteLabelServices')
-            ->where('active', '1')
+        $serverGroups = Capsule::table('tblservergroupsrel')
+            ->where('serverid', $server->id)
             ->first();
-        
-        if ($wlsServer) {
-             
-            $serverGroups = Capsule::table('tblservergroupsrel')
-                ->where('serverid', $wlsServer->id)
-                ->first();
-            if ($serverGroups) {
-                $serverGroupId = $serverGroups->groupid;
-            }
+        if ($serverGroups) {
+            $serverGroupId = (int) $serverGroups->groupid;
         }
-        
+
         $productInsert = [
             'type' => 'server',
             'gid' => $groupId,
             'name' => $productName,
             'description' => $description,
-            'hidden' => 0,
+            'hidden' => $hiddenFlag,
             'showdomainoptions' => 0,
             'welcomeemail' => $welcomeEmailId,
             'stockcontrol' => 0,
@@ -403,35 +523,34 @@ try {
             $cf = WhiteLabelServices_ConfigOptionFieldName($i);
             $productInsert[$cf] = ($apiSlot !== null && $i === $apiSlot) ? $wlsId : '';
         }
-        $productId = Capsule::table('tblproducts')->insertGetId($productInsert);
-        
-         
-        $applyMargin = function($price) use ($margin) {
+        $productId = (int) Capsule::table('tblproducts')->insertGetId($productInsert);
+
+        $applyMargin = function ($price) use ($margin) {
             return round($price * (1 + $margin / 100), 2);
         };
-        
-         
+
         $currencies = Capsule::table('tblcurrencies')->get();
         foreach ($currencies as $curr) {
-             
-            $monthly = isset($periods['m']) ? $applyMargin($periods['m']['price']) : -1;
-            $quarterly = isset($periods['q']) ? $applyMargin($periods['q']['price']) : -1;
-            $semiannually = isset($periods['s']) ? $applyMargin($periods['s']['price']) : -1;
-            $annually = isset($periods['a']) ? $applyMargin($periods['a']['price']) : -1;
-            $biennially = isset($periods['b']) ? $applyMargin($periods['b']['price']) : -1;
-            $triennially = isset($periods['t']) ? $applyMargin($periods['t']['price']) : -1;
-            
-             
-            $msetup = isset($periods['m']) ? $applyMargin($periods['m']['setup']) : 0;
-            $qsetup = isset($periods['q']) ? $applyMargin($periods['q']['setup']) : 0;
-            $ssetup = isset($periods['s']) ? $applyMargin($periods['s']['setup']) : 0;
-            $asetup = isset($periods['a']) ? $applyMargin($periods['a']['setup']) : 0;
-            $bsetup = isset($periods['b']) ? $applyMargin($periods['b']['setup']) : 0;
-            $tsetup = isset($periods['t']) ? $applyMargin($periods['t']['setup']) : 0;
-            
-             
-             
-            
+            $currRate = ((float) ($curr->rate ?? 1.0)) > 0 ? (float) $curr->rate : 1.0;
+            $rateMult = ((int) $curr->id === $defaultCurrencyId) ? 1.0 : ($currRate / $defaultCurrencyRate);
+            $conv = function ($val) use ($rateMult) {
+                return round($val * $rateMult, 2);
+            };
+
+            $monthly = isset($periods['m']) ? $conv($applyMargin($periods['m']['price'])) : -1;
+            $quarterly = isset($periods['q']) ? $conv($applyMargin($periods['q']['price'])) : -1;
+            $semiannually = isset($periods['s']) ? $conv($applyMargin($periods['s']['price'])) : -1;
+            $annually = isset($periods['a']) ? $conv($applyMargin($periods['a']['price'])) : -1;
+            $biennially = isset($periods['b']) ? $conv($applyMargin($periods['b']['price'])) : -1;
+            $triennially = isset($periods['t']) ? $conv($applyMargin($periods['t']['price'])) : -1;
+
+            $msetup = isset($periods['m']) ? $conv($applyMargin($periods['m']['setup'])) : 0;
+            $qsetup = isset($periods['q']) ? $conv($applyMargin($periods['q']['setup'])) : 0;
+            $ssetup = isset($periods['s']) ? $conv($applyMargin($periods['s']['setup'])) : 0;
+            $asetup = isset($periods['a']) ? $conv($applyMargin($periods['a']['setup'])) : 0;
+            $bsetup = isset($periods['b']) ? $conv($applyMargin($periods['b']['setup'])) : 0;
+            $tsetup = isset($periods['t']) ? $conv($applyMargin($periods['t']['setup'])) : 0;
+
             Capsule::table('tblpricing')->insert([
                 'type' => 'product',
                 'currency' => $curr->id,
@@ -447,207 +566,457 @@ try {
                 'semiannually' => number_format($semiannually, 2, '.', ''),
                 'annually' => number_format($annually, 2, '.', ''),
                 'biennially' => number_format($biennially, 2, '.', ''),
-                'triennially' => number_format($triennially, 2, '.', '')
+                'triennially' => number_format($triennially, 2, '.', ''),
             ]);
         }
-        
-         
-        $configOptionCount = 0;
-        $configGroupId = null;
-        
-        if (isset($prod['config']['forms']) && is_array($prod['config']['forms']) && count($prod['config']['forms']) > 0) {
-             
-            $configGroupId = Capsule::table('tblproductconfiggroups')->insertGetId([
-                'name' => $productName . ' Options',
-                'description' => 'Configurable options for ' . $productName
-            ]);
-            
-             
-            Capsule::table('tblproductconfiglinks')->insert([
-                'gid' => $configGroupId,
-                'pid' => $productId
-            ]);
-            
-            foreach ($prod['config']['forms'] as $form) {
-                $fieldType = $form['type'] ?? '';
-                $fieldTitle = $form['title'] ?? '';
-                $fieldId = $form['id'] ?? '';
-                $metadata = $form['metadata'] ?? [];
-                $config = $form['config'] ?? [];
-                $items = $form['items'] ?? [];
-                
-                 
-                $supportedTypes = ['select', 'slider', 'qty'];
-                if (!in_array($fieldType, $supportedTypes) || empty($fieldTitle)) {
-                    continue;
-                }
-                
-                 
-                 
-                $optionType = 1;  
-                $qtyMinimum = 0;
-                $qtyMaximum = 0;
-                $includedQty = 0;  
-                
-                if ($fieldType === 'slider' || $fieldType === 'qty') {
-                    $optionType = 4;  
-                    $initialVal = intval($config['initialval'] ?? $config['minvalue'] ?? 0);
-                    $minVal = intval($config['minvalue'] ?? 0);
-                    $maxVal = intval($config['maxvalue'] ?? 100);
-                    
-                     
-                    if (!empty($config['dontchargedefault']) && $initialVal > 0) {
-                        $includedQty = $initialVal;
-                         
-                        $qtyMinimum = 0;
-                         
-                        $qtyMaximum = max(0, $maxVal - $includedQty);
-                    } else {
-                        $qtyMinimum = $minVal;
-                        $qtyMaximum = $maxVal;
-                    }
 
-                    $metaVar = $metadata['variable'] ?? '';
-                    if ($metaVar === 'ipamlimit') {
-                        $qtyMinimum = max(1, (int) $qtyMinimum);
-                    }
-                }
-                
-                 
-                $displayName = $fieldTitle;
-                if ($includedQty > 0) {
-                    $displayName = 'Additional ' . $fieldTitle;
-                }
-                
-                 
-                $configOptionCount++;
-                $optionId = Capsule::table('tblproductconfigoptions')->insertGetId([
+        $syncRes = wls_build_product_config_options($productId, $productName, $prod, $margin, $currencies, $defaultCurrencyId, $defaultCurrencyRate);
+
+        echo json_encode([
+            'status' => 'success',
+            'message' => "Ürün oluşturuldu: $productName (ID: $productId, Grup: $resolvedGroupName) - {$syncRes['count']} configurable option eklendi",
+            'product_id' => $productId,
+            'group_id' => $groupId,
+            'group_name' => $resolvedGroupName,
+            'location_code' => $locCode,
+            'config_options' => $syncRes['count'],
+            'config_group_id' => $syncRes['group_id'],
+        ]);
+        exit;
+    }
+
+    if ($action === 'sync_config_options') {
+        $whmcsId = (int) ($_POST['whmcs_id'] ?? 0);
+        $wlsId = wls_sanitize_api_segment($_POST['wls_id'] ?? '', true);
+        $margin = isset($_POST['margin']) && is_numeric($_POST['margin']) ? (float) $_POST['margin'] : 20.0;
+
+        if ($whmcsId <= 0 || $wlsId === '') {
+            throw new Exception('Geçersiz ürün ID');
+        }
+
+        $whmcsProd = Capsule::table('tblproducts')->where('id', $whmcsId)->where('servertype', 'WhiteLabelServices')->first();
+        if (!$whmcsProd) {
+            throw new Exception('WHMCS ürünü bulunamadı');
+        }
+
+        $productDetails = wls_api_call($apiBaseUrl . '/api/order/' . rawurlencode($wlsId), $token);
+        if (!isset($productDetails['product'])) {
+            throw new Exception("Ürün yapılandırması API'den alınamadı");
+        }
+
+        $currencies = Capsule::table('tblcurrencies')->get();
+        $syncRes = wls_build_product_config_options($whmcsId, (string) $whmcsProd->name, $productDetails['product'], $margin, $currencies, $defaultCurrencyId, $defaultCurrencyRate, true);
+
+        echo json_encode([
+            'status' => 'success',
+            'message' => "{$whmcsProd->name}: {$syncRes['count']} configurable option senkronize edildi.",
+            'config_options' => $syncRes['count'],
+            'config_group_id' => $syncRes['group_id'],
+        ]);
+        exit;
+    }
+
+    throw new Exception('Geçersiz işlem');
+} catch (Throwable $e) {
+    echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
+}
+
+function wls_build_product_config_options($productId, $productName, array $prod, $margin, $currencies, $defaultCurrencyId, $defaultCurrencyRate, $reuseExistingGroup = false) {
+    $forms = isset($prod['config']['forms']) && is_array($prod['config']['forms']) ? $prod['config']['forms'] : [];
+    if (empty($forms)) {
+        return ['count' => 0, 'group_id' => null];
+    }
+
+    $configGroupId = null;
+    if ($reuseExistingGroup) {
+        $existingLink = Capsule::table('tblproductconfiglinks')->where('pid', $productId)->first();
+        if ($existingLink) {
+            // Check if this config group is exclusively used by this product
+            $linkCount = Capsule::table('tblproductconfiglinks')->where('gid', $existingLink->gid)->count();
+            if ($linkCount === 1) {
+                $configGroupId = (int) $existingLink->gid;
+            }
+        }
+    }
+
+    if (!$configGroupId) {
+        $configGroupId = (int) Capsule::table('tblproductconfiggroups')->insertGetId([
+            'name' => $productName . ' Options',
+            'description' => 'Configurable options for ' . $productName,
+        ]);
+        Capsule::table('tblproductconfiglinks')->insert([
+            'gid' => $configGroupId,
+            'pid' => $productId,
+        ]);
+    }
+
+    // Map existing options by normalized optionname when reusing group (never delete options linked to active hosting!)
+    $existingOptionsByName = [];
+    if ($reuseExistingGroup) {
+        $existingOpts = Capsule::table('tblproductconfigoptions')->where('gid', $configGroupId)->get();
+        foreach ($existingOpts as $eo) {
+            $existingOptionsByName[strtolower(trim((string) $eo->optionname))] = $eo;
+        }
+    }
+
+    $supportedTypes = ['select', 'slider', 'qty', 'sliderinput'];
+    $configOptionCount = 0;
+
+    foreach ($forms as $form) {
+        $fieldType = (string) ($form['type'] ?? '');
+        $fieldTitle = trim((string) ($form['title'] ?? ''));
+        $metadata = isset($form['metadata']) && is_array($form['metadata']) ? $form['metadata'] : [];
+        $metaVar = strtolower(trim((string) ($metadata['variable'] ?? '')));
+        $config = isset($form['config']) && is_array($form['config']) ? $form['config'] : [];
+        $items = isset($form['items']) && is_array($form['items']) ? $form['items'] : [];
+
+        if (!in_array($fieldType, $supportedTypes, true) || $fieldTitle === '') {
+            continue;
+        }
+
+        // Special handling for IP Address (ipamlimit) when 1 IP is included free (dontchargedefault=1):
+        // Use WHMCS Dropdown (optiontype=1) so "1 IP Address (Included)" = $0.00, "2 IP Addresses" = 1x unit, etc.
+        $initialVal = (int) ($config['initialval'] ?? $config['minvalue'] ?? 0);
+        $minVal = (int) ($config['minvalue'] ?? 0);
+        $maxVal = (int) ($config['maxvalue'] ?? 100);
+        $isIncludedIpDropdown = ($metaVar === 'ipamlimit')
+            && in_array($fieldType, ['slider', 'qty', 'sliderinput'], true)
+            && !empty($config['dontchargedefault'])
+            && $initialVal >= 1
+            && $maxVal >= $initialVal
+            && ($maxVal - $initialVal) <= 20;
+
+        if ($isIncludedIpDropdown) {
+            $configOptionCount++;
+            $displayName = $fieldTitle; // "IP Address"
+            $normNew = strtolower(trim($displayName));
+            $normLegacy = strtolower('Additional ' . $fieldTitle);
+
+            $existingOpt = null;
+            if (isset($existingOptionsByName[$normNew])) {
+                $existingOpt = $existingOptionsByName[$normNew];
+            } elseif (isset($existingOptionsByName[$normLegacy])) {
+                $existingOpt = $existingOptionsByName[$normLegacy];
+            }
+
+            $wasQtyOption = ($existingOpt && (int) $existingOpt->optiontype === 4);
+
+            if ($existingOpt) {
+                $optionId = (int) $existingOpt->id;
+                Capsule::table('tblproductconfigoptions')
+                    ->where('id', $optionId)
+                    ->update([
+                        'optionname' => $displayName,
+                        'optiontype' => 1,
+                        'qtyminimum' => 0,
+                        'qtymaximum' => 0,
+                        'order' => $configOptionCount,
+                    ]);
+            } else {
+                $optionId = (int) Capsule::table('tblproductconfigoptions')->insertGetId([
                     'gid' => $configGroupId,
                     'optionname' => $displayName,
+                    'optiontype' => 1,
+                    'qtyminimum' => 0,
+                    'qtymaximum' => 0,
+                    'order' => $configOptionCount,
+                    'hidden' => 0,
+                ]);
+            }
+
+            $unitPrice = 0.0;
+            $unitSetup = 0.0;
+            if (!empty($items)) {
+                $firstItem = reset($items);
+                $unitPrice = (float) ($firstItem['unit_price'] ?? $firstItem['price'] ?? 0);
+                $unitSetup = (float) ($firstItem['setup'] ?? 0);
+            }
+            $sellingPrice = round($unitPrice * (1 + $margin / 100), 2);
+            $sellingSetup = round($unitSetup * (1 + $margin / 100), 2);
+
+            $existingSubs = Capsule::table('tblproductconfigoptionssub')
+                ->where('configid', $optionId)
+                ->orderBy('sortorder', 'asc')
+                ->orderBy('id', 'asc')
+                ->get()
+                ->all();
+
+            $existingSubsByCount = [];
+            $legacySingleSub = null;
+            foreach ($existingSubs as $es) {
+                if (preg_match('/^\s*(\d+)\b/', (string) $es->optionname, $m)) {
+                    $existingSubsByCount[(int) $m[1]] = $es;
+                } elseif ($legacySingleSub === null) {
+                    $legacySingleSub = $es;
+                }
+            }
+
+            $subIdByCount = [];
+            $sortOrder = 0;
+            for ($ipCount = max(1, $minVal); $ipCount <= $maxVal; $ipCount++) {
+                $sortOrder++;
+                $extraUnits = max(0, $ipCount - $initialVal);
+                $subLabel = ($ipCount <= $initialVal)
+                    ? ($ipCount . ' IP Address (Included)')
+                    : ($ipCount . ' IP Addresses');
+                $subPrice = round($extraUnits * $sellingPrice, 2);
+                $subSetup = $extraUnits > 0 ? round($extraUnits * $sellingSetup, 2) : 0.0;
+
+                if (isset($existingSubsByCount[$ipCount])) {
+                    $subId = (int) $existingSubsByCount[$ipCount]->id;
+                    Capsule::table('tblproductconfigoptionssub')
+                        ->where('id', $subId)
+                        ->update(['optionname' => $subLabel, 'sortorder' => $sortOrder, 'hidden' => 0]);
+                } elseif ($ipCount === $initialVal && $legacySingleSub !== null) {
+                    // Preserve existing sub ID for included 1-IP tier so existing tblhostingconfigoptions stay valid
+                    $subId = (int) $legacySingleSub->id;
+                    Capsule::table('tblproductconfigoptionssub')
+                        ->where('id', $subId)
+                        ->update(['optionname' => $subLabel, 'sortorder' => $sortOrder, 'hidden' => 0]);
+                    $legacySingleSub = null;
+                } else {
+                    $subId = (int) Capsule::table('tblproductconfigoptionssub')->insertGetId([
+                        'configid' => $optionId,
+                        'optionname' => $subLabel,
+                        'sortorder' => $sortOrder,
+                        'hidden' => 0,
+                    ]);
+                }
+
+                $subIdByCount[$ipCount] = $subId;
+                wls_upsert_configoption_pricing($subId, $subPrice, $subSetup, $currencies, $defaultCurrencyId, $defaultCurrencyRate);
+            }
+
+            // Migrate any existing tblhostingconfigoptions rows that used the old qty option
+            if ($wasQtyOption && !empty($subIdByCount)) {
+                $hostingRows = Capsule::table('tblhostingconfigoptions')->where('configid', $optionId)->get();
+                foreach ($hostingRows as $hr) {
+                    $oldQty = (int) ($hr->qty ?? 0);
+                    $targetCount = ($oldQty > 1) ? min($maxVal, $oldQty) : $initialVal;
+                    $targetSubId = $subIdByCount[$targetCount] ?? ($subIdByCount[$initialVal] ?? (int) $hr->optionid);
+                    Capsule::table('tblhostingconfigoptions')
+                        ->where('id', $hr->id)
+                        ->update(['optionid' => $targetSubId, 'qty' => 0]);
+                }
+            }
+            continue;
+        }
+
+        $optionType = 1; // Dropdown
+        $qtyMinimum = 0;
+        $qtyMaximum = 0;
+        $includedQty = 0;
+
+        if (in_array($fieldType, ['slider', 'qty', 'sliderinput'], true)) {
+            $optionType = 4; // Quantity
+
+            if (!empty($config['dontchargedefault']) && $initialVal > 0) {
+                $includedQty = $initialVal;
+                $qtyMinimum = 0;
+                $qtyMaximum = max(0, $maxVal - $includedQty);
+            } else {
+                $qtyMinimum = $minVal;
+                $qtyMaximum = $maxVal;
+            }
+        }
+
+        $displayName = $includedQty > 0 ? ('Additional ' . $fieldTitle) : $fieldTitle;
+        $configOptionCount++;
+        $normKey = strtolower(trim($displayName));
+
+        if (isset($existingOptionsByName[$normKey])) {
+            $optionId = (int) $existingOptionsByName[$normKey]->id;
+            Capsule::table('tblproductconfigoptions')
+                ->where('id', $optionId)
+                ->update([
                     'optiontype' => $optionType,
                     'qtyminimum' => $qtyMinimum,
                     'qtymaximum' => $qtyMaximum,
                     'order' => $configOptionCount,
-                    'hidden' => 0
                 ]);
-                
-                 
-                if ($fieldType === 'select') {
-                     
-                    $subOrder = 0;
-                    foreach ($items as $item) {
-                        $itemTitle = $item['title'] ?? '';
-                        if (empty($itemTitle)) continue;
-                        
-                        $subOrder++;
-                        $itemPrice = floatval($item['price'] ?? $item['unit_price'] ?? 0);
-                        $itemSetup = floatval($item['setup'] ?? 0);
-                        
-                         
-                        $sellingPrice = round($itemPrice * (1 + $margin / 100), 2);
-                        $sellingSetup = round($itemSetup * (1 + $margin / 100), 2);
-                        
-                        $subId = Capsule::table('tblproductconfigoptionssub')->insertGetId([
-                            'configid' => $optionId,
-                            'optionname' => $itemTitle,
-                            'sortorder' => $subOrder,
-                            'hidden' => 0
-                        ]);
-                        
-                         
-                        foreach ($currencies as $curr) {
-                            Capsule::table('tblpricing')->insert([
-                                'type' => 'configoptions',
-                                'currency' => $curr->id,
-                                'relid' => $subId,
-                                'msetupfee' => number_format($sellingSetup, 2, '.', ''),
-                                'qsetupfee' => number_format($sellingSetup, 2, '.', ''),
-                                'ssetupfee' => number_format($sellingSetup, 2, '.', ''),
-                                'asetupfee' => number_format($sellingSetup, 2, '.', ''),
-                                'bsetupfee' => number_format($sellingSetup, 2, '.', ''),
-                                'tsetupfee' => number_format($sellingSetup, 2, '.', ''),
-                                'monthly' => number_format($sellingPrice, 2, '.', ''),
-                                'quarterly' => number_format($sellingPrice * 3, 2, '.', ''),
-                                'semiannually' => number_format($sellingPrice * 6, 2, '.', ''),
-                                'annually' => number_format($sellingPrice * 12, 2, '.', ''),
-                                'biennially' => number_format($sellingPrice * 24, 2, '.', ''),
-                                'triennially' => number_format($sellingPrice * 36, 2, '.', '')
-                            ]);
-                        }
-                    }
-                } else {
-                     
-                    $unitPrice = 0;
-                    $unitSetup = 0;
-                    
-                    if (!empty($items)) {
-                        $firstItem = reset($items);
-                        $unitPrice = floatval($firstItem['unit_price'] ?? $firstItem['price'] ?? 0);
-                        $unitSetup = floatval($firstItem['setup'] ?? 0);
-                    }
-                    
-                     
-                    $sellingPrice = round($unitPrice * (1 + $margin / 100), 2);
-                    $sellingSetup = round($unitSetup * (1 + $margin / 100), 2);
-                    
-                    $subId = Capsule::table('tblproductconfigoptionssub')->insertGetId([
-                        'configid' => $optionId,
-                        'optionname' => $fieldTitle,
-                        'sortorder' => 1,
-                        'hidden' => 0
-                    ]);
-                    
-                     
-                    foreach ($currencies as $curr) {
-                        Capsule::table('tblpricing')->insert([
-                            'type' => 'configoptions',
-                            'currency' => $curr->id,
-                            'relid' => $subId,
-                            'msetupfee' => number_format($sellingSetup, 2, '.', ''),
-                            'qsetupfee' => number_format($sellingSetup, 2, '.', ''),
-                            'ssetupfee' => number_format($sellingSetup, 2, '.', ''),
-                            'asetupfee' => number_format($sellingSetup, 2, '.', ''),
-                            'bsetupfee' => number_format($sellingSetup, 2, '.', ''),
-                            'tsetupfee' => number_format($sellingSetup, 2, '.', ''),
-                            'monthly' => number_format($sellingPrice, 2, '.', ''),
-                            'quarterly' => number_format($sellingPrice, 2, '.', ''),
-                            'semiannually' => number_format($sellingPrice, 2, '.', ''),
-                            'annually' => number_format($sellingPrice, 2, '.', ''),
-                            'biennially' => number_format($sellingPrice, 2, '.', ''),
-                            'triennially' => number_format($sellingPrice, 2, '.', '')
-                        ]);
-                    }
-                }
+        } else {
+            $optionId = (int) Capsule::table('tblproductconfigoptions')->insertGetId([
+                'gid' => $configGroupId,
+                'optionname' => $displayName,
+                'optiontype' => $optionType,
+                'qtyminimum' => $qtyMinimum,
+                'qtymaximum' => $qtyMaximum,
+                'order' => $configOptionCount,
+                'hidden' => 0,
+            ]);
+        }
+
+        $existingSubsByName = [];
+        if ($reuseExistingGroup) {
+            $existingSubs = Capsule::table('tblproductconfigoptionssub')->where('configid', $optionId)->get();
+            foreach ($existingSubs as $es) {
+                $existingSubsByName[strtolower(trim((string) $es->optionname))] = $es;
             }
         }
-        
-        echo json_encode([
-            'status' => 'success', 
-            'message' => "Ürün oluşturuldu: $productName (ID: $productId) - $configOptionCount configurable option eklendi",
-            'product_id' => $productId,
-            'config_options' => $configOptionCount,
-            'config_group_id' => $configGroupId
-        ]);
+
+        if ($fieldType === 'select') {
+            $subOrder = 0;
+            foreach ($items as $item) {
+                $itemTitle = trim((string) ($item['title'] ?? ''));
+                if ($itemTitle === '') {
+                    continue;
+                }
+                $subOrder++;
+                $itemPrice = (float) ($item['price'] ?? $item['unit_price'] ?? 0);
+                $itemSetup = (float) ($item['setup'] ?? 0);
+                $sellingPrice = round($itemPrice * (1 + $margin / 100), 2);
+                $sellingSetup = round($itemSetup * (1 + $margin / 100), 2);
+
+                $subKey = strtolower($itemTitle);
+                if (isset($existingSubsByName[$subKey])) {
+                    $subId = (int) $existingSubsByName[$subKey]->id;
+                    Capsule::table('tblproductconfigoptionssub')->where('id', $subId)->update(['sortorder' => $subOrder, 'hidden' => 0]);
+                } else {
+                    $subId = (int) Capsule::table('tblproductconfigoptionssub')->insertGetId([
+                        'configid' => $optionId,
+                        'optionname' => $itemTitle,
+                        'sortorder' => $subOrder,
+                        'hidden' => 0,
+                    ]);
+                }
+                wls_upsert_configoption_pricing($subId, $sellingPrice, $sellingSetup, $currencies, $defaultCurrencyId, $defaultCurrencyRate);
+            }
+        } else {
+            $unitPrice = 0.0;
+            $unitSetup = 0.0;
+            if (!empty($items)) {
+                $firstItem = reset($items);
+                $unitPrice = (float) ($firstItem['unit_price'] ?? $firstItem['price'] ?? 0);
+                $unitSetup = (float) ($firstItem['setup'] ?? 0);
+            }
+            $sellingPrice = round($unitPrice * (1 + $margin / 100), 2);
+            $sellingSetup = round($unitSetup * (1 + $margin / 100), 2);
+
+            $subKey = strtolower($fieldTitle);
+            if (isset($existingSubsByName[$subKey])) {
+                $subId = (int) $existingSubsByName[$subKey]->id;
+            } elseif (!empty($existingSubsByName)) {
+                $firstSub = reset($existingSubsByName);
+                $subId = (int) $firstSub->id;
+            } else {
+                $subId = (int) Capsule::table('tblproductconfigoptionssub')->insertGetId([
+                    'configid' => $optionId,
+                    'optionname' => $fieldTitle,
+                    'sortorder' => 1,
+                    'hidden' => 0,
+                ]);
+            }
+            wls_upsert_configoption_pricing($subId, $sellingPrice, $sellingSetup, $currencies, $defaultCurrencyId, $defaultCurrencyRate);
+        }
     }
 
-} catch (Exception $e) {
-    echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
+    return ['count' => $configOptionCount, 'group_id' => $configGroupId];
+}
+
+function wls_upsert_configoption_pricing($subId, $sellingPrice, $sellingSetup, $currencies, $defaultCurrencyId, $defaultCurrencyRate) {
+    foreach ($currencies as $curr) {
+        $currRate = ((float) ($curr->rate ?? 1.0)) > 0 ? (float) $curr->rate : 1.0;
+        $rateMult = ((int) $curr->id === $defaultCurrencyId) ? 1.0 : ($currRate / $defaultCurrencyRate);
+        $cPrice = round($sellingPrice * $rateMult, 2);
+        $cSetup = round($sellingSetup * $rateMult, 2);
+
+        $row = [
+            'msetupfee' => number_format($cSetup, 2, '.', ''),
+            'qsetupfee' => number_format($cSetup, 2, '.', ''),
+            'ssetupfee' => number_format($cSetup, 2, '.', ''),
+            'asetupfee' => number_format($cSetup, 2, '.', ''),
+            'bsetupfee' => number_format($cSetup, 2, '.', ''),
+            'tsetupfee' => number_format($cSetup, 2, '.', ''),
+            'monthly' => number_format($cPrice, 2, '.', ''),
+            'quarterly' => number_format(round($cPrice * 3, 2), 2, '.', ''),
+            'semiannually' => number_format(round($cPrice * 6, 2), 2, '.', ''),
+            'annually' => number_format(round($cPrice * 12, 2), 2, '.', ''),
+            'biennially' => number_format(round($cPrice * 24, 2), 2, '.', ''),
+            'triennially' => number_format(round($cPrice * 36, 2), 2, '.', ''),
+        ];
+
+        $exists = Capsule::table('tblpricing')
+            ->where('type', 'configoptions')
+            ->where('currency', $curr->id)
+            ->where('relid', $subId)
+            ->exists();
+
+        if ($exists) {
+            Capsule::table('tblpricing')
+                ->where('type', 'configoptions')
+                ->where('currency', $curr->id)
+                ->where('relid', $subId)
+                ->update($row);
+        } else {
+            Capsule::table('tblpricing')->insert(array_merge([
+                'type' => 'configoptions',
+                'currency' => $curr->id,
+                'relid' => $subId,
+            ], $row));
+        }
+    }
+}
+
+function wls_seed_product_group_translations($groupId, $nameEn, $nameTr, $headlineEn, $headlineTr) {
+    try {
+        if ($groupId <= 0 || !Capsule::schema()->hasTable('tbldynamic_translations')) {
+            return;
+        }
+        $now = date('Y-m-d H:i:s');
+        $entries = [
+            ['product_group.{id}.name', 'english', $nameEn],
+            ['product_group.{id}.name', 'turkish', $nameTr],
+            ['product_group.{id}.headline', 'english', $headlineEn],
+            ['product_group.{id}.headline', 'turkish', $headlineTr],
+        ];
+        foreach ($entries as $entry) {
+            list($relType, $langName, $text) = $entry;
+            if ($text === '') {
+                continue;
+            }
+            $exists = Capsule::table('tbldynamic_translations')
+                ->where('related_type', $relType)
+                ->where('related_id', $groupId)
+                ->where('language', $langName)
+                ->exists();
+            if (!$exists) {
+                Capsule::table('tbldynamic_translations')->insert([
+                    'related_type' => $relType,
+                    'related_id' => $groupId,
+                    'language' => $langName,
+                    'translation' => $text,
+                    'input_type' => 'text',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
+        }
+    } catch (Throwable $e) {
+    }
 }
 
 function wls_api_call($url, $token) {
     $ch = curl_init();
     curl_setopt($ch, CURLOPT_URL, $url);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Authorization: Bearer ' . $token, 'Accept: application/json']);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+    WlsTelemetry::applyCurlHeaders($ch, ['Authorization: Bearer ' . $token, 'Accept: application/json'], 'admin_pricing');
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
     curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-    
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
+
     $response = curl_exec($ch);
+    $errno = curl_errno($ch);
+    $error = curl_error($ch);
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
 
-    if ($httpCode >= 400) throw new Exception("API Error ($httpCode)");
+    if ($errno) {
+        throw new Exception("API connection failed: $error");
+    }
+    if ($httpCode >= 400) {
+        throw new Exception("API Error ($httpCode)");
+    }
 
     return json_decode($response, true) ?: [];
 }

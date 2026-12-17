@@ -12,7 +12,6 @@ if ($whmcsRoot === null || !is_file($whmcsRoot . DIRECTORY_SEPARATOR . 'init.php
 }
 $initPath = $whmcsRoot . DIRECTORY_SEPARATOR . 'init.php';
 
-define('ADMINAREA', true);
 require $initPath;
 
 use WHMCS\Database\Capsule;
@@ -26,10 +25,7 @@ if (file_exists($modulePath) && !function_exists('WhiteLabelServices_MetaData'))
     require_once $modulePath;
 }
 
-$lang = $_GET['lang'] ?? $_COOKIE['wls_lang'] ?? 'en';
-if (isset($_GET['lang'])) {
-    setcookie('wls_lang', $lang, time() + 86400 * 365, '/');
-}
+$lang = wls_resolve_lang(true);
 
 $t = [
     'tickets' => $lang === 'tr' ? 'Destek Talepleri' : 'Support Tickets',
@@ -190,7 +186,7 @@ $extraStyles = '
 ';
 ?>
 <!DOCTYPE html>
-<html lang="<?= $lang ?>">
+<html lang="<?= wls_e($lang) ?>">
 <head>
     <?php wls_render_head('WLS ' . $t['tickets'], $extraStyles); ?>
 </head>
@@ -287,6 +283,7 @@ $extraStyles = '
 <script>
 var activeId = null;
 var activeStatus = null;
+var initialDeepLinkId = (typeof URLSearchParams !== 'undefined') ? (new URLSearchParams(window.location.search).get('id') || '') : '';
 var lang = <?= json_encode($t) ?>;
 
 $(function() { 
@@ -307,26 +304,43 @@ function loadTickets() {
             var h = "";
             d.data.tickets.forEach(function(t) {
                 var statusClass = t.status == "Closed" ? "status-closed" : (t.status == "Open" ? "status-open" : "status-answered");
-                h += '<div class="ticket-item" data-status="'+t.status+'" onclick="viewTicket('+(t.ticket_number)+',this, \''+t.status+'\')">';
-                h += '<div class="ticket-id">#'+t.ticket_number+'</div>';
-                h += '<div class="ticket-subject">'+t.subject+'</div>';
+                h += '<div class="ticket-item" data-ticket-id="'+wlsEsc(t.ticket_number)+'" data-status="'+wlsEsc(t.status)+'">';
+                h += '<div class="ticket-id">#'+wlsEsc(t.ticket_number)+'</div>';
+                h += '<div class="ticket-subject">'+wlsEsc(t.subject)+'</div>';
                 h += '<div class="ticket-meta">';
-                h += '<span class="ticket-status '+statusClass+'">'+t.status+'</span>';
-                h += '<span style="color:#64748b;font-size:0.7rem;">'+t.deptname+'</span>';
+                h += '<span class="ticket-status '+statusClass+'">'+wlsEsc(t.status)+'</span>';
+                h += '<span style="color:#64748b;font-size:0.7rem;">'+wlsEsc(t.deptname)+'</span>';
                 h += '</div></div>';
             });
             $("#ticketList").html(h);
+            $("#ticketList").off("click", ".ticket-item").on("click", ".ticket-item", function() {
+                viewTicket($(this).attr("data-ticket-id"), this, $(this).attr("data-status"));
+            });
+            if (initialDeepLinkId) {
+                var targetId = initialDeepLinkId;
+                initialDeepLinkId = '';
+                var $match = $("#ticketList .ticket-item").filter(function() {
+                    return String($(this).attr("data-ticket-id")) === String(targetId);
+                }).first();
+                if ($match.length) {
+                    viewTicket($match.attr("data-ticket-id"), $match[0], $match.attr("data-status"));
+                } else {
+                    viewTicket(targetId, null, "");
+                }
+            }
         } else {
-            $("#ticketList").html('<div class="empty-state" style="padding:40px;"><i class="fas fa-inbox"></i><p>' + lang.no_tickets + '</p></div>');
+            $("#ticketList").html('<div class="empty-state" style="padding:40px;"><i class="fas fa-inbox"></i><p>' + wlsEsc(lang.no_tickets) + '</p></div>');
         }
-    }, "json");
+    }, "json").fail(function() {
+        $("#ticketList").html('<div class="empty-state" style="padding:40px;color:#f87171;"><i class="fas fa-exclamation-triangle"></i><p>Error loading tickets</p></div>');
+    });
 }
 
 function loadDepts() {
     $.post("ajax/tickets.php", {action:"departments"}, function(d) {
         if(d.status=="success" && d.data.departments) {
             var h = "";
-            d.data.departments.forEach(function(x) { h += '<option value="'+x.id+'">'+x.name+'</option>'; });
+            d.data.departments.forEach(function(x) { h += '<option value="'+wlsEsc(x.id)+'">'+wlsEsc(x.name)+'</option>'; });
             $("#newDept").html(h);
         }
     }, "json");
@@ -366,23 +380,31 @@ function viewTicket(id, el, status) {
             var t = d.data.ticket;
             var statusClass = t.status == "Closed" ? "status-closed" : (t.status == "Open" ? "status-open" : "status-answered");
             
-            $("#chatHeader h3").html('<i class="fas fa-ticket-alt"></i> #'+t.ticket_number+' - '+t.subject);
-            $("#chatStatus").attr("class", "ticket-status " + statusClass).text(t.status);
+            $("#chatHeader h3").html('<i class="fas fa-ticket-alt"></i> #'+wlsEsc(t.ticket_number)+' - '+wlsEsc(t.subject));
+            $("#chatStatus").attr("class", "ticket-status " + statusClass).text(t.status || '');
             
-            var h = '<div class="message message-original"><div class="message-content">'+t.body.replace(/\n/g,"<br>")+'</div><div class="message-meta"><i class="fas fa-user"></i> '+lang.original_message+' • '+t.date+'</div></div>';
+            var safeBody = wlsEsc(t.body || '').replace(/\n/g,"<br>");
+            var h = '<div class="message message-original"><div class="message-content">'+safeBody+'</div><div class="message-meta"><i class="fas fa-user"></i> '+wlsEsc(lang.original_message)+' • '+wlsEsc(t.date)+'</div></div>';
             
             if(d.data.replies) d.data.replies.forEach(function(r) {
                 var msgClass = r.type=="Admin" ? "message-admin" : "message-client";
                 var icon = r.type=="Admin" ? "fas fa-headset" : "fas fa-user";
-                h += '<div class="message '+msgClass+'"><div class="message-content">'+r.body.replace(/\n/g,"<br>")+'</div><div class="message-meta"><i class="'+icon+'"></i> '+r.name+' • '+r.date+'</div></div>';
+                var safeReply = wlsEsc(r.body || '').replace(/\n/g,"<br>");
+                h += '<div class="message '+msgClass+'"><div class="message-content">'+safeReply+'</div><div class="message-meta"><i class="'+icon+'"></i> '+wlsEsc(r.name)+' • '+wlsEsc(r.date)+'</div></div>';
             });
             
             $("#chatMessages").html(h);
             $("#chatMessages").scrollTop($("#chatMessages")[0].scrollHeight);
             
+            activeStatus = t.status || activeStatus;
             if(t.status === "Closed") {
                 $("#replyArea").hide();
                 $("#closedNotice").show();
+                $("#closeTicketBtn").hide();
+            } else {
+                $("#replyArea").show();
+                $("#closedNotice").hide();
+                $("#closeTicketBtn").show();
             }
         } else {
             $("#chatMessages").html('<div style="text-align:center;padding:40px;color:#f87171;"><i class="fas fa-exclamation-triangle fa-2x"></i><p style="margin-top:15px;">Error loading ticket</p></div>');
@@ -406,9 +428,12 @@ function sendReply() {
             $("#replyMessage").val(""); 
             viewTicket(activeId, $(".ticket-item.active"), activeStatus); 
         } else {
-            alert(d.message);
+            alert(d.message || "Error");
         }
-    }, "json");
+    }, "json").fail(function() {
+        btn.prop("disabled", false).html('<i class="fas fa-paper-plane"></i> ' + lang.send);
+        alert("Connection error");
+    });
 }
 
 function createTicket() {
@@ -423,9 +448,11 @@ function createTicket() {
             $("#newSubj, #newMsg").val("");
             loadTickets(); 
         } else {
-            alert(d.message);
+            alert(d.message || "Error");
         }
-    }, "json");
+    }, "json").fail(function() {
+        alert("Connection error");
+    });
 }
 
 function closeTicket() {
@@ -444,10 +471,13 @@ function closeTicket() {
             $("#chatStatus").attr("class", "ticket-status status-closed").text("Closed");
             loadTickets();
         } else {
-            alert(d.message);
+            alert(d.message || "Error");
             btn.prop("disabled", false).html('<i class="fas fa-times-circle"></i> ' + lang.close_ticket);
         }
-    }, "json");
+    }, "json").fail(function() {
+        btn.prop("disabled", false).html('<i class="fas fa-times-circle"></i> ' + lang.close_ticket);
+        alert("Connection error");
+    });
 }
 
 $(document).keyup(function(e) { if(e.key === "Escape") closeNewTicketModal(); });

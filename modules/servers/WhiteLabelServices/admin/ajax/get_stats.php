@@ -1,10 +1,7 @@
 <?php
- 
 
+header('Content-Type: application/json; charset=utf-8');
 
-
-
- 
 if (empty($_SERVER['HTTP_X_REQUESTED_WITH']) || strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) !== 'xmlhttprequest') {
     http_response_code(403);
     die(json_encode(['status' => 'error', 'message' => 'Direct access not allowed']));
@@ -16,31 +13,23 @@ $whmcsRoot = wls_find_whmcs_root_dir(__DIR__);
 $initPath = $whmcsRoot ? ($whmcsRoot . DIRECTORY_SEPARATOR . 'init.php') : '';
 
 if ($whmcsRoot === null || !is_file($initPath)) {
+    http_response_code(500);
     die(json_encode(['status' => 'error', 'message' => 'WHMCS not found']));
 }
 
- 
 require $initPath;
 
 use WHMCS\Database\Capsule;
 
- 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
-if (empty($_SESSION['adminid'])) {
-    die(json_encode(['status' => 'error', 'message' => 'Unauthorized']));
-}
+wls_require_admin(true);
 
 require_once dirname(dirname(__DIR__)) . '/lib/TokenManager.php';
-
-header('Content-Type: application/json');
 
 try {
     $server = Capsule::table('tblservers')
         ->where('type', 'WhiteLabelServices')
-        ->where('active', 1)
+        ->where('disabled', 0)
+        ->orderBy('active', 'desc')
         ->first();
 
     if (!$server) {
@@ -61,7 +50,6 @@ try {
 
     $apiBaseUrl = WLSTokenManager::getApiBaseUrl();
 
-     
     $whmcsActive = Capsule::table('tblhosting')
         ->join('tblproducts', 'tblhosting.packageid', '=', 'tblproducts.id')
         ->where('tblproducts.servertype', 'WhiteLabelServices')
@@ -74,38 +62,37 @@ try {
     $currency = 'USD';
     $pendingTickets = 0;
 
-     
     try {
         $balanceData = wls_api_call($apiBaseUrl . '/api/balance', $token);
         if (isset($balanceData['details'])) {
-            $credit = number_format((float)($balanceData['details']['acc_credit'] ?? 0), 2);
-            $debt = number_format((float)($balanceData['details']['acc_balance'] ?? 0), 2);
+            $credit = number_format((float) ($balanceData['details']['acc_credit'] ?? 0), 2);
+            $debt = number_format((float) ($balanceData['details']['acc_balance'] ?? 0), 2);
             $currency = $balanceData['details']['currency'] ?? 'USD';
         }
-    } catch (Exception $e) {}
+    } catch (Throwable $e) {
+    }
 
-     
     try {
         $servicesData = wls_api_call($apiBaseUrl . '/api/service', $token);
-        if (isset($servicesData['services'])) {
+        if (isset($servicesData['services']) && is_array($servicesData['services'])) {
             foreach ($servicesData['services'] as $svc) {
                 if (isset($svc['status']) && $svc['status'] == 'Active') $wlsActive++;
             }
         }
-    } catch (Exception $e) {}
+    } catch (Throwable $e) {
+    }
 
-     
     try {
         $ticketsData = wls_api_call($apiBaseUrl . '/api/tickets', $token);
-        if (isset($ticketsData['tickets'])) {
+        if (isset($ticketsData['tickets']) && is_array($ticketsData['tickets'])) {
             foreach ($ticketsData['tickets'] as $ticket) {
                 if (isset($ticket['status']) && $ticket['status'] != 'Closed') $pendingTickets++;
             }
         }
-    } catch (Exception $e) {}
+    } catch (Throwable $e) {
+    }
 
-     
-    $endpointUrl = 'https://' . $server->hostname;
+    $endpointUrl = 'https://' . preg_replace('#^https?://#i', '', rtrim((string) $server->hostname, '/'));
 
     echo json_encode([
         'status' => 'success',
@@ -117,7 +104,7 @@ try {
         'endpoint_url' => $endpointUrl
     ]);
 
-} catch (Exception $e) {
+} catch (Throwable $e) {
     echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
 }
 
@@ -125,18 +112,24 @@ function wls_api_call($url, $token) {
     $ch = curl_init();
     curl_setopt($ch, CURLOPT_URL, $url);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
+    WlsTelemetry::applyCurlHeaders($ch, [
         'Authorization: Bearer ' . $token,
         'Accept: application/json'
-    ]);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+    ], 'admin_stats');
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
     curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-    
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
+
     $response = curl_exec($ch);
+    $errno = curl_errno($ch);
+    $error = curl_error($ch);
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
 
+    if ($errno) {
+        throw new Exception("API connection failed: $error");
+    }
     if ($httpCode >= 400) {
         throw new Exception("API Error ($httpCode)");
     }

@@ -11,7 +11,6 @@ if ($whmcsRoot === null || !is_file($whmcsRoot . DIRECTORY_SEPARATOR . 'init.php
 }
 $initPath = $whmcsRoot . DIRECTORY_SEPARATOR . 'init.php';
 
-define('ADMINAREA', true);
 require $initPath;
 
 use WHMCS\Database\Capsule;
@@ -21,24 +20,9 @@ wls_redirect_if_not_admin_session('client_home');
 require_once __DIR__ . '/includes/layout.php';
 require_once dirname(__DIR__) . '/lib/TokenManager.php';
 
-$lang = isset($_GET['lang']) ? $_GET['lang'] : (isset($_COOKIE['wls_lang']) ? $_COOKIE['wls_lang'] : 'en');
-if (isset($_GET['lang'])) {
-    setcookie('wls_lang', $lang, time() + 86400 * 365, '/');
-}
+$lang = wls_resolve_lang(true);
 
-$adminBase = '../../../../admin';
-
- 
-$wlsTriggerAjaxUrl = '';
-if (!empty($_SERVER['HTTP_HOST'])) {
-    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-        || (isset($_SERVER['SERVER_PORT']) && (string) $_SERVER['SERVER_PORT'] === '443')
-        || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string) $_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https');
-    $scheme = $https ? 'https' : 'http';
-    $scriptDir = dirname($_SERVER['SCRIPT_NAME'] ?? '');
-    $scriptDir = str_replace('\\', '/', $scriptDir);
-    $wlsTriggerAjaxUrl = $scheme . '://' . $_SERVER['HTTP_HOST'] . rtrim($scriptDir, '/') . '/ajax/trigger_stuck_service.php';
-}
+$adminBase = wls_get_admin_base_url();
 
 $rows = [];
 
@@ -193,7 +177,7 @@ $extraStyles = '
     </main>
     <script>
     (function() {
-        var ajaxUrl = <?= json_encode($wlsTriggerAjaxUrl !== '' ? $wlsTriggerAjaxUrl : 'ajax/trigger_stuck_service.php', JSON_UNESCAPED_SLASHES) ?>;
+        var ajaxUrl = 'ajax/trigger_stuck_service.php';
         document.querySelectorAll('tr[data-sid]').forEach(function(tr) {
             tr.querySelectorAll('.js-wls-trigger').forEach(function(btn) {
                 btn.addEventListener('click', function() {
@@ -201,12 +185,17 @@ $extraStyles = '
                     var action = btn.getAttribute('data-action');
                     var msg = tr.querySelector('.js-wls-msg');
                     btn.disabled = true;
-                    msg.textContent = <?= json_encode($t['working']) ?>;
+                    msg.textContent = <?= json_encode($t['working'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
                     fetch(ajaxUrl, {
                         method: 'POST',
                         credentials: 'same-origin',
-                        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' },
-                        body: 'service_id=' + encodeURIComponent(sid) + '&action=' + encodeURIComponent(action)
+                        headers: {
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'X-CSRF-Token': window.WLS_CSRF_TOKEN || '',
+                            'Content-Type': 'application/x-www-form-urlencoded',
+                            'Accept': 'application/json'
+                        },
+                        body: 'service_id=' + encodeURIComponent(sid) + '&action=' + encodeURIComponent(action) + '&token=' + encodeURIComponent(window.WLS_CSRF_TOKEN || '')
                     }).then(function(r) {
                         return r.text().then(function(text) {
                             var data = null;
