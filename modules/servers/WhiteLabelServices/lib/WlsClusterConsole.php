@@ -29,6 +29,140 @@ class WlsClusterConsole {
         return rtrim($endpoint, '/');
     }
 
+    public static function sanitizeHostname($raw) {
+        $val = trim((string) $raw);
+        if ($val === '') {
+            return '';
+        }
+        $val = preg_replace('~^(?:https?|wss?)://~i', '', $val);
+        $val = preg_replace('~[/?#].*$~', '', $val);
+        $val = preg_replace('~:\d+$~', '', $val);
+        $val = strtolower(trim($val, " \t\n\r\0\x0B."));
+        if ($val === '' || strlen($val) > 253) {
+            return '';
+        }
+        if (!preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/', $val)) {
+            return '';
+        }
+        return $val;
+    }
+
+    public static function getConsoleCustomDomain() {
+        try {
+            if (Capsule::schema()->hasTable('mod_wls_settings')) {
+                $custom = Capsule::table('mod_wls_settings')
+                    ->where('setting_key', 'console_custom_domain')
+                    ->value('setting_value');
+                return self::sanitizeHostname($custom);
+            }
+        } catch (Throwable $e) {
+        }
+        return '';
+    }
+
+    public static function getConsoleWsHost() {
+        $custom = self::getConsoleCustomDomain();
+        if ($custom !== '') {
+            return $custom;
+        }
+        $parsed = parse_url(self::getConfigEndpoint(), PHP_URL_HOST);
+        return is_string($parsed) && $parsed !== '' ? strtolower($parsed) : 'whmcs.whitelabelservices.us';
+    }
+
+    public static function createVncTunnelSession(array $session) {
+        $apiHost = trim((string) ($session['pve_host'] ?? ''));
+        $apiPort = (int) ($session['pve_port'] ?? 443);
+        $node = trim((string) ($session['node'] ?? ''));
+        $vmid = (int) ($session['vmid'] ?? 0);
+        $vmType = (isset($session['vm_type']) && strtolower((string) $session['vm_type']) === 'lxc') ? 'lxc' : 'qemu';
+        $pveTicket = (string) ($session['pve_ticket'] ?? '');
+        $pveCsrf = (string) ($session['pve_csrf'] ?? '');
+        $clusterId = trim((string) ($session['cluster_id'] ?? ''));
+
+        if ($apiHost === '' || $node === '' || $vmid <= 0 || $pveTicket === '' || $clusterId === '') {
+            return ['ok' => false, 'error' => 'Incomplete console session parameters'];
+        }
+
+        // Step 1: Request WebSocket VNC proxy ticket from Proxmox cluster
+        $proxyPath = '/api2/json/nodes/' . rawurlencode($node) . '/' . $vmType . '/' . $vmid . '/vncproxy';
+        $proxyResp = WhiteLabelServices_pveApiRequest($apiHost, $apiPort, 'POST', $proxyPath, [
+            'body' => 'websocket=1',
+            'content_type' => 'application/x-www-form-urlencoded',
+            'cookie' => $pveTicket,
+            'csrf' => $pveCsrf,
+            'timeout' => 12,
+            'connect_timeout' => 5,
+        ]);
+
+        $vncPort = (int) ($proxyResp['body']['data']['port'] ?? 0);
+        $vncTicket = (string) ($proxyResp['body']['data']['ticket'] ?? '');
+        if (!$proxyResp['ok'] || $vncPort < 5900 || $vncTicket === '') {
+            return [
+                'ok' => false,
+                'error' => 'Proxmox vncproxy failed (HTTP ' . ($proxyResp['http_code'] ?? 0) . ')',
+            ];
+        }
+
+        // Step 2: Seal session into a 90s Worker-encrypted token via central Cloudflare Worker
+        $sessionEndpoint = self::getConfigEndpoint() . '/v1/console/session';
+        $ch = curl_init($sessionEndpoint);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
+            'cluster_id' => $clusterId,
+            'node' => $node,
+            'vmid' => (string) $vmid,
+            'vm_type' => $vmType,
+            'vnc_port' => $vncPort,
+            'vnc_ticket' => $vncTicket,
+            'pve_ticket' => $pveTicket,
+        ]));
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+        WlsTelemetry::applyCurlHeaders($ch, [
+            'Content-Type: application/json',
+            'Accept: application/json',
+        ], 'console_ws_session');
+
+        $raw = curl_exec($ch);
+        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
+        curl_close($ch);
+
+        if ($raw === false || $httpCode !== 200) {
+            return [
+                'ok' => false,
+                'error' => 'Console tunnel broker failed (HTTP ' . $httpCode . ($curlErr ? ' ' . $curlErr : '') . ')',
+            ];
+        }
+
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded) || empty($decoded['ok']) || empty($decoded['token'])) {
+            return [
+                'ok' => false,
+                'error' => 'Invalid console tunnel token response: ' . (string) ($decoded['error'] ?? 'unknown'),
+            ];
+        }
+
+        $customDomain = self::getConsoleCustomDomain();
+        $wsHost = self::getConsoleWsHost();
+        $wsPath = (isset($decoded['ws_path']) && is_string($decoded['ws_path']) && $decoded['ws_path'] !== '')
+            ? '/' . ltrim($decoded['ws_path'], '/')
+            : '/v1/console/ws';
+
+        return [
+            'ok' => true,
+            'ws_url' => 'wss://' . $wsHost . $wsPath . '?token=' . rawurlencode((string) $decoded['token']),
+            'ws_host' => $wsHost,
+            'custom_domain_active' => ($customDomain !== ''),
+            'vnc_ticket' => $vncTicket,
+            'expires_in' => (int) ($decoded['expires_in'] ?? 90),
+            'vm_type' => $vmType,
+        ];
+    }
+
     public static function getDefaultFallbackClusters() {
         return [
             [
@@ -380,6 +514,7 @@ class WlsClusterConsole {
         $ticket = null;
         $csrf = '';
         $node = null;
+        $vmType = 'qemu';
         $pveUser = '';
 
         foreach ($clusters as $cluster) {
@@ -429,9 +564,13 @@ class WlsClusterConsole {
                 }
 
                 $foundNode = null;
+                $foundType = 'qemu';
                 foreach ($resources['body']['data'] as $item) {
                     if (is_array($item) && (int) ($item['vmid'] ?? 0) === $vmid) {
                         $foundNode = (string) ($item['node'] ?? '');
+                        if (isset($item['type']) && strtolower((string) $item['type']) === 'lxc') {
+                            $foundType = 'lxc';
+                        }
                         break;
                     }
                 }
@@ -441,6 +580,7 @@ class WlsClusterConsole {
                     $ticket = $candidateTicket;
                     $csrf = $candidateCsrf;
                     $node = $foundNode;
+                    $vmType = $foundType;
                     $pveUser = $creds['username'];
                     break 2;
                 }
@@ -493,6 +633,7 @@ class WlsClusterConsole {
             'pve_port' => $apiPort,
             'node' => $node,
             'vmid' => $vmid,
+            'vm_type' => $vmType,
             'pve_ticket' => $ticket,
             'pve_csrf' => $csrf,
             'redirect_url' => $redirectUrl,

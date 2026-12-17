@@ -2256,24 +2256,289 @@ function WhiteLabelServices_renderConsolePage(array $params) {
     header('Pragma: no-cache');
     header('Referrer-Policy: no-referrer');
     header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: SAMEORIGIN');
 
     $session = WhiteLabelServices_prepareVmConsole($params);
 
     if (isset($session['error'])) {
         header('Content-Type: text/html; charset=utf-8');
         echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Console</title></head><body style="font-family:sans-serif;padding:2rem;background:#0f172a;color:#e2e8f0;">'
-            . '<h2>Console unavailable</h2><p>' . htmlspecialchars((string) $session['error'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p></body></html>';
+            . '<h2>Console unavailable</h2><p>' . htmlspecialchars((string) $session['error'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>'
+            . '<p><button onclick="location.reload()" style="padding:8px 16px;border-radius:6px;border:0;background:#3b82f6;color:#fff;cursor:pointer;">Retry</button></p>'
+            . '</body></html>';
         exit;
     }
 
-    if (empty($session['redirect_url'])) {
+    // Prefer white-label local noVNC + Cloudflare Worker WebSocket tunnel (or reseller's optional CNAME)
+    $tunnel = WlsClusterConsole::createVncTunnelSession($session);
+    if (empty($tunnel['ok']) || empty($tunnel['ws_url'])) {
+        if (function_exists('WLS_debugLog')) {
+            WLS_debugLog('Console WS tunnel fallback triggered: ' . (string) ($tunnel['error'] ?? 'unknown'));
+        }
+        if (!empty($session['redirect_url'])) {
+            header('Location: ' . $session['redirect_url'], true, 302);
+            exit;
+        }
         header('Content-Type: text/html; charset=utf-8');
         echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Console</title></head><body style="font-family:sans-serif;padding:2rem;background:#0f172a;color:#e2e8f0;">'
-            . '<h2>Console unavailable</h2><p>Console redirect URL is not configured.</p></body></html>';
+            . '<h2>Console unavailable</h2><p>' . htmlspecialchars((string) ($tunnel['error'] ?? 'Unable to establish console session'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>'
+            . '<p><button onclick="location.reload()" style="padding:8px 16px;border-radius:6px;border:0;background:#3b82f6;color:#fff;cursor:pointer;">Retry</button></p>'
+            . '</body></html>';
         exit;
     }
 
-    header('Location: ' . $session['redirect_url'], true, 302);
+    // Resolve WHMCS base path so noVNC assets work in root or subfolder WHMCS installs
+    $basePath = '';
+    try {
+        $sysUrl = Capsule::table('tblconfiguration')->where('setting', 'SystemURL')->value('value');
+        if (is_string($sysUrl) && $sysUrl !== '') {
+            $parsedPath = parse_url($sysUrl, PHP_URL_PATH);
+            if (is_string($parsedPath)) {
+                $basePath = rtrim($parsedPath, '/');
+            }
+        }
+    } catch (Throwable $e) {
+    }
+    $novncRfbUrl = $basePath . '/modules/servers/WhiteLabelServices/assets/novnc/core/rfb.js';
+
+    $langBundle = class_exists('WlsLang') ? WlsLang::loadClientStrings($params) : ['language' => 'english', 'strings' => []];
+    $activeLang = (string) ($langBundle['language'] ?? 'english');
+    $isTr = ($activeLang === 'turkish');
+
+    $serverLabel = trim((string) ($params['domain'] ?? ''));
+    if ($serverLabel === '') {
+        $serverLabel = 'Server #' . (int) ($params['serviceid'] ?? 0);
+    }
+
+    $ui = [
+        'title' => $serverLabel . ' — ' . ($isTr ? 'Konsol' : 'Console'),
+        'connecting' => $isTr ? 'Bağlanıyor...' : 'Connecting...',
+        'connected' => $isTr ? 'Bağlı' : 'Connected',
+        'disconnected' => $isTr ? 'Bağlantı Kesildi' : 'Disconnected',
+        'reconnect' => $isTr ? 'Yeniden Bağlan' : 'Reconnect',
+        'ctrl_alt_del' => 'Ctrl+Alt+Del',
+        'paste' => $isTr ? 'Metin Yazdır' : 'Type Text',
+        'paste_prompt' => $isTr ? 'Konsola yazdırılacak metni veya şifreyi yapıştırın (ASCII):' : 'Paste text or password to type into the console (ASCII):',
+        'scale_fit' => $isTr ? 'Sığdır' : 'Fit Screen',
+        'scale_native' => '1:1',
+        'fullscreen' => $isTr ? 'Tam Ekran' : 'Fullscreen',
+        'conn_lost' => $isTr ? 'Konsol bağlantısı kapandı. Yeni bir oturum açmak için Yeniden Bağlan düğmesine tıklayın.' : 'Console connection closed. Click Reconnect to start a fresh session.',
+        'cname_hint' => $isTr ? 'Özel konsol alan adınız (CNAME/SSL) henüz yayılmadıysa yönetici ayarlarından kontrol edin.' : 'If your custom console CNAME/SSL is still propagating, check your DNS/TLS setup.',
+    ];
+
+    $bootConfig = json_encode([
+        'wsUrl' => (string) $tunnel['ws_url'],
+        'vncTicket' => (string) $tunnel['vnc_ticket'],
+        'customDomainActive' => !empty($tunnel['custom_domain_active']),
+        'rfbModuleUrl' => $novncRfbUrl,
+        'ui' => $ui,
+    ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+
+    $e = function ($s) {
+        return htmlspecialchars((string) $s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    };
+
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!DOCTYPE html>
+<html lang="' . ($isTr ? 'tr' : 'en') . '">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>' . $e($ui['title']) . '</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #0b0f19; color: #e2e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  .wls-cbar {
+    height: 46px; flex-shrink: 0;
+    background: #111827; border-bottom: 1px solid #1f2937;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 14px; gap: 12px; user-select: none;
+  }
+  .wls-cbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .wls-cbar-host {
+    font-weight: 600; font-size: 14px; color: #f8fafc;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .wls-cstatus {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: rgba(245, 158, 11, 0.16); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.35);
+    white-space: nowrap;
+  }
+  .wls-cstatus.ok { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); }
+  .wls-cstatus.err { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); }
+  .wls-cdot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .wls-cbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+  .wls-cbtn {
+    background: #1f2937; color: #e2e8f0; border: 1px solid #374151;
+    border-radius: 7px; padding: 6px 11px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: background 0.15s, border-color 0.15s; white-space: nowrap;
+  }
+  .wls-cbtn:hover:not(:disabled) { background: #374151; border-color: #4b5563; }
+  .wls-cbtn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .wls-cbtn-primary { background: #2563eb; border-color: #3b82f6; color: #fff; }
+  .wls-cbtn-primary:hover:not(:disabled) { background: #1d4ed8; }
+  .wls-cstage {
+    position: relative; flex: 1 1 auto; width: 100%; height: calc(100% - 46px);
+    background: #000; overflow: hidden; display: flex; align-items: center; justify-content: center;
+  }
+  #wls-vnc-screen { width: 100%; height: 100%; }
+  .wls-coverlay {
+    position: absolute; inset: 0; background: rgba(11, 15, 25, 0.86);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; text-align: center; padding: 24px; z-index: 10;
+  }
+  .wls-coverlay.hidden { display: none; }
+  .wls-cspinner {
+    width: 38px; height: 38px; border-radius: 50%;
+    border: 3px solid rgba(255,255,255,0.18); border-top-color: #3b82f6;
+    animation: wlsSpin 0.8s linear infinite;
+  }
+  @keyframes wlsSpin { to { transform: rotate(360deg); } }
+  .wls-cmsg { max-width: 440px; font-size: 14px; color: #cbd5e1; line-height: 1.5; }
+  @media (max-width: 640px) {
+    .wls-cbar { padding: 0 8px; }
+    .wls-cbtn { padding: 5px 8px; font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+  <div class="wls-cbar">
+    <div class="wls-cbar-left">
+      <span class="wls-cbar-host">' . $e($serverLabel) . '</span>
+      <span class="wls-cstatus" id="cStatus"><span class="wls-cdot"></span><span id="cStatusText">' . $e($ui['connecting']) . '</span></span>
+    </div>
+    <div class="wls-cbar-right">
+      <button type="button" class="wls-cbtn" id="btnCad" disabled>' . $e($ui['ctrl_alt_del']) . '</button>
+      <button type="button" class="wls-cbtn" id="btnPaste" disabled>' . $e($ui['paste']) . '</button>
+      <button type="button" class="wls-cbtn" id="btnScale" disabled>' . $e($ui['scale_fit']) . '</button>
+      <button type="button" class="wls-cbtn" id="btnFs">' . $e($ui['fullscreen']) . '</button>
+      <button type="button" class="wls-cbtn wls-cbtn-primary" id="btnReconnect">' . $e($ui['reconnect']) . '</button>
+    </div>
+  </div>
+  <div class="wls-cstage">
+    <div id="wls-vnc-screen"></div>
+    <div class="wls-coverlay" id="cOverlay">
+      <div class="wls-cspinner" id="cSpinner"></div>
+      <div class="wls-cmsg" id="cOverlayMsg">' . $e($ui['connecting']) . '</div>
+      <button type="button" class="wls-cbtn wls-cbtn-primary" id="btnOverlayReconnect" style="display:none;">' . $e($ui['reconnect']) . '</button>
+    </div>
+  </div>
+  <script type="module">
+    const cfg = ' . $bootConfig . ';
+    const statusBadge = document.getElementById("cStatus");
+    const statusText = document.getElementById("cStatusText");
+    const overlay = document.getElementById("cOverlay");
+    const overlayMsg = document.getElementById("cOverlayMsg");
+    const spinner = document.getElementById("cSpinner");
+    const btnCad = document.getElementById("btnCad");
+    const btnPaste = document.getElementById("btnPaste");
+    const btnScale = document.getElementById("btnScale");
+    const btnFs = document.getElementById("btnFs");
+    const btnReconnect = document.getElementById("btnReconnect");
+    const btnOverlayReconnect = document.getElementById("btnOverlayReconnect");
+    const screenEl = document.getElementById("wls-vnc-screen");
+
+    let rfb = null;
+    let connectedOnce = false;
+    let scaled = true;
+
+    function setState(kind, label) {
+      statusBadge.className = "wls-cstatus" + (kind === "ok" ? " ok" : kind === "err" ? " err" : "");
+      statusText.textContent = label;
+    }
+
+    function showDisconnected(msg) {
+      spinner.style.display = "none";
+      overlayMsg.textContent = msg;
+      btnOverlayReconnect.style.display = "inline-block";
+      overlay.classList.remove("hidden");
+      btnCad.disabled = true;
+      btnPaste.disabled = true;
+      btnScale.disabled = true;
+    }
+
+    btnReconnect.addEventListener("click", () => location.reload());
+    btnOverlayReconnect.addEventListener("click", () => location.reload());
+    btnFs.addEventListener("click", () => {
+      const target = document.documentElement;
+      if (!document.fullscreenElement && target.requestFullscreen) {
+        target.requestFullscreen().catch(() => {});
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    });
+
+    btnCad.addEventListener("click", () => { if (rfb) { rfb.sendCtrlAltDel(); rfb.focus(); } });
+    btnScale.addEventListener("click", () => {
+      if (!rfb) return;
+      scaled = !scaled;
+      rfb.scaleViewport = scaled;
+      btnScale.textContent = scaled ? cfg.ui.scale_fit : cfg.ui.scale_native;
+      rfb.focus();
+    });
+    btnPaste.addEventListener("click", () => {
+      if (!rfb) return;
+      const text = window.prompt(cfg.ui.paste_prompt, "");
+      if (!text) return;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text.charCodeAt(i);
+        if (ch === 10 || ch === 13) {
+          rfb.sendKey(0xff0d);
+        } else if (ch >= 32 && ch <= 126) {
+          rfb.sendKey(ch);
+        }
+      }
+      rfb.focus();
+    });
+
+    try {
+      const mod = await import(cfg.rfbModuleUrl);
+      const RFB = mod.default;
+      rfb = new RFB(screenEl, cfg.wsUrl, {
+        credentials: { password: cfg.vncTicket },
+        wsProtocols: ["binary"]
+      });
+      rfb.scaleViewport = true;
+      rfb.resizeSession = false;
+      rfb.background = "#000000";
+
+      rfb.addEventListener("connect", () => {
+        connectedOnce = true;
+        setState("ok", cfg.ui.connected);
+        overlay.classList.add("hidden");
+        btnCad.disabled = false;
+        btnPaste.disabled = false;
+        btnScale.disabled = false;
+        rfb.focus();
+      });
+
+      rfb.addEventListener("disconnect", (ev) => {
+        setState("err", cfg.ui.disconnected);
+        let msg = cfg.ui.conn_lost;
+        if (!connectedOnce && cfg.customDomainActive) {
+          msg += " " + cfg.ui.cname_hint;
+        }
+        showDisconnected(msg);
+      });
+
+      rfb.addEventListener("securityfailure", (ev) => {
+        setState("err", cfg.ui.disconnected);
+        showDisconnected(cfg.ui.conn_lost);
+      });
+    } catch (err) {
+      setState("err", cfg.ui.disconnected);
+      showDisconnected(cfg.ui.conn_lost);
+    }
+  </script>
+</body>
+</html>';
     exit;
 }
 

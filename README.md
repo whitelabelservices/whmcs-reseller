@@ -85,11 +85,13 @@ WHMCS tarafında elle ürün açmanız veya ürünün modül alanlarını tek te
 - Modül `modules/servers/WhiteLabelServices/lang/` altında 8 hazır dil dosyası ile gelir (`english`, `turkish`, `german`, `french`, `spanish`, `russian`, `arabic`, `azerbaijani`).
 - Yeni bir dil eklemek için `lang/{whmcs_dil_adi}.php` dosyası eklenebilir veya WHMCS'in standart `lang/overrides/{dil}.php` dosyalarında `$_LANG['wls_<anahtar>'] = '...';` tanımlanarak tüm metinler güncelleme-güvenli biçimde özelleştirilebilir.
 
-## Çoklu Lokasyon Proxmox Konsol & Telemetri
+## Çoklu Lokasyon White-Label Konsol Tüneli & Telemetri
 
-- Konsol yönlendirmesi merkezi Cloudflare KV + Worker kayıt servisi (`https://whmcs.whitelabelservices.us`, Ayarlar üzerinden özelleştirilebilir) ile çalışır.
-- Her konsol açılışında ilgili kümenin Proxmox `/api2/json/cluster/resources` ucu canlı sorgulanır; live migration veya HA failover sonrası node değişse bile bağlantı her zaman güncel node'a yönlenir.
-- Portal API istekleri NOC istatistikleri için standart `X-WLS-*` header'larını içerir.
+- **Bayinin Kendi Alan Adında Yerel noVNC:** Müşteri konsol ekranı (`console.php`) 302 yönlendirme yapmadan doğrudan bayinin kendi WHMCS alan adında açılır ve modül içindeki yerel noVNC HTML5 istemcisini (`assets/novnc/`) çalıştırır (`Ctrl+Alt+Del`, Metin/Şifre Yazdırma, Tam Ekran, Ölçekleme ve Yeniden Bağlan araç çubuğuyla).
+- **Cloudflare Worker WebSocket Tüneli:** Merkezi Cloudflare KV + Worker kayıt servisi (`https://whmcs.whitelabelservices.us`) 90 saniyelik AES-256-GCM şifreli tek kullanımlık oturum tokenı ile `PVEAuthCookie` başlığını sunucu tarafında Proxmox kümelerine (TR/DE/US) enjekte ederek WebSocket trafiğini tüneller — Safari/Firefox çerez engellerine takılmaz ve PHP sunucusunu yormaz.
+- **Opsiyonel Özel Konsol Alan Adı (CNAME):** Bayi isterse **WLS Panel > Ayarlar > Özel Konsol Alan Adı** alanına kendi alt alan adını (örn. `console.alanadiniz.com`, DNS `CNAME → whmcs.whitelabelservices.us`) yazarak WebSocket bağlantısının da tamamen kendi markasından geçmesini sağlayabilir; boş bırakılırsa varsayılan merkezi Worker tüneli otomatik kullanılır.
+- **Live Migration & HA Uyumluluğu:** Her konsol açılışında ilgili kümenin Proxmox `/api2/json/cluster/resources` ucu canlı sorgulanır; live migration veya HA failover sonrası node değişse bile bağlantı her zaman güncel node'a yönlenir.
+- **NOC Telemetri:** Portal API istekleri NOC istatistikleri için standart `X-WLS-*` header'larını içerir.
 
 ## Sipariş, Kupon ve Aktivasyon Kuyruğu
 
