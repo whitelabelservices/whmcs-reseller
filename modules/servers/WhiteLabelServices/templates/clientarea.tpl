@@ -767,6 +767,223 @@
         @media (max-width: 600px) {
             .wls-metrics-kpis { grid-template-columns: 1fr; }
         }
+
+        /* Luxury Snapshot Manager UI */
+        .wls-snap-shell {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .wls-snap-header {
+            background: #ffffff;
+            border: 1px solid var(--vps-border);
+            border-radius: 16px;
+            padding: 18px 22px;
+            box-shadow: 0 4px 18px -10px rgba(15, 23, 42, 0.12);
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+        .wls-snap-header-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            flex-wrap: wrap;
+        }
+        .wls-snap-quota-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            flex-wrap: wrap;
+            padding-top: 12px;
+            border-top: 1px solid var(--vps-border);
+        }
+        .wls-snap-quota-track {
+            flex: 1;
+            min-width: 180px;
+            height: 8px;
+            border-radius: 999px;
+            background: #e2e8f0;
+            overflow: hidden;
+        }
+        .wls-snap-quota-fill {
+            height: 100%;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #6366f1, #8b5cf6);
+            transition: width 0.3s ease;
+        }
+        .wls-snap-quota-fill.full {
+            background: linear-gradient(90deg, #f59e0b, #ef4444);
+        }
+        .wls-snap-btn-primary {
+            border: 0;
+            background: linear-gradient(135deg, #6366f1, #4f46e5);
+            color: #ffffff;
+            font-size: 0.83rem;
+            font-weight: 600;
+            padding: 9px 16px;
+            border-radius: 10px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            box-shadow: 0 6px 16px -6px rgba(79, 70, 229, 0.55);
+            transition: all 0.15s ease;
+        }
+        .wls-snap-btn-primary:hover { filter: brightness(1.07); transform: translateY(-1px); }
+        .wls-snap-btn-primary:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+        .wls-snap-list {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .wls-snap-item {
+            background: #ffffff;
+            border: 1px solid var(--vps-border);
+            border-radius: 14px;
+            padding: 16px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            flex-wrap: wrap;
+            box-shadow: 0 4px 14px -10px rgba(15, 23, 42, 0.10);
+            transition: border-color 0.15s ease;
+        }
+        .wls-snap-item:hover { border-color: #c7d2fe; }
+        .wls-snap-item-left {
+            display: flex;
+            align-items: flex-start;
+            gap: 13px;
+            min-width: 0;
+            flex: 1;
+        }
+        .wls-snap-item-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 11px;
+            background: #eef2ff;
+            color: #4f46e5;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.96rem;
+            flex-shrink: 0;
+        }
+        .wls-snap-name {
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: #0f172a;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .wls-snap-badge {
+            font-size: 0.7rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 999px;
+        }
+        .wls-snap-badge-info { background: #eef2ff; color: #4338ca; }
+        .wls-snap-badge-ram { background: #ecfdf5; color: #047857; }
+        .wls-snap-meta {
+            font-size: 0.79rem;
+            color: #64748b;
+            margin-top: 3px;
+        }
+        .wls-snap-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .wls-snap-btn-restore {
+            border: 1px solid #c7d2fe;
+            background: #eef2ff;
+            color: #4338ca;
+            font-size: 0.8rem;
+            font-weight: 600;
+            padding: 7px 13px;
+            border-radius: 9px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .wls-snap-btn-restore:hover { background: #4f46e5; color: #fff; border-color: #4f46e5; }
+        .wls-snap-btn-delete {
+            border: 1px solid #fecdd3;
+            background: #fff1f2;
+            color: #be123c;
+            font-size: 0.8rem;
+            font-weight: 600;
+            padding: 7px 13px;
+            border-radius: 9px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .wls-snap-btn-delete:hover { background: #e11d48; color: #fff; border-color: #e11d48; }
+        .wls-snap-notice {
+            padding: 13px 16px;
+            border-radius: 12px;
+            font-size: 0.83rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .wls-snap-notice-warn { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+        .wls-snap-notice-info { background: #eef2ff; border: 1px solid #c7d2fe; color: #3730a3; }
+        .wls-snap-modal-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.55);
+            backdrop-filter: blur(4px);
+            z-index: 10050;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .wls-snap-modal-backdrop.open { display: flex; }
+        .wls-snap-modal-box {
+            width: 100%;
+            max-width: 470px;
+            background: #ffffff;
+            border-radius: 16px;
+            box-shadow: 0 24px 60px -16px rgba(15, 23, 42, 0.35);
+            overflow: hidden;
+        }
+        .wls-snap-modal-head {
+            padding: 16px 20px;
+            border-bottom: 1px solid #e2e8f0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .wls-snap-modal-head h4 { margin: 0; font-size: 1rem; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 8px; }
+        .wls-snap-modal-body { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+        .wls-snap-modal-body label { display: block; font-size: 0.82rem; font-weight: 600; color: #334155; margin-bottom: 5px; }
+        .wls-snap-modal-body input[type="text"] {
+            width: 100%;
+            padding: 9px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 9px;
+            font-size: 0.88rem;
+            color: #0f172a;
+        }
+        .wls-snap-modal-body input[type="text"]:focus { outline: none; border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14); }
+        .wls-snap-modal-foot {
+            padding: 14px 20px;
+            border-top: 1px solid #e2e8f0;
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+        }
         
          
         .vps-interface {
@@ -2608,6 +2825,12 @@
                         <span data-lang="tab_performance">{$wlsLang.tab_performance|default:'Performance'|escape:'html'}</span>
                     </button>
                     {/if}
+                    {if !isset($wlsCaps.can_snapshots) || !empty($wlsCaps.can_snapshots)}
+                    <button class="vps-tab" data-tab="snapshots">
+                        <i class="fas fa-camera"></i>
+                        <span data-lang="tab_snapshots">{$wlsLang.tab_snapshots|default:'Snapshots'|escape:'html'}</span>
+                    </button>
+                    {/if}
                     <button class="vps-tab" data-tab="network">
                         <i class="fas fa-network-wired"></i>
                         <span data-lang="tab_network">{$wlsLang.tab_network|default:'Network'|escape:'html'}</span>
@@ -3262,6 +3485,109 @@
                 </div>
             </div>
             {/if}
+
+            {if !isset($wlsCaps.can_snapshots) || !empty($wlsCaps.can_snapshots)}
+            <div class="vps-tab-content" id="tab-snapshots">
+                <div class="wls-snap-shell">
+                    <div class="wls-snap-header">
+                        <div class="wls-snap-header-top">
+                            <div class="wls-metrics-heading">
+                                <div class="wls-metrics-heading-icon" style="background:linear-gradient(135deg,#0ea5e9,#6366f1);"><i class="fas fa-camera"></i></div>
+                                <div>
+                                    <h3 data-lang="snap_title">{$wlsLang.snap_title|default:'Server Snapshots'|escape:'html'}</h3>
+                                    <p data-lang="snap_subtitle">{$wlsLang.snap_subtitle|default:'Create instant restore points before updates or configuration changes'|escape:'html'}</p>
+                                </div>
+                            </div>
+                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                <button type="button" class="wls-metrics-refresh-btn" id="wlsClientSnapRefreshBtn" onclick="loadClientSnapshots(true)">
+                                    <i class="fas fa-sync-alt"></i>
+                                    <span>{$wlsLang.snap_refresh|default:'Refresh'|escape:'html'}</span>
+                                </button>
+                                {if !empty($configoptionsupgrade)}
+                                <a href="{$WEB_ROOT}/upgrade.php?type=configoptions&amp;id={$serviceid|escape:'url'}" class="wls-metrics-refresh-btn" id="wlsClientSnapUpgradeBtn" style="display:none;text-decoration:none;color:#4f46e5;border-color:#c7d2fe;">
+                                    <i class="fas fa-arrow-circle-up"></i>
+                                    <span>{$wlsLang.snap_upgrade_quota|default:'Upgrade Quota'|escape:'html'}</span>
+                                </a>
+                                {/if}
+                                <button type="button" class="wls-snap-btn-primary" id="wlsClientSnapCreateBtn" onclick="openCreateSnapModal()" style="display:none;">
+                                    <i class="fas fa-plus"></i>
+                                    <span>{$wlsLang.snap_create_btn|default:'Create Snapshot'|escape:'html'}</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="wls-snap-quota-row">
+                            <div style="font-size:0.82rem;font-weight:700;color:#334155;">
+                                <i class="fas fa-layer-group" style="color:#6366f1;margin-right:5px;"></i>
+                                <span>{$wlsLang.snap_quota_label|default:'Snapshot Quota'|escape:'html'}:</span>
+                                <span id="wlsSnapQuotaText" style="margin-left:4px;color:#0f172a;">—</span>
+                            </div>
+                            <div class="wls-snap-quota-track">
+                                <div class="wls-snap-quota-fill" id="wlsSnapQuotaFill" style="width:0%;"></div>
+                            </div>
+                            <div id="wlsSnapRemainingText" style="font-size:0.78rem;font-weight:600;color:#64748b;">—</div>
+                        </div>
+                    </div>
+
+                    <div id="wlsSnapTaskBanner" class="wls-snap-notice wls-snap-notice-info" style="display:none;">
+                        <i class="fas fa-spinner fa-spin"></i>
+                        <span id="wlsSnapTaskText">{$wlsLang.snap_task_running|default:'Snapshot operation is running in the background...'|escape:'html'}</span>
+                    </div>
+
+                    <div id="wlsSnapPermBanner" class="wls-snap-notice wls-snap-notice-warn" style="display:none;">
+                        <i class="fas fa-shield-alt"></i>
+                        <span>{$wlsLang.snap_perm_restricted|default:'Snapshot write operations are not enabled on this server yet.'|escape:'html'}</span>
+                    </div>
+
+                    <div id="wlsSnapQuotaBanner" class="wls-snap-notice wls-snap-notice-warn" style="display:none;">
+                        <i class="fas fa-info-circle"></i>
+                        <span>{$wlsLang.snap_quota_full|default:'Snapshot quota reached.'|escape:'html'}</span>
+                    </div>
+
+                    <div id="wlsClientSnapshotsRoot">
+                        <div style="text-align:center;padding:50px 20px;color:#64748b;background:#fff;border:1px solid var(--vps-border);border-radius:16px;">
+                            <i class="fas fa-spinner fa-spin" style="font-size:1.7rem;color:#6366f1;"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Create Snapshot Modal -->
+            <div class="wls-snap-modal-backdrop" id="wlsCreateSnapModal" onclick="if(event.target===this) closeCreateSnapModal();">
+                <div class="wls-snap-modal-box">
+                    <div class="wls-snap-modal-head">
+                        <h4><i class="fas fa-camera" style="color:#6366f1;"></i> <span>{$wlsLang.snap_modal_title|default:'Create New Snapshot'|escape:'html'}</span></h4>
+                        <button type="button" onclick="closeCreateSnapModal()" style="border:0;background:transparent;color:#64748b;cursor:pointer;font-size:1rem;"><i class="fas fa-times"></i></button>
+                    </div>
+                    <div class="wls-snap-modal-body">
+                        <div>
+                            <label for="wlsSnapNameInput">{$wlsLang.snap_name_label|default:'Snapshot Name'|escape:'html'}</label>
+                            <input type="text" id="wlsSnapNameInput" maxlength="40" placeholder="snap-20261217-2200">
+                            <div style="font-size:0.75rem;color:#64748b;margin-top:4px;">{$wlsLang.snap_name_hint|default:'Start with a letter (2-40 chars: letters, numbers, -, _).'|escape:'html'}</div>
+                        </div>
+                        <div>
+                            <label for="wlsSnapDescInput">{$wlsLang.snap_desc_label|default:'Description (Optional)'|escape:'html'}</label>
+                            <input type="text" id="wlsSnapDescInput" maxlength="200" placeholder="{$wlsLang.snap_desc_ph|default:'e.g. Before OS update'|escape:'html'}">
+                        </div>
+                        <div id="wlsSnapRamWrap" style="padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;">
+                            <label style="display:flex;align-items:flex-start;gap:9px;margin:0;cursor:pointer;">
+                                <input type="checkbox" id="wlsSnapRamCb" style="margin-top:3px;">
+                                <span>
+                                    <strong style="display:block;font-size:0.82rem;color:#0f172a;">{$wlsLang.snap_ram_label|default:'Include RAM state (Live snapshot)'|escape:'html'}</strong>
+                                    <span style="display:block;font-size:0.74rem;font-weight:400;color:#64748b;margin-top:2px;">{$wlsLang.snap_ram_hint|default:'Preserves running memory state.'|escape:'html'}</span>
+                                </span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="wls-snap-modal-foot">
+                        <button type="button" class="wls-metrics-refresh-btn" onclick="closeCreateSnapModal()">{$wlsLang.cancel|default:'Cancel'|escape:'html'}</button>
+                        <button type="button" class="wls-snap-btn-primary" id="wlsConfirmCreateSnapBtn" onclick="submitCreateSnapshot()">
+                            <i class="fas fa-camera"></i> <span>{$wlsLang.snap_create_btn|default:'Create Snapshot'|escape:'html'}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            {/if}
             
              
             <button class="vps-refresh-btn" onclick="refreshData()" title="Refresh">
@@ -3477,9 +3803,228 @@
                     if (tabName === 'performance' && !wlsMetricsLoaded) {
                         loadClientVMMetrics(false);
                     }
+                    if (tabName === 'snapshots' && !wlsSnapsLoaded) {
+                        loadClientSnapshots(false);
+                    }
                 });
             });
         }
+
+        {literal}
+        var wlsSnapsLoaded = false;
+        var wlsSnapsState = null;
+        var wlsSnapPollTimer = null;
+
+        function wlsSnapPost(customAction, extraBody, cb) {
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', wlsClientAreaUrl + '?action=productdetails&id=' + serviceId, true);
+            xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+            xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+            xhr.setRequestHeader('X-CSRF-Token', csrfToken);
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState !== 4) return;
+                var parsed = null;
+                try { parsed = JSON.parse(xhr.responseText); } catch (e) {}
+                cb(xhr.status, parsed);
+            };
+            var body = 'customAction=' + encodeURIComponent(customAction) + '&ajax=1&token=' + encodeURIComponent(csrfToken);
+            if (extraBody) body += '&' + extraBody;
+            xhr.send(body);
+        }
+
+        function loadClientSnapshots(forceRefresh) {
+            var root = document.getElementById('wlsClientSnapshotsRoot');
+            if (!root) return;
+            var btn = document.getElementById('wlsClientSnapRefreshBtn');
+            if (btn) { btn.disabled = true; var ic = btn.querySelector('i'); if (ic) ic.classList.add('fa-spin'); }
+            if (!wlsSnapsLoaded || forceRefresh) {
+                root.innerHTML = '<div style="text-align:center;padding:46px 20px;color:#64748b;background:#fff;border:1px solid var(--vps-border);border-radius:16px;"><i class="fas fa-spinner fa-spin" style="font-size:1.7rem;color:#6366f1;"></i></div>';
+            }
+            wlsSnapPost('listSnapshots', 'force=' + (forceRefresh ? '1' : '0'), function(status, resp) {
+                if (btn) { btn.disabled = false; var ic2 = btn.querySelector('i'); if (ic2) ic2.classList.remove('fa-spin'); }
+                if (status === 200 && resp && resp.success && resp.data) {
+                    wlsSnapsLoaded = true;
+                    wlsSnapsState = resp.data;
+                    renderClientSnapshots(resp.data);
+                } else {
+                    root.innerHTML = '<div style="text-align:center;padding:42px 20px;color:#ef4444;background:#fff;border:1px solid var(--vps-border);border-radius:16px;">'
+                        + '<i class="fas fa-exclamation-triangle" style="font-size:1.4rem;display:block;margin-bottom:8px;"></i>'
+                        + '<div style="margin-bottom:12px;font-weight:600;">' + escapeHtml((resp && resp.error) || wlsStrings.snap_load_error || 'Unable to load snapshots.') + '</div>'
+                        + '<button type="button" class="wls-metrics-refresh-btn" onclick="loadClientSnapshots(true)"><i class="fas fa-redo"></i> ' + escapeHtml(wlsStrings.metrics_retry || 'Retry') + '</button>'
+                        + '</div>';
+                }
+            });
+        }
+
+        function renderClientSnapshots(d) {
+            var root = document.getElementById('wlsClientSnapshotsRoot');
+            var quota = d.quota || { used: 0, limit: 1, remaining: 1 };
+            var perms = d.permissions || {};
+            var list = d.snapshots || [];
+
+            var pct = quota.limit > 0 ? Math.min(100, Math.round((quota.used / quota.limit) * 100)) : 100;
+            var qText = document.getElementById('wlsSnapQuotaText');
+            var qFill = document.getElementById('wlsSnapQuotaFill');
+            var qRem = document.getElementById('wlsSnapRemainingText');
+            if (qText) qText.textContent = quota.used + ' ' + (wlsStrings.snap_used_of || 'used of') + ' ' + quota.limit;
+            if (qFill) {
+                qFill.style.width = pct + '%';
+                qFill.classList.toggle('full', quota.remaining <= 0);
+            }
+            if (qRem) qRem.textContent = quota.remaining + ' ' + (wlsStrings.snap_remaining || 'remaining');
+
+            var createBtn = document.getElementById('wlsClientSnapCreateBtn');
+            var upgBtn = document.getElementById('wlsClientSnapUpgradeBtn');
+            var permBanner = document.getElementById('wlsSnapPermBanner');
+            var quotaBanner = document.getElementById('wlsSnapQuotaBanner');
+
+            if (permBanner) permBanner.style.display = !perms.write_supported ? 'flex' : 'none';
+            if (quotaBanner) quotaBanner.style.display = (perms.can_create && quota.remaining <= 0) ? 'flex' : 'none';
+            if (createBtn) {
+                createBtn.style.display = perms.can_create ? 'inline-flex' : 'none';
+                createBtn.disabled = !quota.can_create_more;
+            }
+            if (upgBtn) {
+                upgBtn.style.display = (perms.can_create && quota.remaining <= 0) ? 'inline-flex' : 'none';
+            }
+
+            if (!list.length) {
+                root.innerHTML = '<div style="text-align:center;padding:52px 24px;background:#fff;border:1px solid var(--vps-border);border-radius:16px;">'
+                    + '<div style="width:54px;height:54px;border-radius:16px;background:#eef2ff;color:#6366f1;display:inline-flex;align-items:center;justify-content:center;font-size:1.4rem;margin-bottom:12px;"><i class="fas fa-camera"></i></div>'
+                    + '<h4 style="margin:0 0 6px;font-size:1rem;font-weight:700;color:#0f172a;">' + escapeHtml(wlsStrings.snap_empty_title || 'No Snapshots Yet') + '</h4>'
+                    + '<p style="margin:0;font-size:0.84rem;color:#64748b;max-width:440px;margin-left:auto;margin-right:auto;">' + escapeHtml(wlsStrings.snap_empty_desc || 'Create your first snapshot.') + '</p>'
+                    + '</div>';
+                return;
+            }
+
+            var html = '<div class="wls-snap-list">';
+            for (var i = 0; i < list.length; i++) {
+                var s = list[i];
+                var badges = '';
+                if (s.is_current_parent) {
+                    badges += '<span class="wls-snap-badge wls-snap-badge-info">' + escapeHtml(wlsStrings.snap_latest_badge || 'Active Parent') + '</span>';
+                }
+                if (s.vmstate) {
+                    badges += '<span class="wls-snap-badge wls-snap-badge-ram"><i class="fas fa-memory" style="margin-right:3px;"></i>' + escapeHtml(wlsStrings.snap_ram_badge || 'RAM Included') + '</span>';
+                }
+                var acts = '';
+                if (perms.can_rollback) {
+                    acts += '<button type="button" class="wls-snap-btn-restore" onclick="restoreClientSnapshot(\'' + escapeHtml(s.name).replace(/'/g, "\\'") + '\')"' + (d.vm_locked ? ' disabled' : '') + '><i class="fas fa-history"></i> ' + escapeHtml(wlsStrings.snap_restore_btn || 'Restore') + '</button>';
+                }
+                if (perms.can_delete) {
+                    acts += '<button type="button" class="wls-snap-btn-delete" onclick="deleteClientSnapshot(\'' + escapeHtml(s.name).replace(/'/g, "\\'") + '\')"' + (d.vm_locked ? ' disabled' : '') + '><i class="fas fa-trash-alt"></i> ' + escapeHtml(wlsStrings.snap_delete_btn || 'Delete') + '</button>';
+                }
+                html += '<div class="wls-snap-item">'
+                    + '<div class="wls-snap-item-left">'
+                    + '  <div class="wls-snap-item-icon"><i class="fas fa-camera"></i></div>'
+                    + '  <div style="min-width:0;">'
+                    + '    <div class="wls-snap-name"><span>' + escapeHtml(s.name) + '</span>' + badges + '</div>'
+                    + '    <div class="wls-snap-meta"><i class="far fa-clock" style="margin-right:4px;"></i>' + escapeHtml(s.snaptime_iso || '—')
+                    + (s.description ? (' &bull; ' + escapeHtml(s.description)) : '')
+                    + '    </div>'
+                    + '  </div>'
+                    + '</div>'
+                    + (acts ? ('<div class="wls-snap-actions">' + acts + '</div>') : '')
+                    + '</div>';
+            }
+            html += '</div>';
+            root.innerHTML = html;
+        }
+
+        function openCreateSnapModal() {
+            var now = new Date();
+            function p2(n) { return n < 10 ? '0' + n : String(n); }
+            var defName = 'snap-' + now.getFullYear() + p2(now.getMonth() + 1) + p2(now.getDate()) + '-' + p2(now.getHours()) + p2(now.getMinutes());
+            var inp = document.getElementById('wlsSnapNameInput');
+            var desc = document.getElementById('wlsSnapDescInput');
+            var ramCb = document.getElementById('wlsSnapRamCb');
+            var ramWrap = document.getElementById('wlsSnapRamWrap');
+            if (inp) inp.value = defName;
+            if (desc) desc.value = '';
+            if (ramCb) ramCb.checked = false;
+            if (ramWrap) ramWrap.style.display = (wlsSnapsState && wlsSnapsState.supports_vmstate) ? '' : 'none';
+            var modal = document.getElementById('wlsCreateSnapModal');
+            if (modal) modal.classList.add('open');
+        }
+
+        function closeCreateSnapModal() {
+            var modal = document.getElementById('wlsCreateSnapModal');
+            if (modal) modal.classList.remove('open');
+        }
+
+        function startClientSnapTaskPoll(taskId) {
+            var banner = document.getElementById('wlsSnapTaskBanner');
+            if (banner) banner.style.display = 'flex';
+            if (wlsSnapPollTimer) clearInterval(wlsSnapPollTimer);
+            if (!taskId) {
+                setTimeout(function() {
+                    if (banner) banner.style.display = 'none';
+                    loadClientSnapshots(true);
+                }, 2000);
+                return;
+            }
+            var attempts = 0;
+            wlsSnapPollTimer = setInterval(function() {
+                attempts++;
+                wlsSnapPost('getSnapshotTask', 'task_id=' + encodeURIComponent(taskId), function(st, resp) {
+                    if (attempts > 45 || (resp && resp.success && resp.data && resp.data.done)) {
+                        clearInterval(wlsSnapPollTimer);
+                        wlsSnapPollTimer = null;
+                        if (banner) banner.style.display = 'none';
+                        if (resp && resp.data && resp.data.error_summary) {
+                            alert(resp.data.error_summary);
+                        }
+                        loadClientSnapshots(true);
+                    }
+                });
+            }, 2200);
+        }
+
+        function submitCreateSnapshot() {
+            var name = (document.getElementById('wlsSnapNameInput').value || '').trim();
+            var desc = (document.getElementById('wlsSnapDescInput').value || '').trim();
+            var ram = document.getElementById('wlsSnapRamCb') && document.getElementById('wlsSnapRamCb').checked ? '1' : '0';
+            if (!/^[a-zA-Z][a-zA-Z0-9_-]{1,39}$/.test(name)) {
+                alert(wlsStrings.snap_name_hint || 'Invalid snapshot name.');
+                return;
+            }
+            var btn = document.getElementById('wlsConfirmCreateSnapBtn');
+            if (btn) btn.disabled = true;
+            wlsSnapPost('createSnapshot', 'snapname=' + encodeURIComponent(name) + '&description=' + encodeURIComponent(desc) + '&vmstate=' + ram, function(st, resp) {
+                if (btn) btn.disabled = false;
+                if (st === 200 && resp && resp.success) {
+                    closeCreateSnapModal();
+                    startClientSnapTaskPoll((resp.data && resp.data.task_id) || '');
+                } else {
+                    alert((resp && resp.error) || 'Failed to create snapshot');
+                }
+            });
+        }
+
+        function restoreClientSnapshot(snapName) {
+            var msg = (wlsStrings.snap_confirm_restore || 'Restore server to snapshot "%s"?').replace('%s', snapName);
+            if (!window.confirm(msg)) return;
+            wlsSnapPost('rollbackSnapshot', 'snapname=' + encodeURIComponent(snapName), function(st, resp) {
+                if (st === 200 && resp && resp.success) {
+                    startClientSnapTaskPoll((resp.data && resp.data.task_id) || '');
+                } else {
+                    alert((resp && resp.error) || 'Snapshot restore failed');
+                }
+            });
+        }
+
+        function deleteClientSnapshot(snapName) {
+            var msg = (wlsStrings.snap_confirm_delete || 'Delete snapshot "%s"?').replace('%s', snapName);
+            if (!window.confirm(msg)) return;
+            wlsSnapPost('deleteSnapshot', 'snapname=' + encodeURIComponent(snapName), function(st, resp) {
+                if (st === 200 && resp && resp.success) {
+                    startClientSnapTaskPoll((resp.data && resp.data.task_id) || '');
+                } else {
+                    alert((resp && resp.error) || 'Snapshot delete failed');
+                }
+            });
+        }
+        {/literal}
 
         {literal}
         var wlsMetricsLoaded = false;

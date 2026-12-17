@@ -37,6 +37,9 @@ if (!class_exists('WlsFeaturePolicy')) {
 if (!class_exists('WlsVmMetrics')) {
     require_once __DIR__ . '/lib/WlsVmMetrics.php';
 }
+if (!class_exists('WlsVmSnapshots')) {
+    require_once __DIR__ . '/lib/WlsVmSnapshots.php';
+}
 if (!class_exists('WlsClientBanners')) {
     require_once __DIR__ . '/lib/WlsClientBanners.php';
 }
@@ -4002,6 +4005,94 @@ function WhiteLabelServices_ClientArea($params) {
                     $response = ['success' => true, 'data' => $metricsData];
                 } else {
                     $response = ['success' => false, 'error' => 'Telemetry temporarily unavailable'];
+                }
+                break;
+
+            case 'listSnapshots':
+                $pidForPolicy = (int) ($params['pid'] ?? $params['packageid'] ?? 0);
+                if (class_exists('WlsFeaturePolicy') && !WlsFeaturePolicy::isAllowed('can_snapshots', $pidForPolicy)) {
+                    $response = ['success' => false, 'error' => 'Snapshots are disabled for this package.'];
+                    break;
+                }
+                if (strtolower((string) ($params['status'] ?? '')) !== 'active') {
+                    $response = ['success' => false, 'error' => 'Snapshots are available for active services only.'];
+                    break;
+                }
+                $forceRef = !empty($_POST['force']) && $_POST['force'] !== '0';
+                $snapData = WlsVmSnapshots::listSnapshots($params, false, $forceRef);
+                if (!empty($snapData['ok'])) {
+                    $response = ['success' => true, 'data' => $snapData];
+                } else {
+                    $response = ['success' => false, 'error' => (string) ($snapData['error'] ?? 'Unable to load snapshots')];
+                }
+                break;
+
+            case 'createSnapshot':
+                $pidForPolicy = (int) ($params['pid'] ?? $params['packageid'] ?? 0);
+                if (class_exists('WlsFeaturePolicy') && !WlsFeaturePolicy::isAllowed('can_snapshots', $pidForPolicy)) {
+                    $response = ['success' => false, 'error' => 'Snapshots are disabled for this package.'];
+                    break;
+                }
+                if (strtolower((string) ($params['status'] ?? '')) !== 'active') {
+                    $response = ['success' => false, 'error' => 'Service is not active.'];
+                    break;
+                }
+                $sName = (string) ($_POST['snapname'] ?? '');
+                $sDesc = (string) ($_POST['description'] ?? '');
+                $sRam = !empty($_POST['vmstate']) && $_POST['vmstate'] !== '0' && $_POST['vmstate'] !== 'false';
+                $cRes = WlsVmSnapshots::createSnapshot($params, $sName, $sDesc, $sRam, false);
+                if (!empty($cRes['ok'])) {
+                    $response = ['success' => true, 'data' => $cRes];
+                } else {
+                    $response = ['success' => false, 'code' => $cRes['code'] ?? '', 'error' => (string) ($cRes['error'] ?? 'Snapshot creation failed')];
+                }
+                break;
+
+            case 'rollbackSnapshot':
+                $pidForPolicy = (int) ($params['pid'] ?? $params['packageid'] ?? 0);
+                if (class_exists('WlsFeaturePolicy') && !WlsFeaturePolicy::isAllowed('can_snapshots', $pidForPolicy)) {
+                    $response = ['success' => false, 'error' => 'Snapshots are disabled for this package.'];
+                    break;
+                }
+                if (strtolower((string) ($params['status'] ?? '')) !== 'active') {
+                    $response = ['success' => false, 'error' => 'Service is not active.'];
+                    break;
+                }
+                $sName = (string) ($_POST['snapname'] ?? '');
+                $rRes = WlsVmSnapshots::rollbackSnapshot($params, $sName, false);
+                if (!empty($rRes['ok'])) {
+                    $response = ['success' => true, 'data' => $rRes];
+                } else {
+                    $response = ['success' => false, 'code' => $rRes['code'] ?? '', 'error' => (string) ($rRes['error'] ?? 'Snapshot restore failed')];
+                }
+                break;
+
+            case 'deleteSnapshot':
+                $pidForPolicy = (int) ($params['pid'] ?? $params['packageid'] ?? 0);
+                if (class_exists('WlsFeaturePolicy') && !WlsFeaturePolicy::isAllowed('can_snapshots', $pidForPolicy)) {
+                    $response = ['success' => false, 'error' => 'Snapshots are disabled for this package.'];
+                    break;
+                }
+                if (strtolower((string) ($params['status'] ?? '')) !== 'active') {
+                    $response = ['success' => false, 'error' => 'Service is not active.'];
+                    break;
+                }
+                $sName = (string) ($_POST['snapname'] ?? '');
+                $dRes = WlsVmSnapshots::deleteSnapshot($params, $sName, false);
+                if (!empty($dRes['ok'])) {
+                    $response = ['success' => true, 'data' => $dRes];
+                } else {
+                    $response = ['success' => false, 'code' => $dRes['code'] ?? '', 'error' => (string) ($dRes['error'] ?? 'Snapshot deletion failed')];
+                }
+                break;
+
+            case 'getSnapshotTask':
+                $tId = (string) ($_POST['task_id'] ?? '');
+                $tRes = WlsVmSnapshots::getTaskStatus((int) ($params['serviceid'] ?? 0), $tId);
+                if (!empty($tRes['ok'])) {
+                    $response = ['success' => true, 'data' => $tRes];
+                } else {
+                    $response = ['success' => false, 'error' => (string) ($tRes['error'] ?? 'Task lookup failed')];
                 }
                 break;
         }

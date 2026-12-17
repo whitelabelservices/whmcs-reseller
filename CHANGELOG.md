@@ -12,6 +12,10 @@
 - Removed `define('ADMINAREA', true)` from module-internal admin/AJAX scripts so WHMCS `init.php` works reliably on both default `/admin` and custom `$customadminpath` installations.
 
 ### Added
+- **VM Snapshot Management (`lib/WlsVmSnapshots.php`, `admin/ajax/vm_snapshots.php`, `templates/clientarea.tpl`, `admin/order_manager.php`, `WhiteLabelServices.php`):**
+  - Multi-location Proxmox VE snapshot lifecycle (`list`, `create`, `rollback`, `delete`, opaque `task_id` UPID polling without leaking Proxmox node/user names).
+  - Live Proxmox RBAC permission detection (`GET /access/permissions` → `VM.Audit`, `VM.Snapshot`, `VM.Snapshot.Rollback`): gracefully restricts write UI on clusters/VMs lacking privileges instead of surfacing raw 403 errors.
+  - Strict server-side quota enforcement (WLS minimum 1 + current package WHMCS `Additional Snapshots` + live WLS Portal `snapshot_limit`) protected by an atomic per-service lock (`acquireCronLock`), full `WlsAuditLog` tracking, `WlsFeaturePolicy` (`can_snapshots`) global & per-product controls, 8-language parity (`212/212` keys), Client Area **Snapshots** tab with 1-click **Upgrade Quota** link, and Admin **Order Manager** Snapshot modal.
 - **Live VM Performance Graphs (`lib/WlsVmMetrics.php`, `assets/wls-metrics-charts.js`, `admin/ajax/vm_metrics.php`, `templates/clientarea.tpl`, `admin/order_manager.php`, `WhiteLabelServices.php`):**
   - Server-side multi-location Proxmox VE RRD & real-time status telemetry engine (`CPU %`, `Memory Used/Max`, `Network Inbound/Outbound`, `Disk Read/Write`, `Uptime`) reusing `WlsClusterConsole`'s Cloudflare KV cluster registry and live node discovery (live-migration / HA resilient) with 15-minute session ticket caching and zero Proxmox hostname/credential exposure to end-users.
   - Self-hosted, zero-CDN HiDPI Retina Canvas interactive chart engine (`assets/wls-metrics-charts.js`) with smooth Bezier area gradients, auto-scaled units (`%`, `MB/GB`, `Kbps/Mbps`, `KB/s–MB/s`), interactive hover/touch crosshairs, glassmorphic tooltips, and automatic Obsidian Dark / Pearl Light / Client Area theming.

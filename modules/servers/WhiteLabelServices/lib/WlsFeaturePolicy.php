@@ -19,6 +19,7 @@ class WlsFeaturePolicy {
             'can_hostname' => true,
             'can_reset' => true,
             'can_metrics' => true,
+            'can_snapshots' => true,
         ];
     }
 

@@ -230,6 +230,15 @@ $permItems = [
         'badge' => $isTr ? 'Güvenli' : 'Safe',
         'badge_cls' => 'wls-badge-success',
     ],
+    'can_snapshots' => [
+        'icon' => 'fa-camera',
+        'title' => $isTr ? 'Anlık Görüntü (Snapshot) Yönetimi' : 'VM Snapshot Management',
+        'desc' => $isTr
+            ? 'Müşterinin ürün/sipariş kotası dahilinde snapshot oluşturma, geri yükleme ve silme yapabilmesine izin verir.'
+            : 'Lets clients list, create, restore, and delete snapshots strictly within their plan/order quota.',
+        'badge' => $isTr ? 'Kotalı' : 'Quota-Enforced',
+        'badge_cls' => 'wls-badge-info',
+    ],
     'can_rebuild' => [
         'icon' => 'fa-compact-disc',
         'title' => $isTr ? 'İşletim Sistemi Yeniden Kurulumu (Rebuild)' : 'OS Reinstall (Rebuild)',

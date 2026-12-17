@@ -114,6 +114,15 @@ $t = [
     'metrics_cf_avg' => $lang === 'tr' ? 'Ortalama' : 'Avg',
     'metrics_cf_max' => $lang === 'tr' ? 'Tepe' : 'Peak',
     'metrics_auto' => $lang === 'tr' ? 'Oto 30sn' : 'Auto 30s',
+    'snap_btn' => $lang === 'tr' ? 'Snapshot' : 'Snapshots',
+    'snap_title' => $lang === 'tr' ? 'VM Snapshot Yönetimi' : 'VM Snapshot Manager',
+    'snap_create' => $lang === 'tr' ? 'Snapshot Oluştur' : 'Create Snapshot',
+    'snap_restore' => $lang === 'tr' ? 'Geri Yükle' : 'Restore',
+    'snap_delete' => $lang === 'tr' ? 'Sil' : 'Delete',
+    'snap_empty' => $lang === 'tr' ? 'Bu VM için henüz snapshot oluşturulmamış.' : 'No snapshots exist for this VM yet.',
+    'snap_no_perm' => $lang === 'tr' ? 'Proxmox müşteri rolünde VM.Snapshot yetkisi henüz aktif değil (Salt Okunur).' : 'Proxmox role does not have VM.Snapshot privilege yet (Read-Only).',
+    'snap_confirm_restore' => $lang === 'tr' ? 'VM "%s" snapshot noktasına geri döndürülsün mü? Mevcut değişiklikler kaybolur.' : 'Restore VM to snapshot "%s"? Current changes will be lost.',
+    'snap_confirm_delete' => $lang === 'tr' ? '"%s" snapshot kaydı kalıcı olarak silinsin mi?' : 'Permanently delete snapshot "%s"?',
 ];
 
 $extraStyles = '
@@ -517,6 +526,59 @@ $extraStyles = '
         </div>
     </div>
 
+    <!-- Admin VM Snapshot Manager Modal -->
+    <div class="wls-modal-backdrop" id="omSnapModal" onclick="if(event.target===this) closeSnapModal()">
+        <div class="wls-modal-panel om-modal-wide">
+            <div class="wls-modal-head">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <h3><i class="fas fa-camera" style="color:var(--wls-sky);"></i> <span id="omSnapTitle"><?= wls_e($t['snap_title']) ?></span></h3>
+                    <span class="wls-badge wls-badge-neutral wls-tabular" id="omSnapQuotaBadge" style="display:none;"></span>
+                    <span class="wls-badge wls-badge-neutral" id="omSnapPermBadge" style="display:none;"></span>
+                </div>
+                <button type="button" class="wls-modal-close" onclick="closeSnapModal()"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="wls-modal-body" style="max-height:74vh;overflow-y:auto;">
+                <div id="omSnapPermAlert" class="wls-alert wls-alert-warning" style="display:none;margin-bottom:14px;">
+                    <i class="fas fa-shield-alt"></i> <span><?= wls_e($t['snap_no_perm']) ?></span>
+                </div>
+                <div id="omSnapTaskAlert" class="wls-alert wls-alert-info" style="display:none;margin-bottom:14px;">
+                    <i class="fas fa-spinner fa-spin"></i> <span id="omSnapTaskText">Snapshot task running...</span>
+                </div>
+
+                <!-- Inline Create Form -->
+                <div id="omSnapCreateBox" style="display:none;padding:14px;border-radius:12px;background:var(--wls-surface-2);border:1px solid var(--wls-border);margin-bottom:16px;">
+                    <div class="wls-grid-2" style="gap:10px;">
+                        <div class="wls-form-group" style="margin-bottom:0;">
+                            <label><?= $lang === 'tr' ? 'Snapshot Adı' : 'Snapshot Name' ?></label>
+                            <input type="text" id="omSnapName" maxlength="40" placeholder="snap-20261217-2200">
+                        </div>
+                        <div class="wls-form-group" style="margin-bottom:0;">
+                            <label><?= $lang === 'tr' ? 'Açıklama (Opsiyonel)' : 'Description (Optional)' ?></label>
+                            <input type="text" id="omSnapDesc" maxlength="200" placeholder="<?= $lang === 'tr' ? 'Bakım öncesi yedek' : 'Pre-maintenance backup' ?>">
+                        </div>
+                    </div>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:11px;flex-wrap:wrap;">
+                        <label id="omSnapRamWrap" style="display:inline-flex;align-items:center;gap:7px;font-size:0.79rem;color:var(--wls-text-secondary);cursor:pointer;margin:0;">
+                            <input type="checkbox" id="omSnapRam">
+                            <span><?= $lang === 'tr' ? 'RAM durumunu dahil et (KVM)' : 'Include RAM state (KVM)' ?></span>
+                        </label>
+                        <button type="button" class="wls-btn wls-btn-primary wls-btn-sm" id="btnOmSnapCreate" onclick="submitOmCreateSnap()">
+                            <i class="fas fa-camera"></i> <?= wls_e($t['snap_create']) ?>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="omSnapBody"></div>
+            </div>
+            <div class="wls-modal-foot">
+                <button type="button" class="wls-btn wls-btn-secondary" id="btnOmSnapRefresh" onclick="loadOmSnapshots(true)">
+                    <i class="fas fa-sync-alt"></i> <?= wls_e($t['refresh']) ?>
+                </button>
+                <button type="button" class="wls-btn wls-btn-secondary" onclick="closeSnapModal()"><?= wls_e($t['close']) ?></button>
+            </div>
+        </div>
+    </div>
+
 <script src="../assets/wls-metrics-charts.js?v=1.0.0"></script>
 <script>
 var omLang = <?= json_encode($t, JSON_UNESCAPED_UNICODE) ?>;
@@ -698,6 +760,7 @@ function renderOmTable() {
         if (it.wls.service_id) {
             if (it.wls.vm_id) {
                 acts += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" onclick="openMetricsModal(' + it.service_id + ')" title="' + wlsEsc(omLang.metrics_title) + '"><i class="fas fa-chart-area" style="color:var(--wls-accent-text);"></i></button>';
+                acts += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" onclick="openSnapModal(' + it.service_id + ')" title="' + wlsEsc(omLang.snap_title) + '"><i class="fas fa-camera" style="color:var(--wls-sky);"></i></button>';
             }
             acts += '<button type="button" class="wls-btn wls-btn-primary wls-btn-sm" onclick="runOmAction(\'sync_vm\', ' + it.service_id + ', this)"><i class="fas fa-sync"></i> ' + wlsEsc(omLang.sync) + '</button>';
             acts += '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm" onclick="openUnlinkModal(' + it.service_id + ')" title="' + wlsEsc(omLang.unlink_title) + '"><i class="fas fa-unlink"></i> ' + wlsEsc(omLang.unlink) + '</button>';
@@ -830,6 +893,7 @@ function openInspectModal(sid) {
         }
         if (it.wls.vm_id) {
             foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="closeInspectModal(); openMetricsModal(' + it.service_id + ');"><i class="fas fa-chart-area" style="color:var(--wls-accent-text);"></i> ' + wlsEsc(omLang.metrics_btn) + '</button>';
+            foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="closeInspectModal(); openSnapModal(' + it.service_id + ');"><i class="fas fa-camera" style="color:var(--wls-sky);"></i> ' + wlsEsc(omLang.snap_btn) + '</button>';
         }
         foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="runOmAction(\'check_provision\', ' + it.service_id + ', this)"><i class="fas fa-heartbeat"></i> ' + wlsEsc(omLang.check) + '</button>';
         foot += '<button type="button" class="wls-btn wls-btn-primary" onclick="runOmAction(\'sync_vm\', ' + it.service_id + ', this)"><i class="fas fa-sync"></i> ' + wlsEsc(omLang.sync) + '</button>';
@@ -1231,8 +1295,140 @@ function loadOmMetrics(showSkeleton) {
     });
 }
 
+var omSnapSid = 0;
+var omSnapPollTimer = null;
+
+function openSnapModal(sid) {
+    var it = findItem(sid);
+    if (!it) return;
+    omSnapSid = Number(sid);
+    $('#omSnapTitle').text(omLang.snap_title + ' — #' + it.service_id + ' (' + (it.domain || it.product_name) + ')');
+    var now = new Date();
+    function p2(n) { return n < 10 ? '0' + n : String(n); }
+    $('#omSnapName').val('snap-' + now.getFullYear() + p2(now.getMonth() + 1) + p2(now.getDate()) + '-' + p2(now.getHours()) + p2(now.getMinutes()));
+    $('#omSnapDesc').val('');
+    $('#omSnapRam').prop('checked', false);
+    $('#omSnapQuotaBadge, #omSnapPermBadge, #omSnapPermAlert, #omSnapTaskAlert, #omSnapCreateBox').hide();
+    $('#omSnapModal').addClass('open');
+    loadOmSnapshots(false);
+}
+
+function closeSnapModal() {
+    $('#omSnapModal').removeClass('open');
+    if (omSnapPollTimer) { clearInterval(omSnapPollTimer); omSnapPollTimer = null; }
+}
+
+function loadOmSnapshots(forceRef) {
+    if (!omSnapSid) return;
+    var $btn = $('#btnOmSnapRefresh').prop('disabled', true);
+    $btn.find('i').addClass('fa-spin');
+    $('#omSnapBody').html('<div class="wls-skeleton" style="height:64px;margin-bottom:10px;"></div><div class="wls-skeleton" style="height:64px;"></div>');
+    $.post('ajax/vm_snapshots.php', { action: 'list', service_id: omSnapSid, force: forceRef ? 1 : 0 }, function(res) {
+        $btn.prop('disabled', false);
+        $btn.find('i').removeClass('fa-spin');
+        if (!res || res.status !== 'success' || !res.data) {
+            $('#omSnapBody').html('<div class="wls-alert wls-alert-error"><i class="fas fa-exclamation-triangle"></i> <span>' + wlsEsc((res && res.message) || 'Error') + '</span></div>');
+            return;
+        }
+        var d = res.data;
+        var q = d.quota || { used: 0, limit: 1, remaining: 1 };
+        var p = d.permissions || {};
+        $('#omSnapQuotaBadge').attr('class', 'wls-badge wls-tabular ' + (q.remaining > 0 ? 'wls-badge-info' : 'wls-badge-warning')).text('Quota: ' + q.used + ' / ' + q.limit).show();
+        $('#omSnapPermBadge').attr('class', 'wls-badge ' + (p.can_create ? 'wls-badge-success' : 'wls-badge-warning')).text(p.can_create ? 'VM.Snapshot: OK' : 'Read-Only').show();
+        $('#omSnapPermAlert').toggle(!p.write_supported);
+        $('#omSnapCreateBox').toggle(!!p.can_create);
+        $('#btnOmSnapCreate').prop('disabled', !q.can_create_more);
+        $('#omSnapRamWrap').toggle(!!d.supports_vmstate);
+
+        var list = d.snapshots || [];
+        if (!list.length) {
+            $('#omSnapBody').html('<div style="text-align:center;padding:34px;color:var(--wls-text-muted);">' + wlsEsc(omLang.snap_empty) + '</div>');
+            return;
+        }
+        var rows = list.map(function(sn) {
+            var acts = '';
+            if (p.can_rollback) {
+                acts += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" onclick="runOmSnapAction(\'rollback\', \'' + wlsEsc(sn.name).replace(/'/g, "\\'") + '\')"><i class="fas fa-history"></i> ' + wlsEsc(omLang.snap_restore) + '</button>';
+            }
+            if (p.can_delete) {
+                acts += '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm" onclick="runOmSnapAction(\'delete\', \'' + wlsEsc(sn.name).replace(/'/g, "\\'") + '\')"><i class="fas fa-trash-alt"></i> ' + wlsEsc(omLang.snap_delete) + '</button>';
+            }
+            return '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;border-radius:11px;background:var(--wls-surface-2);border:1px solid var(--wls-border);margin-bottom:8px;">'
+                + '<div><div style="font-weight:700;font-size:0.88rem;display:flex;align-items:center;gap:7px;">'
+                + '<i class="fas fa-camera" style="color:var(--wls-sky);"></i> ' + wlsEsc(sn.name)
+                + (sn.vmstate ? ' <span class="wls-badge wls-badge-success">RAM</span>' : '')
+                + (sn.is_current_parent ? ' <span class="wls-badge wls-badge-info">Active</span>' : '')
+                + '</div><div style="font-size:0.76rem;color:var(--wls-text-muted);margin-top:3px;" class="wls-tabular">' + wlsEsc(sn.snaptime_iso || '—') + (sn.description ? (' &bull; ' + wlsEsc(sn.description)) : '') + '</div></div>'
+                + '<div style="display:flex;gap:6px;">' + acts + '</div>'
+                + '</div>';
+        }).join('');
+        $('#omSnapBody').html(rows);
+    }, 'json').fail(function() {
+        $btn.prop('disabled', false);
+        $btn.find('i').removeClass('fa-spin');
+        $('#omSnapBody').html('<div class="wls-alert wls-alert-error">Connection error</div>');
+    });
+}
+
+function pollOmSnapTask(taskId) {
+    $('#omSnapTaskAlert').show();
+    if (omSnapPollTimer) clearInterval(omSnapPollTimer);
+    if (!taskId) {
+        setTimeout(function() { $('#omSnapTaskAlert').hide(); loadOmSnapshots(true); }, 2000);
+        return;
+    }
+    var tries = 0;
+    omSnapPollTimer = setInterval(function() {
+        tries++;
+        $.post('ajax/vm_snapshots.php', { action: 'task_status', service_id: omSnapSid, task_id: taskId }, function(res) {
+            if (tries > 45 || (res && res.status === 'success' && res.data && res.data.done)) {
+                clearInterval(omSnapPollTimer);
+                omSnapPollTimer = null;
+                $('#omSnapTaskAlert').hide();
+                if (res && res.data && res.data.error_summary && window.wlsToast) wlsToast(res.data.error_summary, 'error');
+                loadOmSnapshots(true);
+            }
+        }, 'json');
+    }, 2200);
+}
+
+function submitOmCreateSnap() {
+    var name = ($('#omSnapName').val() || '').trim();
+    var desc = ($('#omSnapDesc').val() || '').trim();
+    var ram = $('#omSnapRam').is(':checked') ? 1 : 0;
+    if (!name) return;
+    var $b = $('#btnOmSnapCreate').prop('disabled', true);
+    $.post('ajax/vm_snapshots.php', { action: 'create', service_id: omSnapSid, snapname: name, description: desc, vmstate: ram }, function(res) {
+        $b.prop('disabled', false);
+        if (res && res.status === 'success') {
+            if (window.wlsToast) wlsToast(res.message || 'Snapshot started', 'success');
+            pollOmSnapTask((res.data && res.data.task_id) || '');
+        } else {
+            if (window.wlsToast) wlsToast((res && res.message) || 'Failed', 'error');
+        }
+    }, 'json').fail(function() {
+        $b.prop('disabled', false);
+        if (window.wlsToast) wlsToast('Connection error', 'error');
+    });
+}
+
+function runOmSnapAction(act, snapName) {
+    var msg = (act === 'rollback' ? omLang.snap_confirm_restore : omLang.snap_confirm_delete).replace('%s', snapName);
+    if (!window.confirm(msg)) return;
+    $.post('ajax/vm_snapshots.php', { action: act, service_id: omSnapSid, snapname: snapName }, function(res) {
+        if (res && res.status === 'success') {
+            if (window.wlsToast) wlsToast(res.message || 'Started', 'success');
+            pollOmSnapTask((res.data && res.data.task_id) || '');
+        } else {
+            if (window.wlsToast) wlsToast((res && res.message) || 'Action failed', 'error');
+        }
+    }, 'json').fail(function() {
+        if (window.wlsToast) wlsToast('Connection error', 'error');
+    });
+}
+
 $(document).keyup(function(e) {
-    if (e.key === 'Escape') { closeInspectModal(); closeLinkModal(); closeUnlinkModal(); closeImportOrphanModal(); closeMetricsModal(); }
+    if (e.key === 'Escape') { closeInspectModal(); closeLinkModal(); closeUnlinkModal(); closeImportOrphanModal(); closeMetricsModal(); closeSnapModal(); }
 });
 
 $(document).ready(function() {
