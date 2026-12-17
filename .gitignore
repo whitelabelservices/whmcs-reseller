@@ -19,9 +19,8 @@ Thumbs.db
 .vscode/
 backups/
 
-# Dahili / özel dokümanlar ve çalışma zamanı çıktıları
-docs/api-spec.json
-docs/cloudflare-kv-worker.md
+# Local runtime artifacts and private documentation
+docs/*.json
 docs/*internal*
 docs/*private*
 modules/servers/WhiteLabelServices/admin.zip

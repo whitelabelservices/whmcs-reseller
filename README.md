@@ -1,22 +1,26 @@
-# WhiteLabelServices WHMCS Modülü
+# WhiteLabelServices WHMCS Reseller Module
 
-WhiteLabelServices VPS hizmetlerini WHMCS üzerinden sağlamak ve yönetmek için sunucu modülü, yönetim paneli eklentisi ve WHMCS hook yükleyicisi.
+Enterprise server module, reseller admin portal addon, and WHMCS hook loader for provisioning and managing WhiteLabelServices multi-location VPS & LXC services directly inside WHMCS.
 
-> Modül bildirimi sürümü: `1.2.0`  
-> Uyumluluk: PHP `7.4` – `8.4`, WHMCS `7.x` / `8.x` / `8.10+ (Smarty 4)` / `9.x`  
-> Lisans: Proprietary
+> **Module Version:** `1.2.0`  
+> **Compatibility:** PHP `7.4` – `8.4` | WHMCS `7.x` / `8.x` / `8.10+ (Smarty 4)` / `9.x`  
+> **License:** Proprietary
 
-## Gereksinimler
+---
 
-- Çalışan bir WHMCS kurulumu (`7.x`, `8.x`, `8.10+` Smarty 4 veya `9.x`)
-- PHP `7.4` – `8.4`, `cURL`, `JSON`, `OpenSSL` ve geçerli SSL/CA sertifika deposu
-- WhiteLabelServices API adresi ve reseller kullanıcı bilgileri
-- Kısa `/wls/` adresi kullanılacaksa Apache `mod_rewrite`
-- Düzenli çalışan WHMCS cron görevi (önerilen: 1–5 dakika)
+## Requirements
 
-## Dosya yapısı
+- A working WHMCS installation (`7.x`, `8.x`, `8.10+` Smarty 4, or `9.x`)
+- PHP `7.4` – `8.4` with `cURL`, `JSON`, `OpenSSL`, `ZipArchive`, and a valid CA certificate bundle
+- WhiteLabelServices reseller API credentials
+- Apache `mod_rewrite` (optional, only if you want the `/wls/` short URL)
+- Active WHMCS cron job (recommended interval: 1–5 minutes)
 
-Depo, WHMCS kök dizinini yansıtacak şekilde hazırlanmıştır:
+---
+
+## Directory Structure
+
+The repository mirrors the WHMCS root directory:
 
 ```text
 includes/
@@ -31,11 +35,13 @@ docs/
 └── apache-wls-panel-rewrite.txt
 ```
 
-## Kurulum
+---
 
-1. WHMCS dosyalarının ve veritabanının yedeğini alın.
-2. Bu depodaki `modules` ve `includes` klasörlerini, klasör yapısını koruyarak WHMCS kök dizinine yükleyin. Depo klasörünün kendisini WHMCS içine koymayın.
-3. Aşağıdaki yolların oluştuğunu doğrulayın:
+## Installation
+
+1. Back up your WHMCS files and database.
+2. Upload the `modules` and `includes` folders from this repository (or the signed GitHub Release ZIP) into your WHMCS root directory, preserving folder structure. Do not upload the repository root folder itself inside WHMCS.
+3. Verify that these core paths exist:
 
    ```text
    {WHMCS_ROOT}/modules/servers/WhiteLabelServices/WhiteLabelServices.php
@@ -43,113 +49,118 @@ docs/
    {WHMCS_ROOT}/includes/hooks/whitelabelservices_loader.php
    ```
 
-4. Dosyaların web sunucusu tarafından okunabildiğini doğrulayın. Gereğinden geniş yazma izinleri (`777` gibi) vermeyin.
+4. Ensure files are readable by your web server (`755` for directories, `644` for files; never use `777`).
 
-`whitelabelservices_loader.php`, WHMCS tarafından hook olarak yüklenir ve sunucu modülündeki `hooks.php` dosyasını çağırır. Bu dosya özellikle `{WHMCS_ROOT}/includes/hooks/` altında kalmalıdır.
+`whitelabelservices_loader.php` is automatically discovered by WHMCS and boots the server module's `hooks.php`. It must remain in `{WHMCS_ROOT}/includes/hooks/`.
 
-## Sunucu bağlantısı (bir kez)
+---
 
-1. WHMCS yönetim alanında **System Settings > Servers** bölümünü açın.
-2. Yeni sunucu ekleyin ve modül olarak **WhiteLabelServices** seçin.
-3. **Hostname** alanına API sunucusunun alan adını protokol eklemeden yazın. Modül bağlantıyı HTTPS üzerinden kurar.
-4. Reseller API kullanıcı adını ve parolasını WHMCS sunucu alanlarına girin.
-5. **Test Connection** ile bağlantıyı doğrulayın ve sunucuyu etkinleştirin.
+## Server Connection (One-Time Setup)
 
-Gerçek kullanıcı adı, parola, erişim tokenı veya yenileme tokenı kaynak dosyalara ve Git deposuna yazılmamalıdır. Kimlik bilgileri WHMCS sunucu yapılandırması üzerinden sağlanır; API tokenları modül tarafından çalışma zamanında alınır ve yönetilir.
+1. In WHMCS Admin, open **System Settings > Servers**.
+2. Click **Add New Server** and choose **WhiteLabelServices** as the module.
+3. Enter your WhiteLabelServices API hostname in the **Hostname** field (without `https://`). The module enforces strict HTTPS with TLS verification.
+4. Enter your reseller API username and password in the WHMCS server credential fields.
+5. Click **Test Connection** to verify authentication, then save and activate the server.
 
-Sunucu bağlantısı yalnızca bir kez tanımlanır. Ürünler için ayrıca API adresi, kullanıcı bilgisi veya token girilmez; portal bu bağlantıyı kullanır ve token işlemlerini otomatik yürütür.
+Never hardcode API credentials or tokens in source files. Credentials are stored encrypted in WHMCS and access/refresh tokens are managed automatically at runtime.
 
-## WLS yönetim paneli
+---
 
-Paket, `modules/addons/wlsportal` altında bir yönetim paneli kısayolu içerir.
+## WLS Admin Portal
 
-1. **System Settings > Addon Modules** bölümünden **WLS Panel** eklentisini etkinleştirin.
-2. Yönetici rollerine eklenti erişim yetkisi verin.
-3. Paneli WHMCS addon sayfasından açın.
+The package includes a reseller management portal under `modules/addons/wlsportal`.
 
-### Öne çıkan Bayi (Reseller) Yönetim Yetenekleri
-- **Tam Yedekleme (VM Backups) & Snapshot Yönetimi (`WlsVmBackups`, `WlsVmSnapshots`):** Çoklu lokasyon Proxmox VE API üzerinden sunucu bazlı tam yedek alma (`snapshot`/`suspend`/`stop`), geri yükleme ve silme; canlı RBAC + yedekleme depolama keşfi, sıkı `vmid` izolasyonu, opak `backup_id`/`task_id` vekili ve sunucu taraflı atomik kilitli kota kontrolü.
-- **Cloud Firewall Yönetimi (`admin/firewall.php`) & Çok Kiracılı Müşteri Firewall Sekmesi:** Tüm 13 `/api/cloudfirewall/*` (`v1.1.0`) ucunu destekler. Bayiler tüm filonun güvenlik gruplarını, IPv4/IPv6 gelen izin kurallarını (IN ACCEPT) ve sunucu koruma haritasını yönetebilir; son kullanıcılar kendi sunucuları için izole güvenlik duvarı açıp kural ekleyebilir (gerçek müşteri IP'si ile "Mevcut IP'm", paylaşımlı gruplarda salt-okunur koruma, giden TCP 25 kilit göstergesi).
-- **Müşteri Arayüzü Stüdyosu (`admin/client_ui.php`) & Çoklu Düzen VPS Paneli:** Bayi yönetim panelinden son kullanıcı arayüzünün düzenini (**Sol Sidebar**, **Üst Bar**, **Kompakt**), tema modunu (**Açık / Koyu / Otomatik** + isteğe bağlı müşteri tema geçişi), 4 başlık stilini, marka HEX renk paletini (canlı WCAG kontrast kontrolü), 6 hazır kurumsal şablonu ve 11 bileşen görünürlük ayarını canlı Masaüstü/Tablet/Mobil önizleme ile yönetme; 8 dilde tam yerel destek (`TR/EN/DE/FR/ES/RU/AR/AZ`).
-- **Cüzdan Ömrü (Runway) & Fatura Merkezi:** 7/14/30 günlük yenileme nakit akışı tahmini, tek tıkla eksik bakiye tamamlama, WLS faturalarını krediyle ödeme, 24 saatlik paylaşılabilir ödeme linki (`pay-link`) ve isteğe bağlı kapalı döngü otomatik yenileme (`InvoicePaid` → `/renew` + `/credit`).
-- **Gerçek Zamanlı P&L, MRR & Canlı Teklif Simülatörü (`admin/analytics.php`):** Lokasyon (`TR/DE/US`), paket ve hizmet bazlı kâr/zarar, net marj, zarardaki hizmet tespiti, CSV dışa aktarma ve canlı toptan maliyet/komisyon simülasyonu.
-- **Kur Sapması (FX Drift) & Otomatik Fiyat Koruma:** Günlük cron ile WHMCS döviz kuru sapmalarını izler, uyarı gönderir ve isteğe bağlı `.99` yuvarlamalı otomatik fiyat güncellemesi yapar.
-- **WHMCS Yerel Yönetici Widget & Müşteri Özet Şeridi:** WHMCS Ana Sayfa özeti (`AdminHomeWidgets`), müşteri profilinde WLS sunucu şeridi (`AdminAreaClientSummaryPage`) ve modernize edilmiş hizmet detay sekmesi (`AdminServicesTabFields`).
-- **Çok Kanallı Bildirim Yönlendirici (`WlsNotifier`):** Slack, Discord, Telegram ve HMAC-SHA256 Webhook kanallarına gerçek zamanlı bakiye, iptal, kurulum gecikmesi, kur sapması ve destek yanıtı bildirimleri.
-- **Özellik Politikası & Bakım Duyuruları:** Global veya ürün bazlı müşteri yetki matrisi (Konsol, Rebuild, rDNS, Ağ, Hostname, Reset) ve lokasyon hedefli (`TR/DE/US/Tümü`) white-label bakım/durum banner yayıncısı.
-- **Order Manager Toplu İşlemler, Sahipsiz Servis Aktarımı & Çift Yönlü Destek Köprüsü:** Toplu senkron/güç eşitleme, eşleşmemiş WLS servislerini tek tıkla WHMCS müşterisine aktarma, fatura döngüsü eşitleme, kapalı destek taleplerini yeniden açma/ek indirme ve WLS NOC yanıtlarının son kullanıcıya görünmeden özel WHMCS Admin Notu (`AddTicketNote`) olarak senkronlanması.
+1. Open **System Settings > Addon Modules** and activate **WLS Panel**.
+2. Grant access to the appropriate WHMCS administrator roles.
+3. Open **Addons > WLS Panel** from the WHMCS admin navigation.
 
-## Ürünleri WLS Admin Portal'dan içe aktarma (3 Lokasyon Desteği)
+### Key Capabilities
 
-WHMCS tarafında elle ürün açmanız veya ürünün modül alanlarını tek tek doldurmanız gerekmez.
+- **Signed GitHub Releases Update Center (`admin/updates.php`):** Checks GitHub Releases every 12 hours (ETag-cached), verifies **ECDSA-P256** cryptographic signatures and **SHA-256** digests, runs an 8-point preflight check, creates a mandatory SHA-256-verified backup of all 3 module paths before applying any file, verifies post-update health with **automatic rollback** on failure, and provides 1-click rollback from the last 3 backups. Automatic updates are **OFF by default** (`notify_only`); resellers can optionally enable `patch_only` (`1.2.x`) or `minor_and_patch` (`1.x.x`), while `Major` upgrades always require manual approval.
+- **VM Backups & Snapshots (`WlsVmBackups`, `WlsVmSnapshots`):** Full multi-location VM backup lifecycle (`snapshot`/`suspend`/`stop` modes, restore, delete) and instant VM snapshots with live RBAC detection, strict server-side quota enforcement, atomic per-service locks, and opaque proxy IDs that keep infrastructure internals hidden from end-users.
+- **Cloud Firewall (`admin/firewall.php` & Client Firewall Tab):** Full integration with all 13 Cloud Firewall API endpoints. Resellers manage fleet-wide security groups, IPv4/IPv6 inbound allow rules (`IN ACCEPT`), and server protection maps; end-users can activate isolated per-server firewall protection with starter templates (`Basic`, `Web`, `Windows`, `Strict`), real client IP detection, read-only protection on reseller-shared groups, and locked outbound SMTP (TCP 25) status indicators.
+- **Live VM Performance Graphs (`WlsVmMetrics`, `assets/wls-metrics-charts.js`):** Self-hosted, zero-CDN HiDPI Canvas charts for CPU, Memory, Network Throughput, and Disk I/O (`1H / 24H / 7D / 30D / 1Y`, `Average / Peak`, 30s auto-refresh) in the Client Area, Order Manager, and native WHMCS Service tab.
+- **Client UI Studio (`admin/client_ui.php`) & Multi-Layout Client Area:** Customize the customer VPS console layout (**Left Sidebar**, **Topbar**, **Compact**), theme mode (**Light / Dark / Auto** with native WHMCS dark-theme detection), 4 header styles, brand HEX palette with live WCAG contrast ratio, 6 curated presets, and 11 component visibility toggles with Desktop/Tablet/Mobile live preview.
+- **Wallet Runway Forecaster & Billing Hub:** 7/14/30-day cashflow runway projections, 1-click shortfall top-up, credit invoice payment, 24h shareable pay-links, direct PDF invoice download, and opt-in closed-loop auto-renewal (`InvoicePaid` → renew + credit).
+- **Real-Time P&L, MRR & Quote Simulator (`admin/analytics.php`):** Multi-currency revenue, wholesale cost, net margin breakdown by location (`TR / DE / US`), plan, and service, CSV export, and a live wholesale quote & payment fee simulator.
+- **FX Drift Guard & Margin Protection:** Daily exchange-rate drift monitoring with optional `.99`-rounded auto-repricing and live `Below Cost` / `Low Margin` product badges.
+- **Order Manager & Fleet Operations (`admin/order_manager.php`):** Live WHMCS ↔ WLS service reconciliation, Renewal Risk & due-date drift alerts, bulk sync/power reconcile, orphan service importer, 3-mode cancellation approval queue, opt-in ticket forwarding, two-way NOC reply sync into private WHMCS Admin Notes, and per-service Audit Log.
+- **Multi-Channel Real-Time Alert Router (`WlsNotifier`):** Slack, Discord, Telegram, and HMAC-SHA256 Webhook notifications for low balance, provisioning delays, cancellations, upgrade failures, auto-renewals, FX drift, NOC ticket replies, and module updates.
+- **Granular Feature Policy & White-Label Banners:** Global and per-product client permission matrix (Console, Metrics, Snapshots, Backups, Firewall, Rebuild, rDNS, Network Interfaces, Hostname, Reset) plus location-targeted (`TR / DE / US / All`) maintenance/status banners.
 
-1. **WLS Admin Portal > Ürün & Lokasyon Yönetimi** (`admin/pricing.php`) ekranını açın.
-2. Üstteki lokasyon kartlarından **Türkiye (İstanbul)**, **Almanya (Frankfurt)**, **ABD (New York)** veya **Tümü** filtresini seçin; isterseniz **Cloud Server** / **LXC Container** kategorisi arasında geçiş yapın.
-3. **Katalogdan İçe Aktar** sekmesinde kâr marjını (`0%` dahil), **WHMCS Grup Modunu** (önerilen: *Lokasyona Göre Otomatik Grup TR / DE / US*), isteğe bağlı **Marka Ön Eki** (white-label isimlendirme) ve taslak ayarını belirleyin.
-4. Tek tek **İçe Aktar** ya da checkbox / **3 Lokasyon VDS Seç** kısayolu ile **Seçilileri İçe Aktar** düğmesini kullanarak toplu aktarım yapın.
-5. **Kurulu Ürünler** sekmesinden tüm dönem/para birimi fiyatlarını güncelleyebilir veya **Seçenekleri Senkronla** ile OS şablonları ve yapılandırılabilir seçenekleri yenileyebilirsiniz.
+---
 
-İçe aktarma işlemi lokasyona göre WHMCS ürün gruplarını WHMCS sistem dilinize uygun varsayılan adla oluşturur ve 13 WHMCS dili için (`english`, `turkish`, `german`, `french`, `spanish`, `dutch`, `italian`, `portuguese-br`, `portuguese-pt`, `russian`, `arabic`, `azerbaijani`, `ukranian`) `tbldynamic_translations` çevirilerini otomatik kaydeder; böylece her müşteri kendi WHMCS diline uygun kategori isimlerini görür. Ayrıca çoklu para birimi kur dönüşümlü fiyatlar, `Cloud Flex` (`sliderinput`) kaynak seçenekleri ve `1 IP Address (Included) = $0.00` dropdown IP kademeleri otomatik oluşturulur.
+## Importing Products (3-Location Catalog)
 
-## Müşteri Paneli Çoklu Dil Desteği (WHMCS Yerel Dil Sistemi)
+You do not need to create WHMCS products or configurable options manually:
 
-- Müşteri hizmet yönetimi arayüzü (`templates/clientarea.tpl`) özel dil butonları yerine doğrudan **WHMCS'in aktif müşteri dilini** (`$_SESSION['Language']` → müşteri profili dili → WHMCS sistem dili → `english`) kullanır.
-- Modül `modules/servers/WhiteLabelServices/lang/` altında 8 hazır dil dosyası ile gelir (`english`, `turkish`, `german`, `french`, `spanish`, `russian`, `arabic`, `azerbaijani`).
-- Yeni bir dil eklemek için `lang/{whmcs_dil_adi}.php` dosyası eklenebilir veya WHMCS'in standart `lang/overrides/{dil}.php` dosyalarında `$_LANG['wls_<anahtar>'] = '...';` tanımlanarak tüm metinler güncelleme-güvenli biçimde özelleştirilebilir.
+1. Open **WLS Panel > Products Manager** (`admin/pricing.php`).
+2. Filter by location (**Turkey / Istanbul**, **Germany / Frankfurt**, **USA / New York**, or **All**) and switch between **Cloud Server** and **LXC Container** categories.
+3. Under **Import from Catalog**, set your profit margin, **WHMCS Group Mode** (recommended: *Auto-Group by Location*), and optional white-label brand prefix.
+4. Import products individually or in bulk. Multi-currency pricing, `1 IP Address (Included) = $0.00` tiers, configurable resource sliders, OS templates, and same-location upgrade ladders are provisioned automatically.
+5. Auto-created location product groups automatically populate `tbldynamic_translations` across 13 WHMCS languages so customers see localized group names in their chosen language.
 
-## Çoklu Lokasyon White-Label Konsol Tüneli & Telemetri
+---
 
-- **Bayinin Kendi Alan Adında Yerel noVNC:** Müşteri konsol ekranı (`console.php`) 302 yönlendirme yapmadan doğrudan bayinin kendi WHMCS alan adında açılır ve modül içindeki yerel noVNC HTML5 istemcisini (`assets/novnc/`) çalıştırır (`Ctrl+Alt+Del`, Metin/Şifre Yazdırma, Tam Ekran, Ölçekleme ve Yeniden Bağlan araç çubuğuyla).
-- **Cloudflare Worker WebSocket Tüneli:** Merkezi Cloudflare KV + Worker kayıt servisi (`https://whmcs.whitelabelservices.us`) 90 saniyelik AES-256-GCM şifreli tek kullanımlık oturum tokenı ile `PVEAuthCookie` başlığını sunucu tarafında Proxmox kümelerine (TR/DE/US) enjekte ederek WebSocket trafiğini tüneller — Safari/Firefox çerez engellerine takılmaz ve PHP sunucusunu yormaz.
-- **Opsiyonel Özel Konsol Alan Adı (CNAME):** Bayi isterse **WLS Panel > Ayarlar > Özel Konsol Alan Adı** alanına kendi alt alan adını (örn. `console.alanadiniz.com`, DNS `CNAME → whmcs.whitelabelservices.us`) yazarak WebSocket bağlantısının da tamamen kendi markasından geçmesini sağlayabilir; boş bırakılırsa varsayılan merkezi Worker tüneli otomatik kullanılır.
-- **Live Migration & HA Uyumluluğu:** Her konsol açılışında ilgili kümenin Proxmox `/api2/json/cluster/resources` ucu canlı sorgulanır; live migration veya HA failover sonrası node değişse bile bağlantı her zaman güncel node'a yönlenir.
-- **NOC Telemetri:** Portal API istekleri NOC istatistikleri için standart `X-WLS-*` header'larını içerir.
+## Native Multi-Language Client Area
 
-## Sipariş, Kupon ve Aktivasyon Kuyruğu
+- The client VPS management screen (`templates/clientarea.tpl`) follows **WHMCS's native active client language** (`$_SESSION['Language']` → client profile language → WHMCS system language → `english`).
+- Ships with 8 complete built-in languages under `modules/servers/WhiteLabelServices/lang/`: `english`, `turkish`, `german`, `french`, `spanish`, `russian`, `arabic` (full RTL), and `azerbaijani`.
+- Any string can be customized update-safely via WHMCS's native `lang/overrides/{language}.php` using `$_LANG['wls_<key>'] = '...';`.
 
-- **Aktivasyon Takibi:** Yeni siparişler cron üzerinden kademeli aralıklarla (`0-30 dk` her cron, `30 dk-6 sa` 5 dk, `6 sa` sonrası 15 dk, uyarı eşiği sonrası saatlik) takip edilir. Ayarlanabilir eşik (varsayılan `24 saat`) aşılırsa yöneticiye tek seferlik bildirim gönderilir.
-- **Promosyon Kodu Politikası:** Global promosyon kodu **WLS Panel > Ayarlar** üzerinden tanımlanır; ürün bazlı kapatmak için WHMCS Ürün Modül Ayarları > Promosyon Kodu alanına `NONE` yazılabilir. İsteğe bağlı olarak kupon reddedildiğinde (`coupon_not_applicable_1` vb.) kuponsuz otomatik devam (`promo_fallback_retry`) etkinleştirilebilir.
-- **Bayi Finans & Güvenlik Araçları:** WLS Dashboard üzerinden **Fatura PDF İndirme**, **Bakiye Yükle (Add Funds)**, **Düşük Bakiye Uyarısı** (saatlik cron + tek seferlik e-posta + Dashboard banner'ı), **Ürünler Maliyet/Marj Koruması** (*Maliyet Altı* / *Düşük Marj* canlı etiketleri) ve 6 noktalı **Sistem Sağlığı & CNAME Self-Check** testi sunulur.
-- **Order Manager & Yenileme Riski:** **Sipariş & Hizmet Yöneticisi** (`admin/order_manager.php`), WHMCS hizmetlerini canlı WLS API hizmetleriyle eşleştirir; ≤3 gün içinde WLS süresi dolacak veya WHMCS–WLS bitiş tarihi ≥3 gün kaymış hizmetleri **Yenileme Riski** filtresiyle öne çıkarır; İncele penceresinden tek tıkla **WLS Siparişini Tetikle**, **WLS'te Yenile**, **Güç Durumunu Eşitle**, **Hizmeti Ayır** ve son 12 **İşlem Geçmişi (Audit Log)** kaydını gösterir.
-- **İptal ve Destek Kuyruğu Kontrolü:** İptal iletimi **3 modlu** (`Manuel Onay [varsayılan güvenli]` / `Otomatik` / `Kapalı`) olarak **İptal Yönetimi** veya **Ayarlar** ekranından seçilebilir; destek bileti otomatik iletimi (`auto_forward_tickets`) varsayılan olarak kapalıdır ve tek tıkla açılıp kapatılabilir.
+---
 
-## Apache kısa URL ayarı
+## White-Label HTML5 Console
 
-Bu adım yalnızca Apache kullanan ve paneli `https://alanadiniz.com/wls/` adresinden açmak isteyen kurulumlar içindir.
+- The customer console (`console.php`) loads self-hosted noVNC (`assets/novnc/`) directly on your own WHMCS domain with no external redirects, including `Ctrl+Alt+Del`, Type Text, Viewport Scaling, Fullscreen, and Reconnect controls.
+- Multi-location clusters (`TR / DE / US`) resolve the active node dynamically on each launch (resilient to live migration and HA failover).
+- **Optional Custom Console CNAME:** Resellers who also want the WebSocket endpoint on their own domain can configure a custom CNAME under **WLS Panel > Settings > Brand & System**; leaving it blank uses the default managed tunnel automatically.
 
-WHMCS kök dizinindeki mevcut `.htaccess` dosyasını yedekleyin. Dosyayı değiştirmeyin veya tamamen üzerine yazmayın; `RewriteEngine On` satırından sonra ve WHMCS genel front-controller kuralından önce aşağıdaki bloğu ekleyin:
+---
+
+## Optional Apache Short URL (`/wls/`)
+
+If you run Apache and want to access the admin portal at `https://yourdomain.com/wls/`, back up your WHMCS `.htaccess` and insert the following snippet after `RewriteEngine On` and before WHMCS's catch-all front-controller rule:
 
 ```apache
 RewriteRule ^wls/?$ modules/servers/WhiteLabelServices/admin/index.php [L,QSA]
 RewriteRule ^wls/(.+)$ modules/servers/WhiteLabelServices/admin/$1 [L,QSA]
 ```
 
-Aynı kayıt [`docs/apache-wls-panel-rewrite.txt`](docs/apache-wls-panel-rewrite.txt) dosyasında da bulunur. Kuralları değiştirmeden kullanın.
+This snippet is also available in [`docs/apache-wls-panel-rewrite.txt`](docs/apache-wls-panel-rewrite.txt). For Nginx or IIS, add the equivalent rewrite rules in your server configuration.
 
-Nginx veya IIS bu `.htaccess` kurallarını kullanmaz; eşdeğer yönlendirme web sunucusu yapılandırmasına ayrıca eklenmelidir.
+---
 
-## Kurulum kontrolü
+## Post-Install Verification Checklist
 
-- **Test Connection** başarılı oluyor.
-- WLS API ürünleri **Ürün & Lokasyon Yönetimi > Katalogdan İçe Aktar** altında listeleniyor.
-- İçe aktarılan ürün **Kurulu Ürünler (WHMCS)** sekmesine geçiyor ve WHMCS ürün kaydı + 13 dilli lokasyon grubu otomatik oluşuyor.
-- `includes/hooks/whitelabelservices_loader.php` ve `modules/servers/WhiteLabelServices/console.php` yerinde ve okunabilir.
-- Dashboard üzerindeki **Sistem Sağlığı Testi (Test)** tüm kontrollerden yeşil geçiyor.
-- WHMCS cron görevi hatasız tamamlanıyor.
-- Addon modülü yetkili yönetici hesabıyla açılıyor.
-- Apache kısa URL kullanılıyorsa `/wls/` yolu 404 vermiyor.
-- Test siparişi, canlı müşteri veya ödeme oluşturmadan önce beklenen hizmet akışını tamamlıyor.
+- **Test Connection** succeeds under **System Settings > Servers**.
+- Products appear under **WLS Panel > Products Manager > Import from Catalog**.
+- Dashboard **System Health Check** passes all checks green.
+- **WLS Panel > Updates** preflight matrix passes all 8 checks green.
+- WHMCS cron completes without errors.
+- A test order provisions and syncs cleanly end-to-end.
 
-## Sorun giderme
+---
 
-- **404 /wls/**: `mod_rewrite` etkinliğini, `.htaccess` desteğini (`AllowOverride`) ve kuralların WHMCS genel yönlendirmesinden önce olduğunu kontrol edin.
-- **Authentication failed**: Hostname, reseller kullanıcı adı/parolası, HTTPS erişimi ve sunucu saatini kontrol edin; ardından **Test Connection** çalıştırın.
-- **Hook çalışmıyor**: Loader dosyasının tam olarak `includes/hooks/` altında olduğunu ve `modules/servers/WhiteLabelServices/hooks.php` dosyasının bulunduğunu doğrulayın.
-- **Kuyruk görevleri ilerlemiyor**: WHMCS cron görevinin düzenli çalıştığını ve WHMCS activity log kayıtlarını kontrol edin.
-- **Ürün listesi boş**: WhiteLabelServices sunucusunun aktif olduğunu, API hesabının ürünleri görme yetkisini ve bağlantı testini kontrol edin.
+## Updating
 
-Üretimde yalnızca gerektiğinde debug modunu açın; inceleme tamamlanınca tekrar kapatın.
+### Recommended: Built-in Update Center
+1. Open **WLS Panel > Updates** (`admin/updates.php`) and click **Check Now**.
+2. Review the changelog, ECDSA-P256 signature verification badge, and preflight checks.
+3. Click **Backup & Update** and confirm. The module automatically creates a SHA-256-verified backup before applying the update and rolls back automatically if post-update health checks fail.
 
-## Güncelleme
+### Manual Update
+1. Back up your WHMCS files and database.
+2. Upload the updated `modules/` and `includes/` directories from the official GitHub Release ZIP while preserving `modules/servers/WhiteLabelServices/storage/`.
+3. Do not overwrite your existing `.htaccess`. Clear WHMCS `templates_c/` if needed.
 
-Güncelleme öncesinde dosya ve veritabanı yedeği alın. Yeni `modules` ve `includes` içeriklerini aynı yolları koruyarak yükleyin. Mevcut `.htaccess` dosyanızı paketle değiştirmeyin; gerekiyorsa rewrite bloğunu elle birleştirin. Ardından bağlantı testi ve test siparişi akışını yeniden çalıştırın.
+---
+
+## Troubleshooting
+
+- **`404 /wls/`:** Verify Apache `mod_rewrite`, `AllowOverride All`, and ensure the WLS rewrite block is placed above WHMCS's general front-controller rule.
+- **Authentication failed:** Double-check your server hostname, reseller username/password, outbound HTTPS connectivity, and server clock (NTP), then run **Test Connection**.
+- **Hooks not running:** Confirm `includes/hooks/whitelabelservices_loader.php` and `modules/servers/WhiteLabelServices/hooks.php` both exist and are readable.
+- **Queues not progressing:** Verify WHMCS cron execution and review WHMCS **System Activity Log**.
+- **Debug Mode:** Keep Debug Mode **OFF** in production; enable it temporarily under **WLS Panel > Settings** only while diagnosing an issue.

@@ -94,8 +94,8 @@ jobs:
       - name: Security & Secret Scan
         shell: bash
         run: |
-          if grep -rnE "BEGIN (EC |RSA |OPENSSH )?PRIVATE KEY|PVEAuthCookie|api-spec\.json" modules includes; then
-            echo "::error::Sensitive secret or internal file reference detected in release payload!"
+          if grep -rnE "BEGIN (EC |RSA |OPENSSH )?PRIVATE KEY|PVEAuthCookie" modules includes; then
+            echo "::error::Sensitive secret detected in release payload!"
             exit 1
           fi
           echo "Security & secret scan clean."

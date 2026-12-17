@@ -715,12 +715,12 @@ $extraStyles = '
                                         <div><span style="color:var(--pv-text-2);font-size:10px;display:block;"><?= $isTr ? 'Toplam' : 'Total' ?></span><strong style="color:var(--pv-primary);">232.2 GB</strong></div>
                                     </div>
                                     <div class="pv-card" data-pv-vis="show_os_banner" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-                                        <div><div style="font-weight:700;">AlmaLinux 10 (64-bit)</div><div style="font-size:10px;color:var(--pv-text-2);">IPv4: 194.116.236.15</div></div>
+                                        <div><div style="font-weight:700;">AlmaLinux 10 (64-bit)</div><div style="font-size:10px;color:var(--pv-text-2);">IPv4: 203.0.113.10</div></div>
                                         <span class="pv-btn-chip pv-primary-btn"><?= $isTr ? 'OS Yeniden Kur' : 'Reinstall OS' ?></span>
                                     </div>
                                     <div class="pv-term" data-pv-vis="show_access_card">
                                         <div style="color:#94a3b8;margin-bottom:4px;">SSH Quick Connect</div>
-                                        <div style="color:#34d399;">$ ssh root@194.116.236.15</div>
+                                        <div style="color:#34d399;">$ ssh root@203.0.113.10</div>
                                     </div>
                                 </div>
 
