@@ -94,7 +94,7 @@ jobs:
       - name: Security & Secret Scan
         shell: bash
         run: |
-          if grep -rnE "BEGIN (EC |RSA |OPENSSH )?PRIVATE KEY|PVEAuthCookie" modules includes; then
+          if grep -rnE "BEGIN (EC |RSA |OPENSSH )?PRIVATE KEY|github_pat_[A-Za-z0-9_]+|ghp_[A-Za-z0-9]{20,}|PVEAuthCookie=PVE:" modules includes; then
             echo "::error::Sensitive secret detected in release payload!"
             exit 1
           fi
