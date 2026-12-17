@@ -176,6 +176,14 @@ add_hook('AfterCronJob', 1, function($vars) {
             }
         }
 
+        if (function_exists('WhiteLabelServices_RecordCronHeartbeat')) {
+            WhiteLabelServices_RecordCronHeartbeat();
+        }
+
+        if (function_exists('WhiteLabelServices_CheckLowBalanceAlert')) {
+            WhiteLabelServices_CheckLowBalanceAlert();
+        }
+
         WLS_debugLog("Debug - AfterCronJob completed in hooks.php");
 
     } catch (Exception $e) {

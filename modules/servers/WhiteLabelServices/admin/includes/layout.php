@@ -573,21 +573,21 @@ function wls_render_page_guide($pageKey, $lang = 'en') {
         ],
         'cancel_management' => [
             'tr' => [
-                'title' => 'Bu Sayfa Ne İşe Yarar? — İptal Talebi Kuyruğu',
-                'summary' => 'Müşterileriniz WHMCS\'ten bir sunucu için iptal talebi gönderdiğinde, aynı iptalin WLS tarafına otomatik iletilme durumunu buradan izlersiniz.',
+                'title' => 'Bu Sayfa Ne İşe Yarar? — 3 Modlu İptal Onay Kuyruğu',
+                'summary' => 'Müşterileriniz WHMCS\'ten iptal talebi gönderdiğinde WLS tarafına nasıl iletileceğini sağ üstten 3 modda yönetirsiniz (Varsayılan: Manuel Onay).',
                 'points' => [
-                    '"Hemen" veya "Dönem Sonu" iptal türü ve müşterinin iptal sebebi burada kayıt altında tutulur.',
-                    'Bekleyen talepler cron tarafından WLS\'e otomatik bildirilir, böylece fazladan yenileme ödemezsiniz.',
-                    'Başarısız bir kayıt görürseniz ilgili WHMCS hizmetine tıklayıp manuel kontrol edebilirsiniz.',
+                    'Manuel Onay (Güvenli): Talepler buraya düşer, siz "WLS\'e Gönder" demeden canlı sunucu iptal edilmez.',
+                    'Otomatik İlet: Cron tüm bekleyen iptalleri WLS\'e otomatik geçirir; Kapalı modda ise sadece WHMCS\'te kalır.',
+                    '"Yoksay" düğmesiyle yanlışlıkla açılan talepleri WLS\'e iletmeden kuyruktan kapatabilirsiniz.',
                 ],
             ],
             'en' => [
-                'title' => 'What Is This Page For? — Cancellation Forwarding Queue',
-                'summary' => 'Monitors customer cancellation requests from WHMCS as they are automatically relayed to WLS so you never get overbilled.',
+                'title' => 'What Is This Page For? — 3-Mode Cancellation Queue',
+                'summary' => 'Controls how WHMCS customer cancellation requests are sent to WLS using the top-right mode switcher (Default: Manual Approval).',
                 'points' => [
-                    'Shows whether each cancellation is "Immediate" or "End of Period" along with the customer reason.',
-                    'Pending cancellations are pushed to WLS automatically via cron.',
-                    'If any item shows "Failed", click the Service ID to review it in WHMCS.',
+                    'Manual Approval (Safe): Requests queue here so nothing cancels on WLS until you click "Send to WLS".',
+                    'Auto-Forward: Cron relays cancellations automatically; Disabled keeps cancellations strictly inside WHMCS.',
+                    'Click "Dismiss" to close mistaken cancellation requests without notifying WLS.',
                 ],
             ],
         ],

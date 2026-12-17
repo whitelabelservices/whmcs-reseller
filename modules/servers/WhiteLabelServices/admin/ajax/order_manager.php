@@ -25,6 +25,7 @@ if (is_file($modulePath) && !function_exists('WhiteLabelServices_MetaData')) {
 }
 require_once dirname(__DIR__, 2) . '/lib/TokenManager.php';
 require_once dirname(__DIR__, 2) . '/lib/WlsCatalogHelper.php';
+require_once dirname(__DIR__, 2) . '/lib/WlsAuditLog.php';
 
 $action = isset($_POST['action']) ? trim((string) $_POST['action']) : 'list';
 
@@ -256,6 +257,7 @@ try {
             'provisioning' => 0,
             'mismatch' => 0,
             'unlinked' => 0,
+            'renewal_risk' => 0,
             'orphan_portal' => 0,
             'active_whmcs' => 0,
         ];
@@ -339,6 +341,34 @@ try {
                 }
             }
 
+            // Renewal Risk & Due-Date Drift check for Active services
+            $renewalRisk = false;
+            $dueDriftDays = null;
+            $wlsDaysLeft = null;
+            if ($portalMatch !== null && $whmcsNorm === 'active') {
+                $whmcsDueRaw = trim((string) ($r->nextduedate ?? ''));
+                $wlsDueRaw = trim((string) ($portalMatch['next_due'] ?? ''));
+                $whmcsTs = ($whmcsDueRaw !== '' && $whmcsDueRaw !== '0000-00-00') ? strtotime($whmcsDueRaw) : false;
+                $wlsTs = ($wlsDueRaw !== '' && $wlsDueRaw !== '0000-00-00') ? strtotime($wlsDueRaw) : false;
+                if ($wlsTs !== false) {
+                    $wlsDaysLeft = (int) floor(($wlsTs - strtotime(date('Y-m-d'))) / 86400);
+                    if ($wlsDaysLeft <= 3) {
+                        $renewalRisk = true;
+                        $issues[] = 'renewal_due_soon:' . $wlsDaysLeft;
+                    }
+                    if ($whmcsTs !== false) {
+                        $dueDriftDays = (int) abs(round(($whmcsTs - $wlsTs) / 86400));
+                        if ($dueDriftDays >= 3) {
+                            $renewalRisk = true;
+                            $issues[] = 'due_drift:' . $dueDriftDays;
+                        }
+                    }
+                }
+            }
+            if ($renewalRisk) {
+                $summary['renewal_risk']++;
+            }
+
             if ($health === 'synced' || $health === 'closed_unlinked') {
                 $summary['synced']++;
             } elseif ($health === 'provisioning') {
@@ -393,6 +423,9 @@ try {
                 'automation' => [
                     'health' => $health,
                     'issues' => $issues,
+                    'renewal_risk' => $renewalRisk,
+                    'due_drift_days' => $dueDriftDays,
+                    'wls_days_left' => $wlsDaysLeft,
                     'queue' => $queueInfo,
                     'module_queue_error' => $mqErr,
                 ],
@@ -436,9 +469,11 @@ try {
         }
         $res = WhiteLabelServices_SyncVMFromAPI($params);
         if (!empty($res['error'])) {
+            WlsAuditLog::record($serviceId, 'sync_vm', 'error', (string) $res['error']);
             echo json_encode(['status' => 'error', 'message' => (string) $res['error']]);
             exit;
         }
+        WlsAuditLog::record($serviceId, 'sync_vm', 'ok', 'Synced VM data from live WLS API');
         echo json_encode(['status' => 'success', 'message' => 'VM & WLS service synchronized from live API.']);
         exit;
     }
@@ -508,6 +543,7 @@ try {
             }
         }
 
+        WlsAuditLog::record($serviceId, 'link_service', 'ok', 'Linked to WLS #' . $wlsServiceId . $syncNote);
         echo json_encode([
             'status' => 'success',
             'message' => 'WHMCS #' . $serviceId . ' linked to WLS #' . $wlsServiceId . ' and synced' . $syncNote,
@@ -562,11 +598,94 @@ try {
         if (function_exists('logActivity')) {
             logActivity('WLS Order Manager: Detached WHMCS Service #' . $serviceId . ($oldWlsId !== '' ? (' from WLS Service #' . $oldWlsId) : ''));
         }
+        WlsAuditLog::record($serviceId, 'detach_link', 'ok', 'Detached from WLS #' . ($oldWlsId ?: 'none'));
 
         echo json_encode([
             'status' => 'success',
             'message' => 'WHMCS #' . $serviceId . ' detached from WLS integration' . ($oldWlsId !== '' ? (' (WLS #' . $oldWlsId . ')') : '') . '. Live server untouched.',
         ]);
+        exit;
+    }
+
+    if ($action === 'audit_log') {
+        $serviceId = (int) ($_POST['service_id'] ?? 0);
+        echo json_encode([
+            'status' => 'success',
+            'logs' => $serviceId > 0 ? WlsAuditLog::recentForService($serviceId, 12) : [],
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'trigger_create') {
+        $serviceId = (int) ($_POST['service_id'] ?? 0);
+        if ($serviceId <= 0) {
+            echo json_encode(['status' => 'error', 'message' => 'Invalid service ID']);
+            exit;
+        }
+        $existingLink = Capsule::table('mod_wls_vps')->where('id', $serviceId)->value('wls_service_id');
+        if (!empty($existingLink)) {
+            echo json_encode(['status' => 'error', 'message' => 'Service is already linked to WLS #' . $existingLink]);
+            exit;
+        }
+        $params = WhiteLabelServices_BuildModuleParamsFromHostingId($serviceId);
+        if (!$params) {
+            echo json_encode(['status' => 'error', 'message' => 'Could not build module params for service #' . $serviceId]);
+            exit;
+        }
+        $res = WhiteLabelServices_CreateAccount($params);
+        if ($res === 'success') {
+            WlsAuditLog::record($serviceId, 'order_create', 'ok', 'Triggered via Order Manager');
+            echo json_encode(['status' => 'success', 'message' => 'WLS order created successfully for WHMCS #' . $serviceId]);
+        } else {
+            WlsAuditLog::record($serviceId, 'order_create', 'error', (string) $res);
+            echo json_encode(['status' => 'error', 'message' => (string) $res]);
+        }
+        exit;
+    }
+
+    if ($action === 'renew_wls') {
+        $serviceId = (int) ($_POST['service_id'] ?? 0);
+        $params = $serviceId > 0 ? WhiteLabelServices_BuildModuleParamsFromHostingId($serviceId) : null;
+        if (!$params) {
+            echo json_encode(['status' => 'error', 'message' => 'Service not found']);
+            exit;
+        }
+        $res = WhiteLabelServices_Renew($params);
+        if ($res === 'success') {
+            WlsAuditLog::record($serviceId, 'renew_wls', 'ok', 'Manual renewal sent to WLS via Order Manager');
+            echo json_encode(['status' => 'success', 'message' => 'Renewal submitted to WLS for WHMCS #' . $serviceId]);
+        } else {
+            WlsAuditLog::record($serviceId, 'renew_wls', 'error', (string) $res);
+            echo json_encode(['status' => 'error', 'message' => (string) $res]);
+        }
+        exit;
+    }
+
+    if ($action === 'reconcile_status') {
+        $serviceId = (int) ($_POST['service_id'] ?? 0);
+        $params = $serviceId > 0 ? WhiteLabelServices_BuildModuleParamsFromHostingId($serviceId) : null;
+        if (!$params) {
+            echo json_encode(['status' => 'error', 'message' => 'Service not found']);
+            exit;
+        }
+        $whmcsStatus = strtolower((string) ($params['status'] ?? ''));
+        if ($whmcsStatus === 'suspended') {
+            $res = WhiteLabelServices_SuspendAccount($params);
+            $actName = 'reconcile_suspend';
+        } elseif ($whmcsStatus === 'active') {
+            $res = WhiteLabelServices_UnsuspendAccount($params);
+            $actName = 'reconcile_unsuspend';
+        } else {
+            echo json_encode(['status' => 'error', 'message' => 'Status reconciliation supports Active or Suspended services.']);
+            exit;
+        }
+        if ($res === 'success') {
+            WlsAuditLog::record($serviceId, $actName, 'ok', 'Aligned WLS power state to WHMCS status (' . $whmcsStatus . ')');
+            echo json_encode(['status' => 'success', 'message' => 'WLS status aligned with WHMCS (' . $whmcsStatus . ').']);
+        } else {
+            WlsAuditLog::record($serviceId, $actName, 'error', (string) $res);
+            echo json_encode(['status' => 'error', 'message' => (string) $res]);
+        }
         exit;
     }
 

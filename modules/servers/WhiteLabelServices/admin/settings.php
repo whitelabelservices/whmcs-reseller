@@ -34,9 +34,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         $promoCode = trim((string) ($_POST['promo_code'] ?? ''));
         $promoFallbackRetry = isset($_POST['promo_fallback_retry']) ? 1 : 0;
         $provisioningAlertHours = max(1, min(168, (int) ($_POST['provisioning_alert_hours'] ?? 24)));
+        $lowBalanceThreshold = max(0.0, min(100000.0, (float) ($_POST['low_balance_threshold'] ?? 25)));
         $defaultMargin = max(0.0, min(500.0, (float) ($_POST['default_margin'] ?? 20)));
         $debugMode = isset($_POST['debug_mode']) ? 1 : 0;
         $autoForwardTickets = isset($_POST['auto_forward_tickets']) ? 1 : 0;
+        $cancelForwardMode = strtolower(trim((string) ($_POST['cancel_forward_mode'] ?? 'manual')));
+        if (!in_array($cancelForwardMode, ['manual', 'auto', 'disabled'], true)) {
+            $cancelForwardMode = 'manual';
+        }
         $rawConsoleCustomDomain = trim((string) ($_POST['console_custom_domain'] ?? ''));
         $portalTicketDeptId = trim((string) ($_POST['portal_ticket_dept_id'] ?? ''));
         if ($portalTicketDeptId !== '' && !preg_match('/^[0-9]+$/', $portalTicketDeptId)) {
@@ -77,6 +82,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     ['setting_key' => 'provisioning_alert_hours'],
                     ['setting_value' => $provisioningAlertHours, 'updated_at' => date('Y-m-d H:i:s')]
                 );
+
+                Capsule::table('mod_wls_settings')->updateOrInsert(
+                    ['setting_key' => 'low_balance_threshold'],
+                    ['setting_value' => $lowBalanceThreshold, 'updated_at' => date('Y-m-d H:i:s')]
+                );
                 
                 Capsule::table('mod_wls_settings')->updateOrInsert(
                     ['setting_key' => 'default_margin'],
@@ -99,6 +109,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 );
 
                 Capsule::table('mod_wls_settings')->updateOrInsert(
+                    ['setting_key' => 'cancel_forward_mode'],
+                    ['setting_value' => $cancelForwardMode, 'updated_at' => date('Y-m-d H:i:s')]
+                );
+
+                Capsule::table('mod_wls_settings')->updateOrInsert(
                     ['setting_key' => 'portal_ticket_dept_id'],
                     ['setting_value' => $portalTicketDeptId, 'updated_at' => date('Y-m-d H:i:s')]
                 );
@@ -118,24 +133,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 $currentPromoCode = '';
 $currentPromoFallback = 0;
 $currentProvisioningAlertHours = 24;
+$currentLowBalanceThreshold = 25;
 $currentMargin = 20;
 $currentDebugMode = 0;
 $currentAutoForwardTickets = 0;
+$currentCancelForwardMode = 'manual';
 $currentConsoleCustomDomain = '';
 $currentTicketDeptId = '';
 
 try {
     if (Capsule::schema()->hasTable('mod_wls_settings')) {
         $rows = Capsule::table('mod_wls_settings')
-            ->whereIn('setting_key', ['promo_code', 'promo_fallback_retry', 'provisioning_alert_hours', 'default_margin', 'debug_mode', 'auto_forward_tickets', 'console_custom_domain', 'portal_ticket_dept_id'])
+            ->whereIn('setting_key', ['promo_code', 'promo_fallback_retry', 'provisioning_alert_hours', 'low_balance_threshold', 'default_margin', 'debug_mode', 'auto_forward_tickets', 'cancel_forward_mode', 'console_custom_domain', 'portal_ticket_dept_id'])
             ->get();
         foreach ($rows as $row) {
             if ($row->setting_key === 'promo_code') $currentPromoCode = (string) $row->setting_value;
             if ($row->setting_key === 'promo_fallback_retry') $currentPromoFallback = intval($row->setting_value);
             if ($row->setting_key === 'provisioning_alert_hours') $currentProvisioningAlertHours = max(1, min(168, intval($row->setting_value)));
+            if ($row->setting_key === 'low_balance_threshold') $currentLowBalanceThreshold = max(0.0, floatval($row->setting_value));
             if ($row->setting_key === 'default_margin') $currentMargin = floatval($row->setting_value);
             if ($row->setting_key === 'debug_mode') $currentDebugMode = intval($row->setting_value);
             if ($row->setting_key === 'auto_forward_tickets') $currentAutoForwardTickets = intval($row->setting_value);
+            if ($row->setting_key === 'cancel_forward_mode' && in_array($row->setting_value, ['manual', 'auto', 'disabled'], true)) $currentCancelForwardMode = (string) $row->setting_value;
             if ($row->setting_key === 'console_custom_domain') $currentConsoleCustomDomain = (string) $row->setting_value;
             if ($row->setting_key === 'portal_ticket_dept_id') $currentTicketDeptId = (string) $row->setting_value;
         }
@@ -157,6 +176,8 @@ $t = [
     'promo_fallback_desc' => $lang === 'tr' ? 'Örn. coupon_not_applicable_1 hatasında kupon çıkarılıp sipariş normal fiyattan tekrar denenir ve Activity Log\'a kaydedilir. Kapalıysa (güvenli mod) sipariş durdurulup net hata gösterilir.' : 'If the portal returns a coupon error (e.g. coupon_not_applicable_1), automatically retry without the coupon and log a warning. When disabled (safe mode), the order stops with a clear error to protect your margin.',
     'provisioning_alert_hours' => $lang === 'tr' ? 'Aktivasyon Gecikme Uyarı Süresi (Saat)' : 'Provisioning Delay Alert Threshold (Hours)',
     'provisioning_alert_desc' => $lang === 'tr' ? 'Sipariş sonrası 0-30 dk her cron, 30 dk-6 sa 5 dk\'da bir, 6 sa sonrası 15 dk\'da bir kontrol edilir. Bu süre aşılırsa yöneticiye 1 kez bildirim gönderilir ve saatlik izlemeye geçilir (varsayılan: 24 saat).' : 'Checks run every cron for 0-30m, every 5m for 30m-6h, every 15m up to this threshold, then hourly with a one-time admin alert (default: 24 hours).',
+    'low_balance_threshold' => $lang === 'tr' ? 'Düşük Bakiye Uyarı Eşiği (USD)' : 'Low Balance Alert Threshold (USD)',
+    'low_balance_desc' => $lang === 'tr' ? 'Bayi bakiyeniz bu tutarın altına düştüğünde Dashboard\'da uyarı gösterilir ve cron üzerinden yöneticilere 1 kez e-posta bildirimi gider (0 = kapalı).' : 'When your reseller wallet drops below this amount, a Dashboard warning is displayed and a one-time admin email alert is sent via cron (0 = disabled).',
     'default_margin' => $lang === 'tr' ? 'Varsayılan Kar Marjı (%)' : 'Default Profit Margin (%)',
     'default_margin_desc' => $lang === 'tr' ? 'Yeni ürün fiyatlandırması için varsayılan marj' : 'Default margin for new product pricing',
     'save' => $lang === 'tr' ? 'Ayarları Kaydet' : 'Save Settings',
@@ -167,6 +188,10 @@ $t = [
     'developer_settings' => $lang === 'tr' ? 'Geliştirici Ayarları' : 'Developer Settings',
     'auto_forward_tickets' => $lang === 'tr' ? 'Müşteri biletlerini WLS\'e otomatik ilet' : 'Auto-forward client tickets to WLS',
     'auto_forward_tickets_desc' => $lang === 'tr' ? 'Varsayılan olarak kapalıdır. Açıldığında, müşterilerinizin aktif bir WLS hizmeti seçerek açtığı WHMCS destek talepleri cron ile otomatik olarak WLS portalına iletilir.' : 'Disabled by default. When enabled, WHMCS tickets opened for an active WLS service are automatically forwarded to the WLS portal via cron.',
+    'cancel_forward_mode' => $lang === 'tr' ? 'İptal Talebi İletim Modu' : 'Cancellation Forwarding Mode',
+    'cancel_mode_manual' => $lang === 'tr' ? 'Manuel Onay — Kuyruğa düşer, siz onaylayınca WLS\'e gider (Önerilen)' : 'Manual Approval — Queues for your 1-click approval (Recommended)',
+    'cancel_mode_auto' => $lang === 'tr' ? 'Otomatik — Cron iptal taleplerini direkt WLS\'e iletir' : 'Automatic — Cron forwards cancellations straight to WLS',
+    'cancel_mode_disabled' => $lang === 'tr' ? 'Kapalı — Sadece WHMCS\'te kalır' : 'Disabled — Keep inside WHMCS only',
     'ticket_dept_id' => $lang === 'tr' ? 'Portal Destek Departman ID' : 'Portal Ticket Department ID',
     'ticket_dept_desc' => $lang === 'tr' ? 'Otomatik iletilen destek talepleri için varsayılan portal departman ID (opsiyonel)' : 'Default portal department ID for forwarded tickets (optional)',
     'console_domain_card' => $lang === 'tr' ? 'Konsol & Özel Alan Adı (CNAME)' : 'Console & Custom Domain (CNAME)',
@@ -242,12 +267,22 @@ $t = [
                         </label>
                     </div>
 
-                    <div class="wls-form-group">
-                        <label for="provisioning_alert_hours"><?= wls_e($t['provisioning_alert_hours']) ?></label>
-                        <input type="number" id="provisioning_alert_hours" name="provisioning_alert_hours"
-                               value="<?= (int) $currentProvisioningAlertHours ?>"
-                               min="1" max="168" step="1" class="wls-tabular" style="max-width:140px;">
-                        <div class="hint"><?= wls_e($t['provisioning_alert_desc']) ?></div>
+                    <div class="wls-grid-2" style="gap:14px;">
+                        <div class="wls-form-group">
+                            <label for="provisioning_alert_hours"><?= wls_e($t['provisioning_alert_hours']) ?></label>
+                            <input type="number" id="provisioning_alert_hours" name="provisioning_alert_hours"
+                                   value="<?= (int) $currentProvisioningAlertHours ?>"
+                                   min="1" max="168" step="1" class="wls-tabular">
+                            <div class="hint"><?= wls_e($t['provisioning_alert_desc']) ?></div>
+                        </div>
+
+                        <div class="wls-form-group">
+                            <label for="low_balance_threshold"><?= wls_e($t['low_balance_threshold']) ?></label>
+                            <input type="number" id="low_balance_threshold" name="low_balance_threshold"
+                                   value="<?= wls_e((string) $currentLowBalanceThreshold) ?>"
+                                   min="0" max="100000" step="1" class="wls-tabular">
+                            <div class="hint"><?= wls_e($t['low_balance_desc']) ?></div>
+                        </div>
                     </div>
                 </div>
 
@@ -313,6 +348,15 @@ $t = [
                                     <span style="display:block;color:var(--wls-text-muted);font-weight:400;font-size:0.78rem;margin-top:3px;"><?= wls_e($t['auto_forward_tickets_desc']) ?></span>
                                 </span>
                             </label>
+                        </div>
+
+                        <div class="wls-form-group" style="margin-top:14px;">
+                            <label for="cancel_forward_mode"><?= wls_e($t['cancel_forward_mode']) ?></label>
+                            <select id="cancel_forward_mode" name="cancel_forward_mode">
+                                <option value="manual" <?= $currentCancelForwardMode === 'manual' ? 'selected' : '' ?>><?= wls_e($t['cancel_mode_manual']) ?></option>
+                                <option value="auto" <?= $currentCancelForwardMode === 'auto' ? 'selected' : '' ?>><?= wls_e($t['cancel_mode_auto']) ?></option>
+                                <option value="disabled" <?= $currentCancelForwardMode === 'disabled' ? 'selected' : '' ?>><?= wls_e($t['cancel_mode_disabled']) ?></option>
+                            </select>
                         </div>
                     </div>
 

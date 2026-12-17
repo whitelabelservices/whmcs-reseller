@@ -79,6 +79,9 @@ $t = [
     'per_mo' => $lang === 'tr' ? '/ay' : '/mo',
     'per_yr' => $lang === 'tr' ? '/yıl' : '/yr',
     'preview_name' => $lang === 'tr' ? 'WHMCS İsim Önizleme' : 'WHMCS Name Preview',
+    'below_cost' => $lang === 'tr' ? 'Zararda' : 'Below Cost',
+    'low_margin' => $lang === 'tr' ? 'Düşük Marj' : 'Low Margin',
+    'margin_warn_banner' => $lang === 'tr' ? 'adet kurulu ürününüz güncel WLS maliyetinin altında (zararda) satılıyor! "Hesapla" ile kâr marjınızı koruyabilirsiniz.' : 'installed product(s) are currently priced below live WLS cost! Use "Calculate" to protect your profit margin.',
 ];
 
 $extraStyles = '
@@ -440,6 +443,15 @@ $extraStyles = '
         </div>
 
         <div class="tab-content active" id="contentMatched">
+            <div id="marginGuardBanner" class="wls-alert wls-alert-error" style="display:none;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+                <div style="display:flex;align-items:center;gap:10px;">
+                    <i class="fas fa-shield-alt"></i>
+                    <span id="marginGuardText"></span>
+                </div>
+                <button type="button" class="wls-btn wls-btn-primary wls-btn-sm" onclick="applyMargin()">
+                    <i class="fas fa-calculator"></i> <?= $t['calculate'] ?>
+                </button>
+            </div>
             <div class="wls-card">
                 <div class="pricing-header">
                     <div class="margin-controls">
@@ -750,25 +762,45 @@ function renderMatched() {
     });
     $("#matchedCount").text(list.length);
     if (list.length === 0) {
+        $("#marginGuardBanner").hide();
         $("#matchedTable tbody").html('<tr><td colspan="8" class="empty-state"><i class="fas fa-box-open"></i><p>' + wlsEsc(lang.no_products) + '</p></td></tr>');
         return;
     }
     var html = '';
+    var belowCostCount = 0;
     list.forEach(function(p) {
         var cost = parseFloat(p.wls_price) || 0;
         var curr = parseFloat(p.current_price) || 0;
         var cyc = cycleSuffix(p.price_cycle);
+        var marginBadge = '';
+        if (cost > 0) {
+            var pct = ((curr - cost) / cost) * 100;
+            if (curr < cost) {
+                belowCostCount++;
+                marginBadge = ' <span class="wls-badge wls-badge-danger wls-tabular">' + wlsEsc(lang.below_cost) + ' (' + pct.toFixed(0) + '%)</span>';
+            } else if (pct < 5) {
+                marginBadge = ' <span class="wls-badge wls-badge-warning wls-tabular">' + wlsEsc(lang.low_margin) + ' (+' + pct.toFixed(0) + '%)</span>';
+            } else {
+                marginBadge = ' <span class="wls-badge wls-badge-success wls-tabular">+' + pct.toFixed(0) + '%</span>';
+            }
+        }
         html += '<tr data-id="' + wlsEsc(p.whmcs_id) + '" data-wls-id="' + wlsEsc(p.wls_id) + '" data-cost="' + wlsEsc(cost) + '" data-cycle="' + wlsEsc(p.price_cycle || 'm') + '">';
-        html += '<td><div class="product-name">' + wlsEsc(p.whmcs_name) + (p.whmcs_hidden ? ' <small style="color:#f59e0b;">(Hidden)</small>' : '') + '</div><div class="product-sub">WHMCS #' + wlsEsc(p.whmcs_id) + '</div></td>';
+        html += '<td><div class="product-name">' + wlsEsc(p.whmcs_name) + (p.whmcs_hidden ? ' <small style="color:var(--wls-amber);">(Hidden)</small>' : '') + '</div><div class="product-sub">WHMCS #' + wlsEsc(p.whmcs_id) + '</div></td>';
         html += '<td>' + renderLocPill(p.location_code, p.wls_location, p.location_flag) + '</td>';
         html += '<td><span class="grp-badge">' + wlsEsc(p.whmcs_group_name || '-') + '</span></td>';
-        html += '<td><div>' + wlsEsc(p.wls_name) + ' <small style="color:#64748b;">(#' + wlsEsc(p.wls_id) + ')</small></div>' + renderSpecTags(p.specs) + '</td>';
-        html += '<td><strong style="color:#4ade80;">' + cost.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small></td>';
-        html += '<td>' + curr.toFixed(2) + '<small style="color:#64748b;">' + wlsEsc(cyc) + '</small></td>';
+        html += '<td><div>' + wlsEsc(p.wls_name) + ' <small style="color:var(--wls-text-muted);">(#' + wlsEsc(p.wls_id) + ')</small></div>' + renderSpecTags(p.specs) + '</td>';
+        html += '<td class="wls-tabular"><strong style="color:var(--wls-emerald);">' + cost.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small></td>';
+        html += '<td class="wls-tabular">' + curr.toFixed(2) + '<small style="color:var(--wls-text-muted);">' + wlsEsc(cyc) + '</small><div style="margin-top:4px;">' + marginBadge + '</div></td>';
         html += '<td><input type="number" class="price-input newp" value="' + curr.toFixed(2) + '" step="0.01" min="0"></td>';
         html += '<td><button type="button" class="btn-sync-opt js-sync-opt" data-whmcs-id="' + wlsEsc(p.whmcs_id) + '" data-wls-id="' + wlsEsc(p.wls_id) + '"><i class="fas fa-sync-alt"></i> ' + wlsEsc(lang.sync_options) + '</button></td>';
         html += '</tr>';
     });
+    if (belowCostCount > 0) {
+        $("#marginGuardText").html('<strong>' + belowCostCount + '</strong> ' + wlsEsc(lang.margin_warn_banner));
+        $("#marginGuardBanner").css("display", "flex");
+    } else {
+        $("#marginGuardBanner").hide();
+    }
     $("#matchedTable tbody").html(html);
     $("#matchedTable tbody").off("click", ".js-sync-opt").on("click", ".js-sync-opt", function() {
         syncConfigOptions($(this).attr("data-whmcs-id"), $(this).attr("data-wls-id"), this);

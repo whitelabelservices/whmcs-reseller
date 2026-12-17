@@ -13,10 +13,49 @@ use WHMCS\Database\Capsule;
 wls_redirect_if_not_admin_session('client_home');
 
 require_once __DIR__ . '/includes/layout.php';
+require_once dirname(__DIR__) . '/WhiteLabelServices.php';
 require_once dirname(__DIR__) . '/lib/TokenManager.php';
+require_once dirname(__DIR__) . '/lib/WlsAuditLog.php';
 
 $lang = wls_resolve_lang(true);
+$actionMsg = '';
+$actionType = 'success';
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    wls_require_admin_csrf(false);
+    $act = (string) $_POST['action'];
+    WLSTokenManager::ensureTablesExist();
+
+    if ($act === 'set_cancel_mode') {
+        $mode = strtolower(trim((string) ($_POST['cancel_forward_mode'] ?? 'manual')));
+        if (!in_array($mode, ['manual', 'auto', 'disabled'], true)) {
+            $mode = 'manual';
+        }
+        Capsule::table('mod_wls_settings')->updateOrInsert(
+            ['setting_key' => 'cancel_forward_mode'],
+            ['setting_value' => $mode, 'updated_at' => date('Y-m-d H:i:s')]
+        );
+        $actionMsg = $lang === 'tr' ? 'İptal iletim modu güncellendi.' : 'Cancellation forwarding mode updated.';
+    } elseif ($act === 'approve_send') {
+        $taskId = (int) ($_POST['task_id'] ?? 0);
+        if ($taskId > 0) {
+            $res = WhiteLabelServices_ExecuteCancelTaskById($taskId);
+            $actionMsg = (string) ($res['message'] ?? 'Done');
+            $actionType = !empty($res['ok']) ? 'success' : 'error';
+        }
+    } elseif ($act === 'dismiss_task') {
+        $taskId = (int) ($_POST['task_id'] ?? 0);
+        if ($taskId > 0) {
+            Capsule::table('mod_wls_cancel_tasks')->where('id', $taskId)->update([
+                'status' => 'Dismissed',
+                'processed_at' => date('Y-m-d H:i:s'),
+            ]);
+            $actionMsg = $lang === 'tr' ? 'İptal görevi yoksayıldı (WLS\'e gönderilmedi).' : 'Cancellation task dismissed (not sent to WLS).';
+        }
+    }
+}
+
+$cancelMode = WhiteLabelServices_GetCancelForwardMode();
 $cancelStats = ['Pending' => 0, 'Completed' => 0, 'Failed' => 0, 'rows' => []];
 $adminBase = wls_get_admin_base_url();
 try {
@@ -38,7 +77,6 @@ try {
 $t = [
     'kicker' => $lang === 'tr' ? 'Operasyon Kuyruğu' : 'Operations Queue',
     'cancel_management' => $lang === 'tr' ? 'İptal Yönetimi' : 'Cancellation Management',
-    'cancel_management_desc' => $lang === 'tr' ? 'WLS hizmetine açılan iptal talepleri burada Pending olarak listelenir ve cron ile portal API\'ye gönderilir.' : 'Cancellation requests for WLS services are listed here as Pending and sent to the portal API by cron.',
     'cancel_tasks' => $lang === 'tr' ? 'İptal Talepleri' : 'Cancellation Requests',
     'pending' => $lang === 'tr' ? 'Bekleyen' : 'Pending',
     'completed' => $lang === 'tr' ? 'Tamamlanan' : 'Completed',
@@ -52,8 +90,14 @@ $t = [
     'reason' => $lang === 'tr' ? 'Sebep' : 'Reason',
     'status' => $lang === 'tr' ? 'Durum' : 'Status',
     'created_at' => $lang === 'tr' ? 'Oluşturulma' : 'Created',
-    'processed_at' => $lang === 'tr' ? 'İşlenme' : 'Processed',
+    'actions' => $lang === 'tr' ? 'İşlemler' : 'Actions',
     'no_tasks' => $lang === 'tr' ? 'İptal kuyruğunda kayıt bulunmuyor.' : 'No cancellation records.',
+    'mode_manual' => $lang === 'tr' ? 'Manuel Onay (Güvenli)' : 'Manual Approval (Safe)',
+    'mode_auto' => $lang === 'tr' ? 'Otomatik İlet (Cron)' : 'Auto-Forward (Cron)',
+    'mode_disabled' => $lang === 'tr' ? 'Kapalı (Sadece WHMCS)' : 'Disabled (WHMCS Only)',
+    'btn_send_wls' => $lang === 'tr' ? 'WLS\'e Gönder' : 'Send to WLS',
+    'btn_dismiss' => $lang === 'tr' ? 'Yoksay' : 'Dismiss',
+    'confirm_send' => $lang === 'tr' ? 'Bu iptal talebi canlı WLS Portal API\'sine gönderilsin mi?' : 'Submit this cancellation request to the live WLS Portal API now?',
 ];
 ?>
 <!DOCTYPE html>
@@ -69,7 +113,25 @@ $t = [
                 <div class="wls-page-kicker"><?= wls_e($t['kicker']) ?></div>
                 <h1><i class="fas fa-ban"></i> <?= wls_e($t['cancel_management']) ?></h1>
             </div>
+            <div class="wls-page-actions">
+                <form method="POST" style="display:flex;align-items:center;gap:8px;margin:0;">
+                    <input type="hidden" name="token" value="<?= wls_e(wls_admin_csrf_token()) ?>">
+                    <input type="hidden" name="action" value="set_cancel_mode">
+                    <select name="cancel_forward_mode" class="wls-input" style="width:auto;" onchange="this.form.submit()">
+                        <option value="manual" <?= $cancelMode === 'manual' ? 'selected' : '' ?>><?= wls_e($t['mode_manual']) ?></option>
+                        <option value="auto" <?= $cancelMode === 'auto' ? 'selected' : '' ?>><?= wls_e($t['mode_auto']) ?></option>
+                        <option value="disabled" <?= $cancelMode === 'disabled' ? 'selected' : '' ?>><?= wls_e($t['mode_disabled']) ?></option>
+                    </select>
+                </form>
+            </div>
         </div>
+
+        <?php if ($actionMsg !== ''): ?>
+        <div class="wls-alert wls-alert-<?= wls_e($actionType) ?>">
+            <i class="fas fa-<?= $actionType === 'success' ? 'check-circle' : 'exclamation-circle' ?>"></i>
+            <span><?= wls_e($actionMsg) ?></span>
+        </div>
+        <?php endif; ?>
 
         <div class="wls-grid-3" style="margin-bottom: 22px;">
             <div class="wls-stat-card">
@@ -106,7 +168,7 @@ $t = [
                             <th><?= wls_e($t['reason']) ?></th>
                             <th><?= wls_e($t['status']) ?></th>
                             <th><?= wls_e($t['created_at']) ?></th>
-                            <th><?= wls_e($t['processed_at']) ?></th>
+                            <th style="text-align:right;"><?= wls_e($t['actions']) ?></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -119,21 +181,46 @@ $t = [
                         </tr>
                         <?php else: foreach ($cancelStats['rows'] as $r):
                             $st = (string) ($r->status ?? '');
-                            $bc = $st === 'Completed' ? 'wls-badge-success' : ($st === 'Failed' ? 'wls-badge-danger' : 'wls-badge-warning');
+                            $bc = $st === 'Completed' ? 'wls-badge-success' : ($st === 'Failed' ? 'wls-badge-danger' : ($st === 'Dismissed' ? 'wls-badge-terminated' : 'wls-badge-warning'));
                             $sid = (int) ($r->service_id ?? 0);
                             $uid = (int) ($r->userid ?? 0);
                             $serviceLink = $uid ? ($adminBase . '/clientsservices.php?userid=' . $uid . '&id=' . $sid) : '';
                             $reason = (string) ($r->reason ?? '');
+                            $canAct = in_array($st, ['Pending', 'Failed'], true);
                         ?>
                         <tr>
                             <td class="wls-tabular">#<?= (int) ($r->id ?? 0) ?></td>
                             <td class="wls-tabular"><?php if ($sid): ?><?php if ($serviceLink): ?><a href="<?= wls_e($serviceLink) ?>" target="_blank" style="font-weight:600;">#<?= $sid ?></a><?php else: ?>#<?= $sid ?><?php endif; ?><?php else: ?>—<?php endif; ?></td>
-                            <td class="wls-tabular"><?= (int) ($r->wls_service_id ?? 0) ?></td>
+                            <td class="wls-tabular"><code>#<?= (int) ($r->wls_service_id ?? 0) ?></code></td>
                             <td><span class="wls-badge <?= !empty($r->immediate) ? 'wls-badge-danger' : 'wls-badge-neutral' ?>"><?= !empty($r->immediate) ? wls_e($t['immediate']) : wls_e($t['end_of_period']) ?></span></td>
-                            <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="<?= wls_e($reason) ?>"><?= wls_e($reason ?: '—') ?></td>
-                            <td><span class="wls-badge <?= $bc ?>"><?= wls_e($st) ?></span></td>
+                            <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="<?= wls_e($reason) ?>"><?= wls_e($reason ?: '—') ?></td>
+                            <td>
+                                <span class="wls-badge <?= $bc ?>"><?= wls_e($st) ?></span>
+                                <?php if ($st === 'Failed' && !empty($r->error_message)): ?>
+                                    <div style="font-size:0.72rem;color:var(--wls-rose);margin-top:3px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="<?= wls_e((string) $r->error_message) ?>"><?= wls_e((string) $r->error_message) ?></div>
+                                <?php endif; ?>
+                            </td>
                             <td class="wls-tabular" style="color:var(--wls-text-secondary);"><?= wls_e((string) ($r->created_at ?? '')) ?></td>
-                            <td class="wls-tabular" style="color:var(--wls-text-secondary);"><?= wls_e((string) ($r->processed_at ?? '—')) ?></td>
+                            <td style="text-align:right;">
+                                <?php if ($canAct): ?>
+                                <div style="display:inline-flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+                                    <form method="POST" style="margin:0;" onsubmit="return confirm(<?= json_encode($t['confirm_send'], JSON_UNESCAPED_UNICODE) ?>);">
+                                        <input type="hidden" name="token" value="<?= wls_e(wls_admin_csrf_token()) ?>">
+                                        <input type="hidden" name="action" value="approve_send">
+                                        <input type="hidden" name="task_id" value="<?= (int) $r->id ?>">
+                                        <button type="submit" class="wls-btn wls-btn-primary wls-btn-sm"><i class="fas fa-paper-plane"></i> <?= wls_e($t['btn_send_wls']) ?></button>
+                                    </form>
+                                    <form method="POST" style="margin:0;">
+                                        <input type="hidden" name="token" value="<?= wls_e(wls_admin_csrf_token()) ?>">
+                                        <input type="hidden" name="action" value="dismiss_task">
+                                        <input type="hidden" name="task_id" value="<?= (int) $r->id ?>">
+                                        <button type="submit" class="wls-btn wls-btn-secondary wls-btn-sm"><?= wls_e($t['btn_dismiss']) ?></button>
+                                    </form>
+                                </div>
+                                <?php else: ?>
+                                <span style="color:var(--wls-text-muted);font-size:0.78rem;">—</span>
+                                <?php endif; ?>
+                            </td>
                         </tr>
                         <?php endforeach; endif; ?>
                     </tbody>

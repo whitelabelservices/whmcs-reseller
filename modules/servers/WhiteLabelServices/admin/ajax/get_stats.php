@@ -57,20 +57,38 @@ try {
         ->count();
 
     $wlsActive = 0;
+    $creditRaw = 0.0;
     $credit = '0.00';
     $debt = '0.00';
     $currency = 'USD';
     $pendingTickets = 0;
+    $balanceFetched = false;
 
     try {
         $balanceData = wls_api_call($apiBaseUrl . '/api/balance', $token);
         if (isset($balanceData['details'])) {
-            $credit = number_format((float) ($balanceData['details']['acc_credit'] ?? 0), 2);
+            $creditRaw = (float) ($balanceData['details']['acc_credit'] ?? 0);
+            $credit = number_format($creditRaw, 2);
             $debt = number_format((float) ($balanceData['details']['acc_balance'] ?? 0), 2);
             $currency = $balanceData['details']['currency'] ?? 'USD';
+            $balanceFetched = true;
         }
     } catch (Throwable $e) {
     }
+
+    $lowBalanceThreshold = 25.0;
+    try {
+        if (Capsule::schema()->hasTable('mod_wls_settings')) {
+            $thr = Capsule::table('mod_wls_settings')
+                ->where('setting_key', 'low_balance_threshold')
+                ->value('setting_value');
+            if ($thr !== null && $thr !== '') {
+                $lowBalanceThreshold = max(0.0, (float) $thr);
+            }
+        }
+    } catch (Throwable $e) {
+    }
+    $lowBalanceAlert = $balanceFetched && ($lowBalanceThreshold > 0) && ($creditRaw < $lowBalanceThreshold);
 
     try {
         $servicesData = wls_api_call($apiBaseUrl . '/api/service', $token);
@@ -99,6 +117,10 @@ try {
         'wls_active' => $wlsActive,
         'whmcs_active' => $whmcsActive,
         'credit' => $credit . ' ' . $currency,
+        'credit_raw' => $creditRaw,
+        'currency' => $currency,
+        'low_balance_threshold' => $lowBalanceThreshold,
+        'low_balance_alert' => $lowBalanceAlert,
         'debt' => $debt . ' ' . $currency,
         'tickets' => $pendingTickets,
         'endpoint_url' => $endpointUrl

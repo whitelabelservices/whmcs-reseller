@@ -32,6 +32,7 @@ $t = [
     'f_provisioning' => $lang === 'tr' ? 'Kurulumda' : 'Provisioning',
     'f_mismatch' => $lang === 'tr' ? 'Uyuşmazlık' : 'Mismatch',
     'f_unlinked' => $lang === 'tr' ? 'Bağlantısız' : 'Unlinked',
+    'f_renewal' => $lang === 'tr' ? 'Yenileme Riski' : 'Renewal Risk',
     'search_ph' => $lang === 'tr' ? 'Domain, IP, müşteri, WHMCS # veya WLS # ara...' : 'Search domain, IP, client, WHMCS # or WLS #...',
     'th_whmcs' => $lang === 'tr' ? 'WHMCS Hizmeti & Sipariş' : 'WHMCS Service & Order',
     'th_wls' => $lang === 'tr' ? 'WLS Karşılığı (Canlı API)' : 'WLS Counterpart (Live API)',
@@ -75,6 +76,16 @@ $t = [
     'active_whmcs' => $lang === 'tr' ? 'Aktif WHMCS' : 'Active WHMCS',
     'orphan_count' => $lang === 'tr' ? 'Eşleşmemiş WLS' : 'Orphan WLS',
     'open_whmcs' => $lang === 'tr' ? 'WHMCS\'te Aç' : 'Open in WHMCS',
+    'btn_trigger_create' => $lang === 'tr' ? 'WLS Siparişini Tetikle' : 'Trigger WLS Order',
+    'btn_renew_wls' => $lang === 'tr' ? 'WLS\'te Yenile' : 'Renew on WLS',
+    'btn_reconcile' => $lang === 'tr' ? 'Durumu Eşitle' : 'Align Power State',
+    'confirm_create' => $lang === 'tr' ? 'Bu hizmet için WLS Portal üzerinde yeni sunucu siparişi oluşturulsun mu? (Bakiye düşer)' : 'Create a live WLS server order for this WHMCS service now? (Deducts wallet balance)',
+    'confirm_renew' => $lang === 'tr' ? 'Bu servis için WLS Portal üzerinden yenileme isteği (/renew) gönderilsin mi?' : 'Submit a live renewal request (/renew) to WLS Portal for this service?',
+    'confirm_reconcile' => $lang === 'tr' ? 'WLS VM güç durumu WHMCS hizmet durumuna (Active=Start / Suspended=Stop) göre hizalansın mı?' : 'Align live WLS VM power state to match WHMCS status (Active=Start / Suspended=Stop)?',
+    'audit_title' => $lang === 'tr' ? 'Sunucu İşlem Geçmişi (Son 12)' : 'Service Action History (Last 12)',
+    'audit_empty' => $lang === 'tr' ? 'Bu hizmet için henüz kayıtlı işlem geçmişi yok.' : 'No recorded actions for this service yet.',
+    'iss_due_soon' => $lang === 'tr' ? 'WLS bitişine kalan gün: ' : 'WLS days remaining: ',
+    'iss_due_drift' => $lang === 'tr' ? 'WHMCS ↔ WLS tarih sapması (gün): ' : 'WHMCS ↔ WLS due date drift (days): ',
 ];
 
 $extraStyles = '
@@ -253,6 +264,7 @@ $extraStyles = '
                     <button type="button" class="om-pill-btn" data-filter="provisioning" onclick="setOmFilter('provisioning')"><?= wls_e($t['f_provisioning']) ?></button>
                     <button type="button" class="om-pill-btn" data-filter="mismatch" onclick="setOmFilter('mismatch')"><?= wls_e($t['f_mismatch']) ?></button>
                     <button type="button" class="om-pill-btn" data-filter="unlinked" onclick="setOmFilter('unlinked')"><?= wls_e($t['f_unlinked']) ?></button>
+                    <button type="button" class="om-pill-btn" data-filter="renewal" onclick="setOmFilter('renewal')"><?= wls_e($t['f_renewal']) ?> <span id="pillRenewalCount"></span></button>
                 </div>
                 <input type="text" id="omSearch" class="wls-input" style="max-width:290px;" placeholder="<?= wls_e($t['search_ph']) ?>" oninput="renderOmTable()">
             </div>
@@ -400,6 +412,8 @@ function formatIssueLabel(code) {
     if (code === 'awaiting_activation') return omLang.iss_awaiting;
     if (code === 'vm_not_ready') return omLang.iss_vm_not_ready;
     if (code === 'module_queue_error') return omLang.iss_mq_err;
+    if (code.indexOf('renewal_due_soon:') === 0) return omLang.iss_due_soon + code.split(':')[1];
+    if (code.indexOf('due_drift:') === 0) return omLang.iss_due_drift + code.split(':')[1];
     if (code.indexOf('status_mismatch:') === 0) return code.replace('status_mismatch:', '');
     return code;
 }
@@ -460,6 +474,7 @@ function loadOrderManager() {
 
         $('#tabWhmcsCount').text(s.total_whmcs || 0);
         $('#tabOrphanCount').text(s.orphan_portal || 0);
+        $('#pillRenewalCount').text((s.renewal_risk || 0) > 0 ? ('(' + s.renewal_risk + ')') : '');
 
         renderOmTable();
         renderOrphanTable();
@@ -477,6 +492,7 @@ function renderOmTable() {
         if (omFilter === 'provisioning' && item.automation.health !== 'provisioning') return false;
         if (omFilter === 'mismatch' && item.automation.health !== 'mismatch') return false;
         if (omFilter === 'unlinked' && item.automation.health !== 'unlinked') return false;
+        if (omFilter === 'renewal' && !item.automation.renewal_risk) return false;
         if (!q) return true;
         var hay = [
             item.service_id, item.order_id, item.domain, item.client_name, item.client_email,
@@ -524,7 +540,8 @@ function renderOmTable() {
             + '<div class="om-sub wls-tabular">' + wlsEsc(ip) + (it.wls.template ? (' &bull; ' + wlsEsc(it.wls.template)) : '') + '</div>';
 
         var issueText = (it.automation.issues || []).map(formatIssueLabel).join(' • ');
-        var autoHtml = '<div>' + healthBadge(it.automation) + '</div>'
+        var renewalPill = it.automation.renewal_risk ? (' <span class="wls-badge wls-badge-warning">' + wlsEsc(omLang.f_renewal) + '</span>') : '';
+        var autoHtml = '<div>' + healthBadge(it.automation) + renewalPill + '</div>'
             + (issueText ? '<div class="om-sub" style="color:var(--wls-amber);">' + wlsEsc(issueText) + '</div>' : (it.wls.last_sync ? '<div class="om-sub wls-tabular">Sync: ' + wlsEsc(it.wls.last_sync) + '</div>' : ''));
 
         var acts = '<div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;">'
@@ -612,12 +629,32 @@ function openInspectModal(sid) {
     }
     diagHtml += '</div></div>';
 
+    var auditBox = '<div class="om-compare-box" style="margin-top:16px;">'
+        + '<div class="om-compare-title"><i class="fas fa-history"></i> ' + wlsEsc(omLang.audit_title) + '</div>'
+        + '<div id="omAuditLogList"><div class="wls-skeleton" style="height:28px;"></div></div></div>';
+
     var body = '<div class="wls-grid-2" style="gap:16px;">'
         + '<div class="om-compare-box"><div class="om-compare-title"><i class="fas fa-server"></i> ' + wlsEsc(omLang.col_whmcs_side) + '</div>' + buildKv(whmcsRows, [4]) + '</div>'
         + '<div class="om-compare-box"><div class="om-compare-title"><i class="fas fa-cloud"></i> ' + wlsEsc(omLang.col_wls_side) + '</div>' + buildKv(wlsRows, [0, 1, 4]) + '</div>'
-        + '</div>' + diagHtml;
+        + '</div>' + diagHtml + auditBox;
 
     $('#omInspectBody').html(body);
+
+    $.post('ajax/order_manager.php', { action: 'audit_log', service_id: it.service_id }, function(ar) {
+        if (!ar || ar.status !== 'success' || !ar.logs || !ar.logs.length) {
+            $('#omAuditLogList').html('<div style="font-size:0.8rem;color:var(--wls-text-muted);">' + wlsEsc(omLang.audit_empty) + '</div>');
+            return;
+        }
+        var lh = '<div class="om-kv-list">' + ar.logs.map(function(l) {
+            var bc = l.status === 'error' ? 'wls-badge-danger' : 'wls-badge-success';
+            return '<div class="om-kv-row">'
+                + '<span style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;"><span class="wls-badge ' + bc + '">' + wlsEsc(l.action) + '</span>'
+                + '<span style="font-size:0.78rem;color:var(--wls-text-secondary);">' + wlsEsc(l.detail || '') + '</span></span>'
+                + '<span class="wls-tabular" style="font-size:0.74rem;color:var(--wls-text-muted);white-space:nowrap;">' + wlsEsc(l.actor_label) + ' &bull; ' + wlsEsc(l.created_at) + '</span>'
+                + '</div>';
+        }).join('') + '</div>';
+        $('#omAuditLogList').html(lh);
+    }, 'json');
 
     var foot = '';
     if (it.links.whmcs_service) {
@@ -625,9 +662,18 @@ function openInspectModal(sid) {
     }
     if (it.wls.service_id) {
         foot += '<button type="button" class="wls-btn wls-btn-danger" onclick="closeInspectModal(); openUnlinkModal(' + it.service_id + ');"><i class="fas fa-unlink"></i> ' + wlsEsc(omLang.unlink) + '</button>';
+        if (it.automation.health === 'mismatch' && (it.whmcs_status === 'Active' || it.whmcs_status === 'Suspended')) {
+            foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="confirmOmIntervention(\'reconcile_status\', ' + it.service_id + ', omLang.confirm_reconcile, this)"><i class="fas fa-sliders-h"></i> ' + wlsEsc(omLang.btn_reconcile) + '</button>';
+        }
+        if (it.whmcs_status === 'Active') {
+            foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="confirmOmIntervention(\'renew_wls\', ' + it.service_id + ', omLang.confirm_renew, this)"><i class="fas fa-redo"></i> ' + wlsEsc(omLang.btn_renew_wls) + '</button>';
+        }
         foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="runOmAction(\'check_provision\', ' + it.service_id + ', this)"><i class="fas fa-heartbeat"></i> ' + wlsEsc(omLang.check) + '</button>';
         foot += '<button type="button" class="wls-btn wls-btn-primary" onclick="runOmAction(\'sync_vm\', ' + it.service_id + ', this)"><i class="fas fa-sync"></i> ' + wlsEsc(omLang.sync) + '</button>';
     } else {
+        if ((it.whmcs_status === 'Pending' || it.whmcs_status === 'Active') && String(it.invoice_status || '').toLowerCase() !== 'unpaid') {
+            foot += '<button type="button" class="wls-btn wls-btn-primary" onclick="confirmOmIntervention(\'trigger_create\', ' + it.service_id + ', omLang.confirm_create, this)"><i class="fas fa-rocket"></i> ' + wlsEsc(omLang.btn_trigger_create) + '</button>';
+        }
         foot += '<button type="button" class="wls-btn wls-btn-success" onclick="closeInspectModal(); openLinkModal(' + it.service_id + ');"><i class="fas fa-link"></i> ' + wlsEsc(omLang.link) + '</button>';
     }
     foot += '<button type="button" class="wls-btn wls-btn-secondary" onclick="closeInspectModal()">' + wlsEsc(omLang.close) + '</button>';
@@ -710,6 +756,11 @@ function confirmUnlinkService() {
         $btn.prop('disabled', false);
         if (window.wlsToast) wlsToast('Connection error', 'error');
     });
+}
+
+function confirmOmIntervention(action, sid, msg, btnEl) {
+    if (!window.confirm(msg)) return;
+    runOmAction(action, sid, btnEl);
 }
 
 function runOmAction(action, sid, btnEl) {

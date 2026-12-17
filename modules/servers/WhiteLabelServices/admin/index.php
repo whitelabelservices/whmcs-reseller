@@ -18,6 +18,12 @@ $adminUser = Capsule::table('tbladmins')->where('id', $_SESSION['adminid'])->fir
 $lang = wls_resolve_lang(true);
 
 $pendingQueues = 0;
+$setupSteps = [
+    'server' => false,
+    'products' => false,
+    'settings' => false,
+    'service' => false,
+];
 try {
     if (Capsule::schema()->hasTable('mod_wls_cancel_tasks')) {
         $pendingQueues += (int) Capsule::table('mod_wls_cancel_tasks')->where('status', 'Pending')->count();
@@ -25,8 +31,22 @@ try {
     if (Capsule::schema()->hasTable('mod_wls_upgrade_tasks')) {
         $pendingQueues += (int) Capsule::table('mod_wls_upgrade_tasks')->where('status', 'Pending')->count();
     }
+    $setupSteps['server'] = Capsule::table('tblservers')->where('type', 'WhiteLabelServices')->where('disabled', 0)->exists();
+    $setupSteps['products'] = Capsule::table('tblproducts')->where('servertype', 'WhiteLabelServices')->exists();
+    if (Capsule::schema()->hasTable('mod_wls_settings')) {
+        $setupSteps['settings'] = Capsule::table('mod_wls_settings')
+            ->whereIn('setting_key', ['default_margin', 'low_balance_threshold', 'promo_code'])
+            ->exists();
+    }
+    $setupSteps['service'] = Capsule::table('tblhosting as h')
+        ->join('tblproducts as p', 'p.id', '=', 'h.packageid')
+        ->where('p.servertype', 'WhiteLabelServices')
+        ->where('h.domainstatus', 'Active')
+        ->exists();
 } catch (Throwable $e) {
 }
+$setupDoneCount = count(array_filter($setupSteps));
+$setupComplete = ($setupDoneCount === 4);
 
 $t = [
     'kicker' => $lang === 'tr' ? 'Bayi Genel Bakış' : 'Reseller Overview',
@@ -65,6 +85,17 @@ $t = [
     'th_amount' => $lang === 'tr' ? 'Tutar' : 'Amount',
     'th_activity' => $lang === 'tr' ? 'Aktivite' : 'Activity',
     'synced' => $lang === 'tr' ? 'Senkron' : 'Synced',
+    'low_bal_title' => $lang === 'tr' ? 'Düşük Bayi Bakiyesi Uyarısı' : 'Low Reseller Balance Warning',
+    'low_bal_msg' => $lang === 'tr' ? 'Mevcut bakiyeniz belirlediğiniz eşik tutarın altında. Yeni müşteri siparişlerinin ve yenilemelerin kesintiye uğramaması için bakiye yükleyin.' : 'Your reseller wallet is below your alert threshold. Top up your balance to prevent order and renewal failures.',
+    'health_check' => $lang === 'tr' ? 'Sistem Sağlığı Testi' : 'System Health Check',
+    'retest' => $lang === 'tr' ? 'Tekrar Test Et' : 'Run Test Again',
+    'close' => $lang === 'tr' ? 'Kapat' : 'Close',
+    'setup_title' => $lang === 'tr' ? 'Bayi Kurulum Kontrol Listesi' : 'Reseller Quick-Start Checklist',
+    'setup_s1' => $lang === 'tr' ? '1. WLS API Sunucu Bağlantısı' : '1. Connect WLS API Server',
+    'setup_s2' => $lang === 'tr' ? '2. 3 Lokasyon Ürün İçe Aktar' : '2. Import 3-Location Plans',
+    'setup_s3' => $lang === 'tr' ? '3. Marj, Bakiye & Kuyruk Ayarları' : '3. Margin, Balance & Queue Settings',
+    'setup_s4' => $lang === 'tr' ? '4. İlk Aktif Müşteri Hizmeti' : '4. First Active Client Server',
+    'setup_hide' => $lang === 'tr' ? 'Gizle' : 'Dismiss',
 ];
 
 $extraStyles = '
@@ -131,7 +162,60 @@ $extraStyles = '
         </div>
 
         <!-- Balanced 4-Column Executive KPI Strip -->
+        <div id="lowBalanceAlert" class="wls-alert wls-alert-error" style="display:none;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+                <i class="fas fa-exclamation-triangle"></i>
+                <div>
+                    <strong><?= wls_e($t['low_bal_title']) ?></strong>
+                    <div style="font-size:0.82rem;opacity:0.9;" id="lowBalanceAlertText"><?= wls_e($t['low_bal_msg']) ?></div>
+                </div>
+            </div>
+            <button type="button" class="wls-btn wls-btn-success wls-btn-sm" onclick="openAddFundsModal()">
+                <i class="fas fa-plus-circle"></i> <?= wls_e($t['add_funds']) ?>
+            </button>
+        </div>
+
         <?php wls_render_page_guide('dashboard', $lang); ?>
+
+        <?php if (!$setupComplete): ?>
+        <div class="wls-card" id="wlsSetupCard" style="padding:18px 20px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:10px;">
+                    <i class="fas fa-rocket" style="color:var(--wls-accent-text);"></i>
+                    <strong style="font-size:0.94rem;"><?= wls_e($t['setup_title']) ?></strong>
+                    <span class="wls-badge wls-badge-info wls-tabular"><?= (int) $setupDoneCount ?> / 4</span>
+                </div>
+                <button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" onclick="dismissSetupCard()"><?= wls_e($t['setup_hide']) ?></button>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+                <a href="<?= wls_e(wls_get_admin_base_url() . '/configservers.php') ?>" class="wls-btn wls-btn-secondary" style="justify-content:flex-start;padding:10px 12px;">
+                    <i class="fas <?= $setupSteps['server'] ? 'fa-check-circle' : 'fa-circle' ?>" style="color:<?= $setupSteps['server'] ? 'var(--wls-emerald)' : 'var(--wls-text-muted)' ?>;"></i>
+                    <span><?= wls_e($t['setup_s1']) ?></span>
+                </a>
+                <a href="pricing.php?lang=<?= wls_e($lang) ?>" class="wls-btn wls-btn-secondary" style="justify-content:flex-start;padding:10px 12px;">
+                    <i class="fas <?= $setupSteps['products'] ? 'fa-check-circle' : 'fa-circle' ?>" style="color:<?= $setupSteps['products'] ? 'var(--wls-emerald)' : 'var(--wls-text-muted)' ?>;"></i>
+                    <span><?= wls_e($t['setup_s2']) ?></span>
+                </a>
+                <a href="settings.php?lang=<?= wls_e($lang) ?>" class="wls-btn wls-btn-secondary" style="justify-content:flex-start;padding:10px 12px;">
+                    <i class="fas <?= $setupSteps['settings'] ? 'fa-check-circle' : 'fa-circle' ?>" style="color:<?= $setupSteps['settings'] ? 'var(--wls-emerald)' : 'var(--wls-text-muted)' ?>;"></i>
+                    <span><?= wls_e($t['setup_s3']) ?></span>
+                </a>
+                <a href="order_manager.php?lang=<?= wls_e($lang) ?>" class="wls-btn wls-btn-secondary" style="justify-content:flex-start;padding:10px 12px;">
+                    <i class="fas <?= $setupSteps['service'] ? 'fa-check-circle' : 'fa-circle' ?>" style="color:<?= $setupSteps['service'] ? 'var(--wls-emerald)' : 'var(--wls-text-muted)' ?>;"></i>
+                    <span><?= wls_e($t['setup_s4']) ?></span>
+                </a>
+            </div>
+        </div>
+        <script>
+        (function(){
+            try { if (localStorage.getItem('wls_setup_dismissed') === '1') { var c = document.getElementById('wlsSetupCard'); if (c) c.style.display = 'none'; } } catch (e) {}
+            window.dismissSetupCard = function() {
+                var c = document.getElementById('wlsSetupCard'); if (c) c.style.display = 'none';
+                try { localStorage.setItem('wls_setup_dismissed', '1'); } catch (e) {}
+            };
+        })();
+        </script>
+        <?php endif; ?>
         <div class="wls-stat-grid">
             <div class="wls-stat-card">
                 <div>
@@ -186,7 +270,7 @@ $extraStyles = '
                 <div>
                     <div class="wls-stat-top">
                         <span class="wls-stat-label"><?= wls_e($t['system_status']) ?></span>
-                        <span class="wls-badge wls-badge-success"><span class="wls-dot"></span> <?= wls_e($t['stable']) ?></span>
+                        <span class="wls-badge wls-badge-success" id="infraHealthBadge"><span class="wls-dot"></span> <?= wls_e($t['stable']) ?></span>
                     </div>
                     <div style="font-size:1.05rem;font-weight:700;color:var(--wls-text);margin-top:4px;"><?= wls_e($t['all_systems']) ?></div>
                 </div>
@@ -196,6 +280,9 @@ $extraStyles = '
                         <span class="wls-badge wls-badge-neutral">🇩🇪 FRA</span>
                         <span class="wls-badge wls-badge-neutral">🇺🇸 NYC</span>
                     </div>
+                    <button type="button" onclick="openHealthModal()" style="background:none;border:0;color:var(--wls-accent-text);font-weight:600;cursor:pointer;font-size:inherit;">
+                        <i class="fas fa-stethoscope"></i> Test
+                    </button>
                 </div>
             </div>
         </div>
@@ -245,6 +332,27 @@ $extraStyles = '
             </div>
         </div>
     </main>
+
+    <!-- System Health Check Modal -->
+    <div class="wls-modal-backdrop" id="healthModal" onclick="if(event.target===this) closeHealthModal();">
+        <div class="wls-modal-panel" style="max-width:600px;">
+            <div class="wls-modal-head">
+                <h3><i class="fas fa-stethoscope" style="color:var(--wls-accent-text);"></i> <?= wls_e($t['health_check']) ?></h3>
+                <button type="button" class="wls-modal-close" onclick="closeHealthModal()"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="wls-modal-body" id="healthModalBody">
+                <div class="wls-skeleton" style="height:40px;margin-bottom:10px;"></div>
+                <div class="wls-skeleton" style="height:40px;margin-bottom:10px;"></div>
+                <div class="wls-skeleton" style="height:40px;"></div>
+            </div>
+            <div class="wls-modal-foot">
+                <button type="button" class="wls-btn wls-btn-secondary" onclick="closeHealthModal()"><?= wls_e($t['close']) ?></button>
+                <button type="button" class="wls-btn wls-btn-primary" id="btnRunHealth" onclick="runHealthCheck()">
+                    <i class="fas fa-sync-alt"></i> <?= wls_e($t['retest']) ?>
+                </button>
+            </div>
+        </div>
+    </div>
 
     <!-- Luxury Add Funds Modal -->
     <div class="wls-modal-backdrop" id="addFundsModal" onclick="if(event.target===this) closeAddFundsModal();">
@@ -348,7 +456,51 @@ function submitAddFunds() {
     });
 }
 
-$(document).keyup(function(e) { if (e.key === "Escape") closeAddFundsModal(); });
+function openHealthModal() {
+    $("#healthModal").addClass("open");
+    runHealthCheck();
+}
+
+function closeHealthModal() {
+    $("#healthModal").removeClass("open");
+}
+
+function runHealthCheck() {
+    var $btn = $("#btnRunHealth").prop("disabled", true);
+    $("#healthModalBody").html('<div class="wls-skeleton" style="height:42px;margin-bottom:10px;"></div><div class="wls-skeleton" style="height:42px;margin-bottom:10px;"></div><div class="wls-skeleton" style="height:42px;"></div>');
+    $.post("ajax/health_check.php", {}, function(d) {
+        $btn.prop("disabled", false);
+        if (!d || d.status !== "success") {
+            $("#healthModalBody").html('<div class="wls-alert wls-alert-error">Health check failed</div>');
+            return;
+        }
+        var html = '<div style="display:flex;flex-direction:column;gap:10px;">';
+        (d.checks || []).forEach(function(c) {
+            var bc = c.status === 'ok' ? 'wls-badge-success' : (c.status === 'warn' ? 'wls-badge-warning' : 'wls-badge-danger');
+            var lbl = c.status === 'ok' ? 'OK' : (c.status === 'warn' ? 'WARN' : 'ERROR');
+            html += '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:12px 14px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);">'
+                + '<div style="min-width:0;"><div style="font-weight:600;font-size:0.86rem;color:var(--wls-text);">' + wlsEsc(c.label) + '</div>'
+                + '<div style="font-size:0.78rem;color:var(--wls-text-muted);margin-top:3px;">' + wlsEsc(c.detail) + '</div></div>'
+                + '<span class="wls-badge ' + bc + '">' + lbl + '</span></div>';
+        });
+        html += '<div style="font-size:0.74rem;color:var(--wls-text-muted);text-align:right;" class="wls-tabular">' + wlsEsc(d.checked_at || '') + '</div></div>';
+        $("#healthModalBody").html(html);
+
+        var badge = $("#infraHealthBadge");
+        if (d.overall === 'error') {
+            badge.attr('class', 'wls-badge wls-badge-danger').html('<span class="wls-dot"></span> Error');
+        } else if (d.overall === 'warn') {
+            badge.attr('class', 'wls-badge wls-badge-warning').html('<span class="wls-dot"></span> Warn');
+        } else {
+            badge.attr('class', 'wls-badge wls-badge-success').html('<span class="wls-dot"></span> ' + wlsEsc(dashLang.stable));
+        }
+    }, "json").fail(function() {
+        $btn.prop("disabled", false);
+        $("#healthModalBody").html('<div class="wls-alert wls-alert-error">Connection error</div>');
+    });
+}
+
+$(document).keyup(function(e) { if (e.key === "Escape") { closeAddFundsModal(); closeHealthModal(); } });
 
 $(document).ready(function() {
     $.post("ajax/get_stats.php", {}, function(data) {
@@ -358,6 +510,13 @@ $(document).ready(function() {
             $("#stats-credit").text(data.credit || "0.00");
             $("#stats-debt").text(data.debt || "0.00");
             $("#stats-tickets").text(data.tickets || 0);
+            if (data.low_balance_alert) {
+                $("#lowBalanceAlertText").text(
+                    dashLang.low_bal_msg + " (" + (data.credit || "") + " < " + Number(data.low_balance_threshold || 0).toFixed(2) + " " + (data.currency || "USD") + ")"
+                );
+                $("#lowBalanceAlert").css("display", "flex");
+                $("#stats-credit").css("color", "var(--wls-rose)");
+            }
         }
     }, "json").fail(function() { $("[id^=stats-]").text("!"); });
 

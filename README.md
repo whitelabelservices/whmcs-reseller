@@ -97,7 +97,9 @@ WHMCS tarafında elle ürün açmanız veya ürünün modül alanlarını tek te
 
 - **Aktivasyon Takibi:** Yeni siparişler cron üzerinden kademeli aralıklarla (`0-30 dk` her cron, `30 dk-6 sa` 5 dk, `6 sa` sonrası 15 dk, uyarı eşiği sonrası saatlik) takip edilir. Ayarlanabilir eşik (varsayılan `24 saat`) aşılırsa yöneticiye tek seferlik bildirim gönderilir.
 - **Promosyon Kodu Politikası:** Global promosyon kodu **WLS Panel > Ayarlar** üzerinden tanımlanır; ürün bazlı kapatmak için WHMCS Ürün Modül Ayarları > Promosyon Kodu alanına `NONE` yazılabilir. İsteğe bağlı olarak kupon reddedildiğinde (`coupon_not_applicable_1` vb.) kuponsuz otomatik devam (`promo_fallback_retry`) etkinleştirilebilir.
-- **Bayi Finans Araçları:** WLS Dashboard üzerinden doğrudan **Fatura PDF İndirme** ve **Bakiye Yükle (Add Funds)** işlemleri yapılabilir.
+- **Bayi Finans & Güvenlik Araçları:** WLS Dashboard üzerinden **Fatura PDF İndirme**, **Bakiye Yükle (Add Funds)**, **Düşük Bakiye Uyarısı** (saatlik cron + tek seferlik e-posta + Dashboard banner'ı), **Ürünler Maliyet/Marj Koruması** (*Maliyet Altı* / *Düşük Marj* canlı etiketleri) ve 6 noktalı **Sistem Sağlığı & CNAME Self-Check** testi sunulur.
+- **Order Manager & Yenileme Riski:** **Sipariş & Hizmet Yöneticisi** (`admin/order_manager.php`), WHMCS hizmetlerini canlı WLS API hizmetleriyle eşleştirir; ≤3 gün içinde WLS süresi dolacak veya WHMCS–WLS bitiş tarihi ≥3 gün kaymış hizmetleri **Yenileme Riski** filtresiyle öne çıkarır; İncele penceresinden tek tıkla **WLS Siparişini Tetikle**, **WLS'te Yenile**, **Güç Durumunu Eşitle**, **Hizmeti Ayır** ve son 12 **İşlem Geçmişi (Audit Log)** kaydını gösterir.
+- **İptal ve Destek Kuyruğu Kontrolü:** İptal iletimi **3 modlu** (`Manuel Onay [varsayılan güvenli]` / `Otomatik` / `Kapalı`) olarak **İptal Yönetimi** veya **Ayarlar** ekranından seçilebilir; destek bileti otomatik iletimi (`auto_forward_tickets`) varsayılan olarak kapalıdır ve tek tıkla açılıp kapatılabilir.
 
 ## Apache kısa URL ayarı
 

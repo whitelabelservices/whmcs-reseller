@@ -25,6 +25,9 @@ if (!class_exists('WlsCatalogHelper')) {
 if (!class_exists('WlsLang')) {
     require_once __DIR__ . '/lib/WlsLang.php';
 }
+if (!class_exists('WlsAuditLog')) {
+    require_once __DIR__ . '/lib/WlsAuditLog.php';
+}
 
 
  
@@ -2271,6 +2274,9 @@ function WhiteLabelServices_renderConsolePage(array $params) {
 
     // Prefer white-label local noVNC + Cloudflare Worker WebSocket tunnel (or reseller's optional CNAME)
     $tunnel = WlsClusterConsole::createVncTunnelSession($session);
+    if (!empty($tunnel['ok']) && !empty($tunnel['ws_url'])) {
+        WlsAuditLog::record((int) ($params['serviceid'] ?? 0), 'console_open', 'ok', 'Cluster ' . ($session['cluster_id'] ?? '') . ' / ' . ($session['node'] ?? ''));
+    }
     if (empty($tunnel['ok']) || empty($tunnel['ws_url'])) {
         if (function_exists('WLS_debugLog')) {
             WLS_debugLog('Console WS tunnel fallback triggered: ' . (string) ($tunnel['error'] ?? 'unknown'));
@@ -2911,6 +2917,111 @@ function WhiteLabelServices_generateFieldName($form) {
 
 
 
+function WhiteLabelServices_RecordCronHeartbeat() {
+    try {
+        WLSTokenManager::ensureTablesExist();
+        if (Capsule::schema()->hasTable('mod_wls_settings')) {
+            Capsule::table('mod_wls_settings')->updateOrInsert(
+                ['setting_key' => 'wls_last_cron_at'],
+                ['setting_value' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]
+            );
+        }
+    } catch (Throwable $e) {
+    }
+}
+
+function WhiteLabelServices_CheckLowBalanceAlert() {
+    try {
+        WLSTokenManager::ensureTablesExist();
+        if (!Capsule::schema()->hasTable('mod_wls_settings')) {
+            return;
+        }
+
+        $settingsRows = Capsule::table('mod_wls_settings')
+            ->whereIn('setting_key', ['low_balance_threshold', 'wls_last_balance_check_at', 'wls_low_balance_notified'])
+            ->pluck('setting_value', 'setting_key')
+            ->all();
+
+        $threshold = array_key_exists('low_balance_threshold', $settingsRows)
+            ? max(0.0, (float) $settingsRows['low_balance_threshold'])
+            : 25.0;
+        if ($threshold <= 0.0) {
+            return;
+        }
+
+        // Throttle balance check to once per 60 minutes
+        $lastCheckRaw = (string) ($settingsRows['wls_last_balance_check_at'] ?? '');
+        if ($lastCheckRaw !== '' && strtotime($lastCheckRaw) && (time() - strtotime($lastCheckRaw)) < 3600) {
+            return;
+        }
+
+        $server = Capsule::table('tblservers')
+            ->where('type', 'WhiteLabelServices')
+            ->where('disabled', 0)
+            ->orderBy('active', 'desc')
+            ->first();
+        if (!$server) {
+            return;
+        }
+
+        $params = [
+            'serverid' => (int) $server->id,
+            'serverhostname' => (string) $server->hostname,
+            'serverusername' => (string) $server->username,
+            'serverpassword' => decrypt((string) $server->password),
+        ];
+        $token = WLSTokenManager::getToken($params);
+        if (!$token) {
+            return;
+        }
+
+        $apiBase = WhiteLabelServices_getApiBaseUrl($params);
+        $bal = WhiteLabelServices_APIRequest($apiBase . '/api/balance', $token, 'GET', null, false, 'cron_balance');
+        Capsule::table('mod_wls_settings')->updateOrInsert(
+            ['setting_key' => 'wls_last_balance_check_at'],
+            ['setting_value' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]
+        );
+
+        if (!is_array($bal) || !isset($bal['details']['acc_credit'])) {
+            return;
+        }
+
+        $credit = (float) $bal['details']['acc_credit'];
+        $currency = (string) ($bal['details']['currency'] ?? 'USD');
+        $alreadyNotified = ((int) ($settingsRows['wls_low_balance_notified'] ?? 0)) === 1;
+
+        if ($credit < $threshold && !$alreadyNotified) {
+            Capsule::table('mod_wls_settings')->updateOrInsert(
+                ['setting_key' => 'wls_low_balance_notified'],
+                ['setting_value' => '1', 'updated_at' => date('Y-m-d H:i:s')]
+            );
+            $msg = sprintf(
+                'WLS Low Reseller Balance Alert: Current credit is %.2f %s (below configured threshold of %.2f %s). Please top up via WLS Panel -> Add Funds so automatic orders and renewals do not fail.',
+                $credit,
+                $currency,
+                $threshold,
+                $currency
+            );
+            if (function_exists('logActivity')) {
+                logActivity($msg);
+            }
+            if (function_exists('sendAdminNotification')) {
+                try {
+                    sendAdminNotification('system', 'WLS Low Reseller Balance Warning', '<p>' . htmlspecialchars($msg, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>');
+                } catch (Throwable $mailErr) {
+                }
+            }
+        } elseif ($credit >= $threshold && $alreadyNotified) {
+            Capsule::table('mod_wls_settings')->updateOrInsert(
+                ['setting_key' => 'wls_low_balance_notified'],
+                ['setting_value' => '0', 'updated_at' => date('Y-m-d H:i:s')]
+            );
+        }
+    } catch (Throwable $e) {
+        WLS_debugLog('CheckLowBalanceAlert error: ' . $e->getMessage());
+    }
+}
+
 function WhiteLabelServices_IsAutoTicketForwardEnabled() {
     try {
         if (!Capsule::schema()->hasTable('mod_wls_settings')) {
@@ -2980,8 +3091,27 @@ function WhiteLabelServices_CreatePortalTicketIfWLS($vars) {
 
 
 
+function WhiteLabelServices_GetCancelForwardMode() {
+    try {
+        if (!Capsule::schema()->hasTable('mod_wls_settings')) {
+            return 'manual';
+        }
+        $val = strtolower(trim((string) Capsule::table('mod_wls_settings')
+            ->where('setting_key', 'cancel_forward_mode')
+            ->value('setting_value')));
+        if (in_array($val, ['auto', 'manual', 'disabled'], true)) {
+            return $val;
+        }
+    } catch (Throwable $e) {
+    }
+    return 'manual';
+}
+
 function WhiteLabelServices_AddCancelTaskIfWLS($vars) {
     try {
+        if (WhiteLabelServices_GetCancelForwardMode() === 'disabled') {
+            return;
+        }
         $relid = (int) (isset($vars['relid']) ? $vars['relid'] : 0);
         $reason = isset($vars['reason']) ? (string) $vars['reason'] : '';
         $type = isset($vars['type']) ? (string) $vars['type'] : '';
@@ -3172,70 +3302,92 @@ function WhiteLabelServices_APIRequestTicket($url, $token, $data) {
  
 
 
+function WhiteLabelServices_ExecuteCancelTaskById($taskId) {
+    try {
+        WLSTokenManager::ensureTablesExist();
+        $task = Capsule::table('mod_wls_cancel_tasks')->where('id', (int) $taskId)->first();
+        if (!$task) {
+            return ['ok' => false, 'message' => 'Cancellation task not found'];
+        }
+        $server = Capsule::table('tblservers')->where('type', 'WhiteLabelServices')->where('disabled', 0)->orderBy('active', 'desc')->first();
+        if (!$server) {
+            return ['ok' => false, 'message' => 'No active WLS server configured'];
+        }
+        $params = [
+            'serverid' => (int) $server->id,
+            'serverhostname' => (string) $server->hostname,
+            'serverusername' => (string) $server->username,
+            'serverpassword' => decrypt((string) $server->password),
+        ];
+        $token = WLSTokenManager::getToken($params);
+        if (!$token) {
+            return ['ok' => false, 'message' => 'Could not authenticate with WLS API'];
+        }
+        $apiBaseUrl = rtrim(WhiteLabelServices_getApiBaseUrl($params), '/');
+        $wlsId = (int) $task->wls_service_id;
+        $immediate = !empty($task->immediate);
+        $reason = isset($task->reason) ? (string) $task->reason : '';
+        $url = $apiBaseUrl . '/api/service/' . $wlsId . '/cancel';
+        $bodyString = '{"immediate":' . ($immediate ? 'true' : 'false') . ',"reason":' . json_encode($reason) . '}';
+
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $url);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_POST, 1);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $bodyString);
+        WlsTelemetry::applyCurlHeaders($ch, [
+            'Accept: application/json',
+            'Content-Type: application/json',
+            'Authorization: Bearer ' . $token,
+        ], 'portal_api');
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+        $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlError = curl_error($ch);
+        curl_close($ch);
+
+        if ($curlError) {
+            WLSTokenManager::setCancelTaskStatus($task->id, 'Failed', 'CURL: ' . $curlError);
+            if (class_exists('WlsAuditLog')) {
+                WlsAuditLog::record((int) $task->service_id, 'cancel_wls', 'error', 'CURL: ' . $curlError);
+            }
+            return ['ok' => false, 'message' => 'CURL: ' . $curlError];
+        }
+        if ($httpCode >= 200 && $httpCode <= 299) {
+            WLSTokenManager::setCancelTaskStatus($task->id, 'Completed', null);
+            if (class_exists('WlsAuditLog')) {
+                WlsAuditLog::record((int) $task->service_id, 'cancel_wls', 'ok', 'Cancellation sent to WLS #' . $wlsId . ($immediate ? ' (Immediate)' : ' (End of Period)'));
+            }
+            return ['ok' => true, 'message' => 'Cancellation submitted to WLS #' . $wlsId];
+        }
+        $errMsg = is_string($response) ? substr($response, 0, 500) : 'HTTP ' . $httpCode;
+        WLSTokenManager::setCancelTaskStatus($task->id, 'Failed', $errMsg);
+        if (class_exists('WlsAuditLog')) {
+            WlsAuditLog::record((int) $task->service_id, 'cancel_wls', 'error', $errMsg);
+        }
+        return ['ok' => false, 'message' => $errMsg];
+    } catch (Throwable $e) {
+        return ['ok' => false, 'message' => $e->getMessage()];
+    }
+}
+
 function WhiteLabelServices_ProcessCancelTasks() {
     $processed = 0;
     try {
+        if (WhiteLabelServices_GetCancelForwardMode() !== 'auto') {
+            return 0;
+        }
         WLSTokenManager::ensureTablesExist();
         $tasks = WLSTokenManager::getPendingCancelTasks(50);
         if (empty($tasks) || count($tasks) === 0) {
             return 0;
         }
-        $server = Capsule::table('tblservers')->where('type', 'WhiteLabelServices')->where('disabled', 0)->orderBy('active', 'desc')->first();
-        if (!$server) {
-            return 0;
-        }
-        $params = [
-            'serverid' => $server->id,
-            'serverhostname' => $server->hostname,
-            'serverusername' => $server->username,
-            'serverpassword' => decrypt($server->password),
-        ];
-        $token = WLSTokenManager::getToken($params);
-        if (!$token) {
-            return 0;
-        }
-        $apiBaseUrl = rtrim(WhiteLabelServices_getApiBaseUrl($params), '/');
         foreach ($tasks as $task) {
-            try {
-                $wlsId = (int) $task->wls_service_id;
-                $immediate = !empty($task->immediate);
-                $reason = isset($task->reason) ? (string) $task->reason : '';
-                $url = $apiBaseUrl . '/api/service/' . $wlsId . '/cancel';
-                $payload = [
-                    'immediate' => $immediate,
-                    'reason' => $reason,
-                ];
-                $bodyString = '{"immediate":' . ($immediate ? 'true' : 'false') . ',"reason":' . json_encode($reason) . '}';
-                $ch = curl_init();
-                curl_setopt($ch, CURLOPT_URL, $url);
-                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-                curl_setopt($ch, CURLOPT_POST, 1);
-                curl_setopt($ch, CURLOPT_POSTFIELDS, $bodyString);
-                WlsTelemetry::applyCurlHeaders($ch, [
-                    'Accept: application/json',
-                    'Content-Type: application/json',
-                    'Authorization: Bearer ' . $token,
-                ], 'portal_api');
-                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-                curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
-                curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-                $response = curl_exec($ch);
-                $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                $curlError = curl_error($ch);
-                curl_close($ch);
-                if ($curlError) {
-                    WLSTokenManager::setCancelTaskStatus($task->id, 'Failed', 'CURL: ' . $curlError);
-                    continue;
-                }
-                if ($httpCode >= 200 && $httpCode <= 299) {
-                    WLSTokenManager::setCancelTaskStatus($task->id, 'Completed', null);
-                    $processed++;
-                } else {
-                    $errMsg = is_string($response) ? substr($response, 0, 500) : 'HTTP ' . $httpCode;
-                    WLSTokenManager::setCancelTaskStatus($task->id, 'Failed', $errMsg);
-                }
-            } catch (Exception $e) {
-                WLSTokenManager::setCancelTaskStatus($task->id, 'Failed', $e->getMessage());
+            $res = WhiteLabelServices_ExecuteCancelTaskById((int) $task->id);
+            if (!empty($res['ok'])) {
+                $processed++;
             }
         }
     } catch (Exception $e) {
@@ -3360,8 +3512,10 @@ function WhiteLabelServices_ClientArea($params) {
             case 'reset':
                 $result = WhiteLabelServices_handleVMAction($params, $requestedAction);
                 if (isset($result['error'])) {
+                    WlsAuditLog::record((int) ($params['serviceid'] ?? 0), 'vm_' . $requestedAction, 'error', (string) $result['error']);
                     $response = ['success' => false, 'error' => $result['error']];
                 } else {
+                    WlsAuditLog::record((int) ($params['serviceid'] ?? 0), 'vm_' . $requestedAction, 'ok', 'Power action triggered');
                     $response = ['success' => true, 'message' => $result['message'] ?? 'Action completed'];
                 }
                 break;
@@ -3374,8 +3528,10 @@ function WhiteLabelServices_ClientArea($params) {
                 }
                 $result = WhiteLabelServices_rebuildVM($params, $template);
                 if (isset($result['error'])) {
+                    WlsAuditLog::record((int) ($params['serviceid'] ?? 0), 'vm_rebuild', 'error', (string) $result['error']);
                     $response = ['success' => false, 'error' => $result['error']];
                 } else {
+                    WlsAuditLog::record((int) ($params['serviceid'] ?? 0), 'vm_rebuild', 'ok', 'Template: ' . $template);
                     $response = [
                         'success' => true,
                         'message' => 'Rebuild started',
@@ -3403,8 +3559,10 @@ function WhiteLabelServices_ClientArea($params) {
                 $ip = isset($_POST['ip']) && is_string($_POST['ip']) ? trim($_POST['ip']) : '';
                 $result = WhiteLabelServices_updateRDNS($params, $rdns, $ip);
                 if (isset($result['error'])) {
+                    WlsAuditLog::record((int) ($params['serviceid'] ?? 0), 'update_rdns', 'error', (string) $result['error']);
                     $response = ['success' => false, 'error' => $result['error']];
                 } else {
+                    WlsAuditLog::record((int) ($params['serviceid'] ?? 0), 'update_rdns', 'ok', ($ip ?: 'primary') . ' -> ' . $rdns);
                     $response = ['success' => true, 'message' => 'rDNS updated for ' . ($ip ?: 'primary IP')];
                 }
                 break;
@@ -3413,8 +3571,10 @@ function WhiteLabelServices_ClientArea($params) {
                 $label = isset($_POST['label']) && is_string($_POST['label']) ? trim($_POST['label']) : '';
                 $result = WhiteLabelServices_updateLabel($params, $label);
                 if (isset($result['error'])) {
+                    WlsAuditLog::record((int) ($params['serviceid'] ?? 0), 'update_hostname', 'error', (string) $result['error']);
                     $response = ['success' => false, 'error' => $result['error']];
                 } else {
+                    WlsAuditLog::record((int) ($params['serviceid'] ?? 0), 'update_hostname', 'ok', 'Hostname -> ' . ($result['label'] ?? $label));
                     $response = [
                         'success' => true,
                         'message' => 'Hostname updated',
