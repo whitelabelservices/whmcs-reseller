@@ -121,6 +121,118 @@ class WlsCatalogHelper {
         return isset($locs[$key]) ? $locs[$key] : $locs['tr'];
     }
 
+    /**
+     * Returns localized WHMCS product group names & headlines across major WHMCS languages
+     * for seeding `tbldynamic_translations` (`product_group.{id}.name` & `.headline`).
+     */
+    public static function getGroupTranslations($locCode, $series = 'vds') {
+        $code = strtolower(trim((string) $locCode));
+        if (!in_array($code, ['tr', 'de', 'us'], true)) {
+            $code = 'tr';
+        }
+        $isLxc = (strtolower((string) $series) === 'lxc');
+
+        if ($isLxc) {
+            $map = [
+                'tr' => [
+                    'english'       => ['Türkiye LXC Containers (Istanbul)', 'High-Performance LXC Containers in Istanbul, Türkiye'],
+                    'turkish'       => ['Türkiye LXC Konteyner (İstanbul)', 'İstanbul, Türkiye Lokasyon Yüksek Performanslı LXC Konteynerler'],
+                    'german'        => ['Türkei LXC-Container (Istanbul)', 'Leistungsstarke LXC-Container in Istanbul, Türkei'],
+                    'french'        => ['Conteneurs LXC Turquie (Istanbul)', 'Conteneurs LXC haute performance à Istanbul, Turquie'],
+                    'spanish'       => ['Contenedores LXC Turquía (Estambul)', 'Contenedores LXC de alto rendimiento en Estambul, Turquía'],
+                    'dutch'         => ['Turkije LXC Containers (Istanboel)', 'Krachtige LXC-containers in Istanboel, Turkije'],
+                    'italian'       => ['Container LXC Turchia (Istanbul)', 'Container LXC ad alte prestazioni a Istanbul, Turchia'],
+                    'portuguese-br' => ['Containers LXC Turquia (Istambul)', 'Containers LXC de alto desempenho em Istambul, Turquia'],
+                    'portuguese-pt' => ['Contentores LXC Turquia (Istambul)', 'Contentores LXC de alto desempenho em Istambul, Turquia'],
+                    'russian'       => ['LXC Контейнеры Турция (Стамбул)', 'Высокопроизводительные LXC контейнеры в Стамбуле, Турция'],
+                    'arabic'        => ['حاويات LXC تركيا (إسطنبول)', 'حاويات LXC عالية الأداء في إسطنبول، تركيا'],
+                    'azerbaijani'   => ['Türkiyə LXC Konteynerlər (İstanbul)', 'İstanbul, Türkiyə lokasiyasında yüksək performanslı LXC konteynerlər'],
+                    'ukranian'      => ['LXC Контейнери Туреччина (Стамбул)', 'Високопродуктивні LXC контейнери у Стамбулі, Туреччина'],
+                ],
+                'de' => [
+                    'english'       => ['Germany LXC Containers (Frankfurt)', 'High-Performance LXC Containers in Frankfurt, Germany'],
+                    'turkish'       => ['Almanya LXC Konteyner (Frankfurt)', 'Frankfurt, Almanya Lokasyon Yüksek Performanslı LXC Konteynerler'],
+                    'german'        => ['Deutschland LXC-Container (Frankfurt)', 'Leistungsstarke LXC-Container in Frankfurt, Deutschland'],
+                    'french'        => ['Conteneurs LXC Allemagne (Francfort)', 'Conteneurs LXC haute performance à Francfort, Allemagne'],
+                    'spanish'       => ['Contenedores LXC Alemania (Fráncfort)', 'Contenedores LXC de alto rendimiento en Fráncfort, Alemania'],
+                    'dutch'         => ['Duitsland LXC Containers (Frankfurt)', 'Krachtige LXC-containers in Frankfurt, Duitsland'],
+                    'italian'       => ['Container LXC Germania (Francoforte)', 'Container LXC ad alte prestazioni a Francoforte, Germania'],
+                    'portuguese-br' => ['Containers LXC Alemanha (Frankfurt)', 'Containers LXC de alto desempenho em Frankfurt, Alemanha'],
+                    'portuguese-pt' => ['Contentores LXC Alemanha (Frankfurt)', 'Contentores LXC de alto desempenho em Frankfurt, Alemanha'],
+                    'russian'       => ['LXC Контейнеры Германия (Франкфурт)', 'Высокопроизводительные LXC контейнеры во Франкфурте, Германия'],
+                    'arabic'        => ['حاويات LXC ألمانيا (فرانكفورت)', 'حاويات LXC عالية الأداء في فرانكفورت، ألمانيا'],
+                    'azerbaijani'   => ['Almaniya LXC Konteynerlər (Frankfurt)', 'Frankfurt, Almaniya lokasiyasında yüksək performanslı LXC konteynerlər'],
+                    'ukranian'      => ['LXC Контейнери Німеччина (Франкфурт)', 'Високопродуктивні LXC контейнери у Франкфурті, Німеччина'],
+                ],
+                'us' => [
+                    'english'       => ['USA LXC Containers (New York)', 'High-Performance LXC Containers in New York, USA'],
+                    'turkish'       => ['ABD LXC Konteyner (New York)', 'New York, ABD Lokasyon Yüksek Performanslı LXC Konteynerler'],
+                    'german'        => ['USA LXC-Container (New York)', 'Leistungsstarke LXC-Container in New York, USA'],
+                    'french'        => ['Conteneurs LXC États-Unis (New York)', 'Conteneurs LXC haute performance à New York, États-Unis'],
+                    'spanish'       => ['Contenedores LXC EE. UU. (Nueva York)', 'Contenedores LXC de alto rendimiento en Nueva York, EE. UU.'],
+                    'dutch'         => ['VS LXC Containers (New York)', 'Krachtige LXC-containers in New York, VS'],
+                    'italian'       => ['Container LXC USA (New York)', 'Container LXC ad alte prestazioni a New York, USA'],
+                    'portuguese-br' => ['Containers LXC EUA (Nova York)', 'Containers LXC de alto desempenho em Nova York, EUA'],
+                    'portuguese-pt' => ['Contentores LXC EUA (Nova Iorque)', 'Contentores LXC de alto desempenho em Nova Iorque, EUA'],
+                    'russian'       => ['LXC Контейнеры США (Нью-Йорк)', 'Высокопроизводительные LXC контейнеры в Нью-Йорке, США'],
+                    'arabic'        => ['حاويات LXC أمريكا (نيويورك)', 'حاويات LXC عالية الأداء في نيويورك، الولايات المتحدة'],
+                    'azerbaijani'   => ['ABŞ LXC Konteynerlər (Nyu-York)', 'Nyu-York, ABŞ lokasiyasında yüksək performanslı LXC konteynerlər'],
+                    'ukranian'      => ['LXC Контейнери США (Нью-Йорк)', 'Високопродуктивні LXC контейнери у Нью-Йорку, США'],
+                ],
+            ];
+            return $map[$code];
+        }
+
+        $map = [
+            'tr' => [
+                'english'       => ['Türkiye Servers (Istanbul)', 'High-Performance NVMe Cloud Servers in Istanbul, Türkiye'],
+                'turkish'       => ['Türkiye Sunucular (İstanbul)', 'İstanbul, Türkiye Lokasyon Yüksek Performanslı NVMe Sunucular'],
+                'german'        => ['Türkei Server (Istanbul)', 'Leistungsstarke NVMe-Cloud-Server in Istanbul, Türkei'],
+                'french'        => ['Serveurs Turquie (Istanbul)', 'Serveurs Cloud NVMe haute performance à Istanbul, Turquie'],
+                'spanish'       => ['Servidores Turquía (Estambul)', 'Servidores Cloud NVMe de alto rendimiento en Estambul, Turquía'],
+                'dutch'         => ['Turkije Servers (Istanboel)', 'Krachtige NVMe Cloud-servers in Istanboel, Turkije'],
+                'italian'       => ['Server Turchia (Istanbul)', 'Server Cloud NVMe ad alte prestazioni a Istanbul, Turchia'],
+                'portuguese-br' => ['Servidores Turquia (Istambul)', 'Servidores Cloud NVMe de alto desempenho em Istambul, Turquia'],
+                'portuguese-pt' => ['Servidores Turquia (Istambul)', 'Servidores Cloud NVMe de alto desempenho em Istambul, Turquia'],
+                'russian'       => ['Серверы Турция (Стамбул)', 'Высокопроизводительные NVMe облачные серверы в Стамбуле, Турция'],
+                'arabic'        => ['خوادم تركيا (إسطنبول)', 'خوادم سحابية NVMe عالية الأداء في إسطنبول، تركيا'],
+                'azerbaijani'   => ['Türkiyə Serverləri (İstanbul)', 'İstanbul, Türkiyə lokasiyasında yüksək performanslı NVMe serverlər'],
+                'ukranian'      => ['Сервери Туреччина (Стамбул)', 'Високопродуктивні NVMe хмарні сервери у Стамбулі, Туреччина'],
+            ],
+            'de' => [
+                'english'       => ['Germany Servers (Frankfurt)', 'High-Performance NVMe Cloud Servers in Frankfurt, Germany'],
+                'turkish'       => ['Almanya Sunucular (Frankfurt)', 'Frankfurt, Almanya Lokasyon Yüksek Performanslı NVMe Sunucular'],
+                'german'        => ['Deutschland Server (Frankfurt)', 'Leistungsstarke NVMe-Cloud-Server in Frankfurt, Deutschland'],
+                'french'        => ['Serveurs Allemagne (Francfort)', 'Serveurs Cloud NVMe haute performance à Francfort, Allemagne'],
+                'spanish'       => ['Servidores Alemania (Fráncfort)', 'Servidores Cloud NVMe de alto rendimiento en Fráncfort, Alemania'],
+                'dutch'         => ['Duitsland Servers (Frankfurt)', 'Krachtige NVMe Cloud-servers in Frankfurt, Duitsland'],
+                'italian'       => ['Server Germania (Francoforte)', 'Server Cloud NVMe ad alte prestazioni a Francoforte, Germania'],
+                'portuguese-br' => ['Servidores Alemanha (Frankfurt)', 'Servidores Cloud NVMe de alto desempenho em Frankfurt, Alemanha'],
+                'portuguese-pt' => ['Servidores Alemanha (Frankfurt)', 'Servidores Cloud NVMe de alto desempenho em Frankfurt, Alemanha'],
+                'russian'       => ['Серверы Германия (Франкфурт)', 'Высокопроизводительные NVMe облачные серверы во Франкфурте, Германия'],
+                'arabic'        => ['خوادم ألمانيا (فرانكفورت)', 'خوادم سحابية NVMe عالية الأداء في فرانكفورت، ألمانيا'],
+                'azerbaijani'   => ['Almaniya Serverləri (Frankfurt)', 'Frankfurt, Almaniya lokasiyasında yüksək performanslı NVMe serverlər'],
+                'ukranian'      => ['Сервери Німеччина (Франкфурт)', 'Високопродуктивні NVMe хмарні сервери у Франкфурті, Німеччина'],
+            ],
+            'us' => [
+                'english'       => ['USA Servers (New York)', 'High-Performance NVMe Cloud Servers in New York, USA'],
+                'turkish'       => ['ABD Sunucular (New York)', 'New York, ABD Lokasyon Yüksek Performanslı NVMe Sunucular'],
+                'german'        => ['USA Server (New York)', 'Leistungsstarke NVMe-Cloud-Server in New York, USA'],
+                'french'        => ['Serveurs États-Unis (New York)', 'Serveurs Cloud NVMe haute performance à New York, États-Unis'],
+                'spanish'       => ['Servidores EE. UU. (Nueva York)', 'Servidores Cloud NVMe de alto rendimiento en Nueva York, EE. UU.'],
+                'dutch'         => ['VS Servers (New York)', 'Krachtige NVMe Cloud-servers in New York, VS'],
+                'italian'       => ['Server USA (New York)', 'Server Cloud NVMe ad alte prestazioni a New York, USA'],
+                'portuguese-br' => ['Servidores EUA (Nova York)', 'Servidores Cloud NVMe de alto desempenho em Nova York, EUA'],
+                'portuguese-pt' => ['Servidores EUA (Nova Iorque)', 'Servidores Cloud NVMe de alto desempenho em Nova Iorque, EUA'],
+                'russian'       => ['Серверы США (Нью-Йорк)', 'Высокопроизводительные NVMe облачные серверы в Нью-Йорке, США'],
+                'arabic'        => ['خوادم أمريكا (نيويورك)', 'خوادم سحابية NVMe عالية الأداء في نيويورك، الولايات المتحدة'],
+                'azerbaijani'   => ['ABŞ Serverləri (Nyu-York)', 'Nyu-York, ABŞ lokasiyasında yüksək performanslı NVMe serverlər'],
+                'ukranian'      => ['Сервери США (Нью-Йорк)', 'Високопродуктивні NVMe хмарні сервери у Нью-Йорку, США'],
+            ],
+        ];
+        return $map[$code];
+    }
+
     public static function detectSeries($name, $categorySlug = '') {
         $n = strtolower(trim((string) $name));
         $cat = strtolower(trim((string) $categorySlug));

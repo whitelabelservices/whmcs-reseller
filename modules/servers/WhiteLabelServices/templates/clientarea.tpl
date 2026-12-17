@@ -42,32 +42,6 @@
         }
         
          
-        .vps-lang-selector {
-            position: absolute;
-            top: 15px;
-            right: 20px;
-            display: flex;
-            gap: 5px;
-            z-index: 100;
-        }
-        
-        .vps-lang-btn {
-            padding: 6px 12px;
-            border: 2px solid rgba(255,255,255,0.3);
-            background: rgba(255,255,255,0.1);
-            color: white;
-            border-radius: 6px;
-            font-size: 12px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-        
-        .vps-lang-btn:hover, .vps-lang-btn.active {
-            background: rgba(255,255,255,0.25);
-            border-color: rgba(255,255,255,0.5);
-        }
-        
         .vps-cancel-request-wrap {
             display: inline-flex;
         }
@@ -1822,10 +1796,6 @@
             gap: 12px;
             margin-top: 22px;
         }
-        .vps-state-lang {
-            display: flex;
-            gap: 6px;
-        }
 
         /* 4-step provisioning progress tracker */
         .vps-prov-steps {
@@ -1952,7 +1922,7 @@
     <div class="vps-modal-overlay" id="powerConfirmModal">
         <div class="vps-modal" style="max-width: 420px;">
             <div class="vps-modal-header">
-                <h3><i class="fas fa-exclamation-triangle" style="color: #f59e0b;"></i> <span id="power-confirm-title" data-lang="confirm_action">Are you sure?</span></h3>
+                <h3><i class="fas fa-exclamation-triangle" style="color: #f59e0b;"></i> <span id="power-confirm-title" data-lang="confirm_action">{$wlsLang.confirm_action|default:'Are you sure?'|escape:'html'}</span></h3>
                 <button class="vps-modal-close" onclick="closePowerConfirmModal()">
                     <i class="fas fa-times"></i>
                 </button>
@@ -1962,10 +1932,10 @@
             </div>
             <div class="vps-modal-footer">
                 <button class="vps-btn vps-btn-outline" onclick="closePowerConfirmModal()">
-                    <i class="fas fa-times"></i> <span data-lang="cancel">Cancel</span>
+                    <i class="fas fa-times"></i> <span data-lang="cancel">{$wlsLang.cancel|default:'Cancel'|escape:'html'}</span>
                 </button>
                 <button class="vps-btn vps-btn-danger" id="power-confirm-btn" onclick="confirmPowerAction()">
-                    <i class="fas fa-check"></i> <span data-lang="confirm">Confirm</span>
+                    <i class="fas fa-check"></i> <span data-lang="confirm">{$wlsLang.confirm|default:'Confirm'|escape:'html'}</span>
                 </button>
             </div>
         </div>
@@ -1975,24 +1945,24 @@
     <div class="vps-modal-overlay" id="hostnameModal">
         <div class="vps-modal">
             <div class="vps-modal-header">
-                <h3><i class="fas fa-edit"></i> <span data-lang="edit_hostname">Edit Hostname</span></h3>
+                <h3><i class="fas fa-edit"></i> <span data-lang="edit_hostname">{$wlsLang.edit_hostname|default:'Edit Hostname'|escape:'html'}</span></h3>
                 <button class="vps-modal-close" onclick="closeHostnameModal()">
                     <i class="fas fa-times"></i>
                 </button>
             </div>
             <div class="vps-modal-body">
                 <div class="vps-form-group">
-                    <label for="hostname-input" data-lang="hostname">Hostname</label>
+                    <label for="hostname-input" data-lang="hostname">{$wlsLang.hostname|default:'Hostname'|escape:'html'}</label>
                     <input type="text" id="hostname-input" class="vps-form-control" placeholder="Enter hostname...">
-                    <small class="vps-form-help" data-lang="hostname_help">The hostname will be set on your server. Use only letters, numbers, and hyphens.</small>
+                    <small class="vps-form-help" data-lang="hostname_help">{$wlsLang.hostname_help|default:'The hostname will be set on your server. Use only letters, numbers, and hyphens.'|escape:'html'}</small>
                 </div>
             </div>
             <div class="vps-modal-footer">
                 <button class="vps-btn vps-btn-outline" onclick="closeHostnameModal()">
-                    <i class="fas fa-times"></i> <span data-lang="cancel">Cancel</span>
+                    <i class="fas fa-times"></i> <span data-lang="cancel">{$wlsLang.cancel|default:'Cancel'|escape:'html'}</span>
                 </button>
                 <button class="vps-btn vps-btn-primary" onclick="saveHostname()">
-                    <i class="fas fa-save"></i> <span data-lang="save">Save</span>
+                    <i class="fas fa-save"></i> <span data-lang="save">{$wlsLang.save|default:'Save'|escape:'html'}</span>
                 </button>
             </div>
         </div>
@@ -2014,25 +1984,21 @@
                             {if $locationMeta.short}<span class="vps-state-pill">{$locationMeta.flag|escape:'html'} {$locationMeta.short|escape:'html'}</span>{/if}
                         </div>
                     </div>
-                    <div class="vps-state-lang">
-                        <button type="button" class="vps-lang-btn active" data-lang-switch="en">EN</button>
-                        <button type="button" class="vps-lang-btn" data-lang-switch="tr">TR</button>
-                    </div>
                 </div>
                 <div class="vps-state-body">
                     <div class="vps-alert alert-danger" style="margin-bottom:0;">
                         <i class="fas fa-times-circle"></i>
                         <div class="vps-alert-content">
-                            <h4 data-lang="service_terminated">Service Terminated</h4>
-                            <p data-lang="service_terminated_desc">This VPS service has been terminated. Please contact support to reactivate.</p>
+                            <h4 data-lang="service_terminated">{$wlsLang.service_terminated|default:'Service Terminated'|escape:'html'}</h4>
+                            <p data-lang="service_terminated_desc">{$wlsLang.service_terminated_desc|default:'This VPS service has been terminated. Please contact support to reactivate.'|escape:'html'}</p>
                         </div>
                     </div>
                     <div class="vps-state-actions">
                         <a href="{$WEB_ROOT}/submitticket.php" class="vps-btn vps-btn-primary" style="text-decoration:none;">
-                            <i class="fas fa-life-ring"></i> <span data-lang="contact_support">Contact Support</span>
+                            <i class="fas fa-life-ring"></i> <span data-lang="contact_support">{$wlsLang.contact_support|default:'Contact Support'|escape:'html'}</span>
                         </a>
                         <a href="{$WEB_ROOT}/cart.php" class="vps-btn vps-btn-outline" style="text-decoration:none;">
-                            <i class="fas fa-plus-circle"></i> <span data-lang="order_new_server">Order New Server</span>
+                            <i class="fas fa-plus-circle"></i> <span data-lang="order_new_server">{$wlsLang.order_new_server|default:'Order New Server'|escape:'html'}</span>
                         </a>
                     </div>
                 </div>
@@ -2051,25 +2017,21 @@
                             {if $locationMeta.short}<span class="vps-state-pill">{$locationMeta.flag|escape:'html'} {$locationMeta.short|escape:'html'}</span>{/if}
                         </div>
                     </div>
-                    <div class="vps-state-lang">
-                        <button type="button" class="vps-lang-btn active" data-lang-switch="en">EN</button>
-                        <button type="button" class="vps-lang-btn" data-lang-switch="tr">TR</button>
-                    </div>
                 </div>
                 <div class="vps-state-body">
                     <div class="vps-alert alert-warning" style="margin-bottom:0;">
                         <i class="fas fa-pause-circle"></i>
                         <div class="vps-alert-content">
-                            <h4 data-lang="service_suspended">Service Suspended</h4>
-                            <p data-lang="service_suspended_desc">This VPS service has been suspended. Please check your payment status.</p>
+                            <h4 data-lang="service_suspended">{$wlsLang.service_suspended|default:'Service Suspended'|escape:'html'}</h4>
+                            <p data-lang="service_suspended_desc">{$wlsLang.service_suspended_desc|default:'This VPS service has been suspended. Please check your payment status.'|escape:'html'}</p>
                         </div>
                     </div>
                     <div class="vps-state-actions">
                         <a href="{$WEB_ROOT}/clientarea.php?action=invoices" class="vps-btn vps-btn-primary" style="text-decoration:none;">
-                            <i class="fas fa-file-invoice-dollar"></i> <span data-lang="my_invoices">My Invoices</span>
+                            <i class="fas fa-file-invoice-dollar"></i> <span data-lang="my_invoices">{$wlsLang.my_invoices|default:'My Invoices'|escape:'html'}</span>
                         </a>
                         <a href="{$WEB_ROOT}/submitticket.php" class="vps-btn vps-btn-outline" style="text-decoration:none;">
-                            <i class="fas fa-life-ring"></i> <span data-lang="contact_support">Contact Support</span>
+                            <i class="fas fa-life-ring"></i> <span data-lang="contact_support">{$wlsLang.contact_support|default:'Contact Support'|escape:'html'}</span>
                         </a>
                     </div>
                 </div>
@@ -2080,7 +2042,7 @@
                     <div class="vps-state-hero-info">
                         <h2>
                             <i class="fas {if $unpaidInvoiceId > 0}fa-file-invoice-dollar{else}fa-hourglass-half{/if}"></i>
-                            <span data-lang="{if $unpaidInvoiceId > 0}awaiting_payment{else}order_processing{/if}">{if $unpaidInvoiceId > 0}Awaiting Payment{else}Order Processing{/if}</span>
+                            <span data-lang="{if $unpaidInvoiceId > 0}awaiting_payment{else}order_processing{/if}">{if $unpaidInvoiceId > 0}{$wlsLang.awaiting_payment|default:'Awaiting Payment'|escape:'html'}{else}{$wlsLang.order_processing|default:'Order Processing'|escape:'html'}{/if}</span>
                         </h2>
                         <div class="vps-state-meta">
                             {if $productName}<span class="vps-state-pill"><i class="fas fa-box"></i> {$productName|escape:'html'}</span>{/if}
@@ -2089,67 +2051,63 @@
                             {if $locationMeta.short}<span class="vps-state-pill">{$locationMeta.flag|escape:'html'} {$locationMeta.short|escape:'html'}</span>{/if}
                         </div>
                     </div>
-                    <div class="vps-state-lang">
-                        <button type="button" class="vps-lang-btn active" data-lang-switch="en">EN</button>
-                        <button type="button" class="vps-lang-btn" data-lang-switch="tr">TR</button>
-                    </div>
                 </div>
                 <div class="vps-state-body">
                     {if $unpaidInvoiceId > 0}
                         <div class="vps-alert alert-warning" style="margin-bottom:0;">
                             <i class="fas fa-exclamation-circle"></i>
                             <div class="vps-alert-content">
-                                <h4 data-lang="awaiting_payment">Awaiting Payment</h4>
-                                <p data-lang="awaiting_payment_desc">Your order has an unpaid invoice. Your server will be provisioned automatically as soon as payment is confirmed.</p>
+                                <h4 data-lang="awaiting_payment">{$wlsLang.awaiting_payment|default:'Awaiting Payment'|escape:'html'}</h4>
+                                <p data-lang="awaiting_payment_desc">{$wlsLang.awaiting_payment_desc|default:'Your order has an unpaid invoice. Your server will be provisioned automatically as soon as payment is confirmed.'|escape:'html'}</p>
                             </div>
                         </div>
                         <div class="vps-state-actions">
                             <a href="{$WEB_ROOT}/viewinvoice.php?id={$unpaidInvoiceId|escape:'url'}" class="vps-btn vps-btn-primary" style="text-decoration:none;">
-                                <i class="fas fa-credit-card"></i> <span data-lang="pay_invoice">Pay Invoice</span> (#{$unpaidInvoiceId|escape:'html'})
+                                <i class="fas fa-credit-card"></i> <span data-lang="pay_invoice">{$wlsLang.pay_invoice|default:'Pay Invoice'|escape:'html'}</span> (#{$unpaidInvoiceId|escape:'html'})
                             </a>
                             <a href="{$WEB_ROOT}/submitticket.php" class="vps-btn vps-btn-outline" style="text-decoration:none;">
-                                <i class="fas fa-life-ring"></i> <span data-lang="contact_support">Contact Support</span>
+                                <i class="fas fa-life-ring"></i> <span data-lang="contact_support">{$wlsLang.contact_support|default:'Contact Support'|escape:'html'}</span>
                             </a>
                         </div>
                     {else}
                         <div class="vps-alert alert-info" style="margin-bottom:0;">
                             <i class="fas fa-cog fa-spin"></i>
                             <div class="vps-alert-content">
-                                <h4 data-lang="preparing_vps">Preparing Your VPS</h4>
-                                <p data-lang="preparing_vps_desc">Your server is being provisioned automatically. This page updates live and will open your control panel as soon as setup completes.</p>
+                                <h4 data-lang="preparing_vps">{$wlsLang.preparing_vps|default:'Preparing Your VPS'|escape:'html'}</h4>
+                                <p data-lang="preparing_vps_desc">{$wlsLang.preparing_vps_desc|default:'Your server is being provisioned automatically. This page updates live and will open your control panel as soon as setup completes.'|escape:'html'}</p>
                             </div>
                         </div>
 
                         <div class="vps-prov-steps" id="provStepsTracker" data-stage="{$provisioningStage|default:'queued'|escape:'html'}">
                             <div class="vps-prov-step done" data-step="1">
                                 <div class="vps-prov-step-icon"><i class="fas fa-check"></i></div>
-                                <div class="vps-prov-step-label" data-lang="prov_step_1">Order Received</div>
+                                <div class="vps-prov-step-label" data-lang="prov_step_1">{$wlsLang.prov_step_1|default:'Order Received'|escape:'html'}</div>
                             </div>
                             <div class="vps-prov-step {if $provisioningStage == 'allocating'}active{elseif $provisioningStage == 'installing' || $provisioningStage == 'ready'}done{/if}" data-step="2">
                                 <div class="vps-prov-step-icon"><i class="fas {if $provisioningStage == 'installing' || $provisioningStage == 'ready'}fa-check{else}fa-server{/if}"></i></div>
-                                <div class="vps-prov-step-label" data-lang="prov_step_2">Server Allocation</div>
+                                <div class="vps-prov-step-label" data-lang="prov_step_2">{$wlsLang.prov_step_2|default:'Server Allocation'|escape:'html'}</div>
                             </div>
                             <div class="vps-prov-step {if $provisioningStage == 'installing'}active{elseif $provisioningStage == 'ready'}done{/if}" data-step="3">
                                 <div class="vps-prov-step-icon"><i class="fas {if $provisioningStage == 'ready'}fa-check{else}fa-compact-disc{/if}"></i></div>
-                                <div class="vps-prov-step-label" data-lang="prov_step_3">OS &amp; Network Setup</div>
+                                <div class="vps-prov-step-label" data-lang="prov_step_3">{$wlsLang.prov_step_3|default:'OS &amp; Network Setup'|escape:'html'}</div>
                             </div>
                             <div class="vps-prov-step {if $provisioningStage == 'ready'}done{/if}" data-step="4">
                                 <div class="vps-prov-step-icon"><i class="fas fa-rocket"></i></div>
-                                <div class="vps-prov-step-label" data-lang="prov_step_4">Ready to Use</div>
+                                <div class="vps-prov-step-label" data-lang="prov_step_4">{$wlsLang.prov_step_4|default:'Ready to Use'|escape:'html'}</div>
                             </div>
                         </div>
 
                         <p style="font-size:0.84rem;color:#64748b;margin:0 0 4px 0;">
                             <i class="fas fa-clock"></i>
-                            <span data-lang="prov_queue_note">During peak demand, datacenter provisioning queues may take slightly longer. Your order is actively tracked automatically.</span>
+                            <span data-lang="prov_queue_note">{$wlsLang.prov_queue_note|default:'During peak demand, datacenter provisioning queues may take slightly longer. Your order is actively tracked automatically.'|escape:'html'}</span>
                         </p>
 
                         <div class="vps-state-actions">
                             <button type="button" class="vps-btn vps-btn-primary" id="btnCheckProvStatus" onclick="pollProvisioningStatus(true)">
-                                <i class="fas fa-sync-alt"></i> <span data-lang="check_status">Check Status</span>
+                                <i class="fas fa-sync-alt"></i> <span data-lang="check_status">{$wlsLang.check_status|default:'Check Status'|escape:'html'}</span>
                             </button>
                             <a href="{$WEB_ROOT}/submitticket.php" class="vps-btn vps-btn-outline" style="text-decoration:none;">
-                                <i class="fas fa-life-ring"></i> <span data-lang="contact_support">Contact Support</span>
+                                <i class="fas fa-life-ring"></i> <span data-lang="contact_support">{$wlsLang.contact_support|default:'Contact Support'|escape:'html'}</span>
                             </a>
                         </div>
                     {/if}
@@ -2160,12 +2118,6 @@
             
              
             <div class="vps-header">
-                 
-                <div class="vps-lang-selector">
-                    <button type="button" class="vps-lang-btn active" data-lang-switch="en">EN</button>
-                    <button type="button" class="vps-lang-btn" data-lang-switch="tr">TR</button>
-                </div>
-                
                 <div class="vps-header-content">
                     <h1 class="vps-server-name">
                         <i class="fas fa-server"></i>
@@ -2186,13 +2138,15 @@
                     <div class="vps-status-row">
                         <span class="vps-status-badge {if $vmInfo.vm_status == 'running'}running{elseif $vmInfo.vm_status == 'stopped'}stopped{else}pending{/if}">
                             <i class="fas fa-circle"></i>
-                            <span data-lang="status_{$vmInfo.vm_status|default:'unknown'|escape:'html'}">{$vmInfo.vm_status|default:'Unknown'|capitalize|escape:'html'}</span>
+                            {assign var="wlsRawStatus" value=$vmInfo.vm_status|default:'unknown'}
+                            {assign var="wlsStatusKey" value="status_`$wlsRawStatus`"}
+                            <span data-lang="{$wlsStatusKey|escape:'html'}">{if isset($wlsLang[$wlsStatusKey])}{$wlsLang[$wlsStatusKey]|escape:'html'}{else}{$wlsRawStatus|capitalize|escape:'html'}{/if}</span>
                         </span>
                         
                         {if $vmInfo.vm_status == 'running' && $vmInfo.uptime}
                         <div class="vps-uptime-info">
                             <i class="fas fa-clock"></i>
-                            <span data-lang="uptime">Uptime:</span>
+                            <span data-lang="uptime">{$wlsLang.uptime|default:'Uptime:'|escape:'html'}</span>
                             <span id="uptime-display">{$vmInfo.uptime|escape:'html'}</span>
                         </div>
                         {/if}
@@ -2205,28 +2159,28 @@
                             {if $vmInfo.vm_status == 'running'}
                                 <button class="vps-power-btn btn-danger" onclick="vmAction('stop')" data-action="stop">
                                     <i class="fas fa-stop"></i>
-                                    <span data-lang="power_off">Power Off</span>
+                                    <span data-lang="power_off">{$wlsLang.power_off|default:'Power Off'|escape:'html'}</span>
                                 </button>
                                 <button class="vps-power-btn btn-warning" onclick="vmAction('reboot')" data-action="reboot">
                                     <i class="fas fa-sync"></i>
-                                    <span data-lang="reboot">Reboot</span>
+                                    <span data-lang="reboot">{$wlsLang.reboot|default:'Reboot'|escape:'html'}</span>
                                 </button>
                                 <button class="vps-power-btn" onclick="vmAction('shutdown')" data-action="shutdown">
                                     <i class="fas fa-power-off"></i>
-                                    <span data-lang="shutdown">Shutdown</span>
+                                    <span data-lang="shutdown">{$wlsLang.shutdown|default:'Shutdown'|escape:'html'}</span>
                                 </button>
                                 <button class="vps-power-btn" onclick="vmAction('reset')" data-action="reset">
                                     <i class="fas fa-bolt"></i>
-                                    <span data-lang="hard_reset">Hard Reset</span>
+                                    <span data-lang="hard_reset">{$wlsLang.hard_reset|default:'Hard Reset'|escape:'html'}</span>
                                 </button>
                                 <button class="vps-power-btn btn-primary" onclick="openConsole()" data-action="console" style="background: linear-gradient(135deg, #6366f1, #4f46e5); border-color: #4f46e5;">
                                     <i class="fas fa-terminal"></i>
-                                    <span data-lang="console">Console</span>
+                                    <span data-lang="console">{$wlsLang.console|default:'Console'|escape:'html'}</span>
                                 </button>
                             {else}
                                 <button class="vps-power-btn btn-success" onclick="vmAction('start')" data-action="start">
                                     <i class="fas fa-play"></i>
-                                    <span data-lang="power_on">Power On</span>
+                                    <span data-lang="power_on">{$wlsLang.power_on|default:'Power On'|escape:'html'}</span>
                                 </button>
                             {/if}
                         </div>
@@ -2234,7 +2188,7 @@
                         <div class="vps-power-controls" style="opacity: 0.5; pointer-events: none;">
                             <div style="display: flex; align-items: center; gap: 10px; padding: 10px 15px; background: linear-gradient(135deg, #1e293b, #0f172a); border-radius: 8px; color: #94a3b8;">
                                 <i class="fas fa-spinner fa-spin"></i>
-                                <span data-lang="vm_op_in_progress">VM operation in progress...</span>
+                                <span data-lang="vm_op_in_progress">{$wlsLang.vm_op_in_progress|default:'VM operation in progress...'|escape:'html'}</span>
                             </div>
                         </div>
                     {/if}
@@ -2242,11 +2196,11 @@
                             <div class="vps-cancel-request-wrap">
                                 {if $hasCancelRequest}
                                 <span class="vps-cancel-request-btn vps-cancel-request-received">
-                                    <i class="fas fa-check-circle"></i> <span data-lang="cancel_request_received">Cancellation request received</span>
+                                    <i class="fas fa-check-circle"></i> <span data-lang="cancel_request_received">{$wlsLang.cancel_request_received|default:'Cancellation request received'|escape:'html'}</span>
                                 </span>
                                 {else}
                                 <a href="{$WEB_ROOT}/clientarea.php?action=cancel&amp;id={$serviceid|escape:'url'}" class="vps-cancel-request-btn">
-                                    <i class="fas fa-times-circle"></i> <span data-lang="cancel_request">Cancellation Request</span>
+                                    <i class="fas fa-times-circle"></i> <span data-lang="cancel_request">{$wlsLang.cancel_request|default:'Cancellation Request'|escape:'html'}</span>
                                 </a>
                                 {/if}
                             </div>
@@ -2255,13 +2209,13 @@
                             {if $configoptionsupgrade}
                             <a href="{$WEB_ROOT}/upgrade.php?step=1&amp;type=configoptions&amp;id={$serviceid|escape:'url'}" class="vps-upgrade-btn">
                                 <i class="fas fa-sliders-h"></i>
-                                <span data-lang="upgrade_features">Upgrade Resources</span>
+                                <span data-lang="upgrade_features">{$wlsLang.upgrade_features|default:'Upgrade Resources'|escape:'html'}</span>
                             </a>
                             {/if}
                             {if $packagesupgrade}
                             <a href="{$WEB_ROOT}/upgrade.php?step=1&amp;type=package&amp;id={$serviceid|escape:'url'}" class="vps-upgrade-btn">
                                 <i class="fas fa-box-open"></i>
-                                <span data-lang="upgrade_package">Upgrade Package</span>
+                                <span data-lang="upgrade_package">{$wlsLang.upgrade_package|default:'Upgrade Package'|escape:'html'}</span>
                             </a>
                             {/if}
                             </div>
@@ -2276,29 +2230,29 @@
                 <div class="vps-tabs-left">
                     <button class="vps-tab active" data-tab="overview">
                         <i class="fas fa-th-large"></i>
-                        <span data-lang="tab_overview">Overview</span>
+                        <span data-lang="tab_overview">{$wlsLang.tab_overview|default:'Overview'|escape:'html'}</span>
                     </button>
                     <button class="vps-tab" data-tab="network">
                         <i class="fas fa-network-wired"></i>
-                        <span data-lang="tab_network">Network</span>
+                        <span data-lang="tab_network">{$wlsLang.tab_network|default:'Network'|escape:'html'}</span>
                     </button>
                     <button class="vps-tab" data-tab="storage">
                         <i class="fas fa-hdd"></i>
-                        <span data-lang="tab_storage">Storage</span>
+                        <span data-lang="tab_storage">{$wlsLang.tab_storage|default:'Storage'|escape:'html'}</span>
                     </button>
                     <button class="vps-tab" data-tab="rebuild">
                         <i class="fas fa-sync-alt"></i>
-                        <span data-lang="tab_rebuild">Rebuild</span>
+                        <span data-lang="tab_rebuild">{$wlsLang.tab_rebuild|default:'Rebuild'|escape:'html'}</span>
                     </button>
                     <button class="vps-tab" data-tab="settings">
                         <i class="fas fa-cog"></i>
-                        <span data-lang="tab_settings">Settings</span>
+                        <span data-lang="tab_settings">{$wlsLang.tab_settings|default:'Settings'|escape:'html'}</span>
                     </button>
                 </div>
                 <div class="vps-tabs-right">
                     <button class="vps-sync-btn" onclick="syncVMData()" id="sync-vm-btn">
                         <i class="fas fa-sync"></i>
-                        <span data-lang="sync_data">Sync Data</span>
+                        <span data-lang="sync_data">{$wlsLang.sync_data|default:'Sync Data'|escape:'html'}</span>
                     </button>
                 </div>
             </div>
@@ -2340,9 +2294,9 @@
                                 </div>
                             </div>
                             <div class="vps-resource-info">
-                                <div class="vps-resource-label" data-lang="cpu_cores">CPU Cores</div>
+                                <div class="vps-resource-label" data-lang="cpu_cores">{$wlsLang.cpu_cores|default:'CPU Cores'|escape:'html'}</div>
                                 <div class="vps-resource-value">{$vmInfo.cores|default:'N/A'}<span>vCPU</span></div>
-                                <div class="vps-resource-subtitle" data-lang="processor">Processor</div>
+                                <div class="vps-resource-subtitle" data-lang="processor">{$wlsLang.processor|default:'Processor'|escape:'html'}</div>
                             </div>
                         </div>
                     </div>
@@ -2362,7 +2316,7 @@
                                 </div>
                             </div>
                             <div class="vps-resource-info">
-                                <div class="vps-resource-label" data-lang="memory">Memory</div>
+                                <div class="vps-resource-label" data-lang="memory">{$wlsLang.memory|default:'Memory'|escape:'html'}</div>
                                 <div class="vps-resource-value">{$vmInfo.memory_gb|default:'0.0'|escape:'html'}<span>GB</span></div>
                                 <div class="vps-resource-subtitle">{$vmInfo.memory|default:'N/A'|escape:'html'} MB RAM</div>
                             </div>
@@ -2384,9 +2338,9 @@
                                 </div>
                             </div>
                             <div class="vps-resource-info">
-                                <div class="vps-resource-label" data-lang="storage">Storage</div>
+                                <div class="vps-resource-label" data-lang="storage">{$wlsLang.storage|default:'Storage'|escape:'html'}</div>
                                 <div class="vps-resource-value">{$vmInfo.disk|default:'N/A'}<span>GB</span></div>
-                                <div class="vps-resource-subtitle" data-lang="nvme_ssd">NVMe SSD</div>
+                                <div class="vps-resource-subtitle" data-lang="nvme_ssd">{$wlsLang.nvme_ssd|default:'NVMe SSD'|escape:'html'}</div>
                             </div>
                         </div>
                     </div>
@@ -2428,9 +2382,9 @@
                             <i class="fas fa-clock"></i>
                         </div>
                         <div class="vps-stat-content">
-                            <div class="vps-stat-label" data-lang="status">Status</div>
+                            <div class="vps-stat-label" data-lang="status">{$wlsLang.status|default:'Status'|escape:'html'}</div>
                             <div class="vps-stat-value" style="color:{if $vmInfo.vm_status == 'running'}#10b981{else}#ef4444{/if};">
-                                {if $vmInfo.vm_status == 'running'}● <span data-lang="online_label">Online</span>{else}○ <span data-lang="offline_label">Offline</span>{/if}
+                                {if $vmInfo.vm_status == 'running'}● <span data-lang="online_label">{$wlsLang.online_label|default:'Online'|escape:'html'}</span>{else}○ <span data-lang="offline_label">{$wlsLang.offline_label|default:'Offline'|escape:'html'}</span>{/if}
                             </div>
                         </div>
                     </div>
@@ -2443,7 +2397,7 @@
                             <i class="fas fa-arrow-down"></i>
                         </div>
                         <div class="vps-stat-content">
-                            <div class="vps-stat-label" data-lang="bandwidth_in">Inbound Traffic</div>
+                            <div class="vps-stat-label" data-lang="bandwidth_in">{$wlsLang.bandwidth_in|default:'Inbound Traffic'|escape:'html'}</div>
                             <div class="vps-stat-value">{$vmInfo.bandwidth_in|default:'0 B'|escape:'html'}</div>
                         </div>
                     </div>
@@ -2452,7 +2406,7 @@
                             <i class="fas fa-arrow-up"></i>
                         </div>
                         <div class="vps-stat-content">
-                            <div class="vps-stat-label" data-lang="bandwidth_out">Outbound Traffic</div>
+                            <div class="vps-stat-label" data-lang="bandwidth_out">{$wlsLang.bandwidth_out|default:'Outbound Traffic'|escape:'html'}</div>
                             <div class="vps-stat-value">{$vmInfo.bandwidth_out|default:'0 B'|escape:'html'}</div>
                         </div>
                     </div>
@@ -2461,7 +2415,7 @@
                             <i class="fas fa-exchange-alt"></i>
                         </div>
                         <div class="vps-stat-content">
-                            <div class="vps-stat-label" data-lang="bandwidth_total">Total Bandwidth</div>
+                            <div class="vps-stat-label" data-lang="bandwidth_total">{$wlsLang.bandwidth_total|default:'Total Bandwidth'|escape:'html'}</div>
                             <div class="vps-stat-value">{$vmInfo.bandwidth_total|default:'0 B'|escape:'html'}</div>
                         </div>
                     </div>
@@ -2484,13 +2438,13 @@
                                         <i class="fab fa-linux"></i> Linux
                                     {/if}
                                 </span>
-                                <span data-lang="os_template">Operating System</span>
+                                <span data-lang="os_template">{$wlsLang.os_template|default:'Operating System'|escape:'html'}</span>
                             </div>
                         </div>
                     </div>
                     <a href="javascript:void(0)" class="vps-os-banner-rebuild" onclick="document.querySelector('[data-tab=rebuild]').click()">
                         <i class="fas fa-sync-alt"></i>
-                        <span data-lang="rebuild">Rebuild</span>
+                        <span data-lang="rebuild">{$wlsLang.rebuild|default:'Rebuild'|escape:'html'}</span>
                     </a>
                 </div>
                 
@@ -2499,16 +2453,16 @@
                     <div class="vps-access-header">
                         {if $vmInfo.is_windows}
                             <i class="fas fa-desktop"></i>
-                            <h3 data-lang="rdp_title">Remote Desktop (RDP)</h3>
+                            <h3 data-lang="rdp_title">{$wlsLang.rdp_title|default:'Remote Desktop (RDP)'|escape:'html'}</h3>
                         {else}
                             <i class="fas fa-terminal"></i>
-                            <h3 data-lang="access_credentials">Access Credentials</h3>
+                            <h3 data-lang="access_credentials">{$wlsLang.access_credentials|default:'Access Credentials'|escape:'html'}</h3>
                         {/if}
                     </div>
                     
                     <div class="vps-access-grid">
                         <div class="vps-access-item">
-                            <div class="vps-access-item-label" data-lang="username">Username</div>
+                            <div class="vps-access-item-label" data-lang="username">{$wlsLang.username|default:'Username'|escape:'html'}</div>
                             <div class="vps-access-item-value">
                                 {if $vmInfo.is_windows}
                                     <code>Administrator</code>
@@ -2525,7 +2479,7 @@
                         </div>
                         
                         <div class="vps-access-item">
-                            <div class="vps-access-item-label" data-lang="password">Password</div>
+                            <div class="vps-access-item-label" data-lang="password">{$wlsLang.password|default:'Password'|escape:'html'}</div>
                             <div class="vps-access-item-value">
                                 <code class="password-mask">
                                     <span id="password-hidden-new">••••••••</span>
@@ -2568,12 +2522,12 @@
                             <div class="vps-card-icon icon-network">
                                 <i class="fas fa-network-wired"></i>
                             </div>
-                            <h3 class="vps-card-title" data-lang="network_interfaces">Network Interfaces</h3>
+                            <h3 class="vps-card-title" data-lang="network_interfaces">{$wlsLang.network_interfaces|default:'Network Interfaces'|escape:'html'}</h3>
                         </div>
                         {if !isset($wlsCapabilities.can_interfaces) || $wlsCapabilities.can_interfaces}
                         <button class="vps-btn vps-btn-primary" onclick="openAddNetworkModal()" style="padding:8px 16px;font-size:0.85rem;">
                             <i class="fas fa-plus"></i>
-                            <span data-lang="add_interface">Add Interface</span>
+                            <span data-lang="add_interface">{$wlsLang.add_interface|default:'Add Interface'|escape:'html'}</span>
                         </button>
                         {/if}
                     </div>
@@ -2587,7 +2541,7 @@
                                         <i class="fas fa-ethernet" style="margin-right:8px;color:{if $ifaceName == 'net0'}#6366f1{else}#10b981{/if};"></i>
                                         {$ifaceName|escape:'html'}
                                         {if $ifaceName == 'net0'}
-                                        <span class="vps-interface-badge" data-lang="primary_badge" style="margin-left:10px;padding:4px 12px;background:#6366f1;color:white;border-radius:20px;font-size:0.75rem;font-weight:600;">Primary</span>
+                                        <span class="vps-interface-badge" data-lang="primary_badge" style="margin-left:10px;padding:4px 12px;background:#6366f1;color:white;border-radius:20px;font-size:0.75rem;font-weight:600;">{$wlsLang.primary_badge|default:'Primary'|escape:'html'}</span>
                                         {/if}
                                     </span>
                                     <span style="font-size:0.8rem;color:#64748b;">
@@ -2626,7 +2580,7 @@
                                         {/foreach}
                                     {else}
                                         <div style="padding:15px;background:white;border-radius:8px;color:#64748b;text-align:center;border:1px dashed #d1d5db;">
-                                            <i class="fas fa-info-circle"></i> <span data-lang="no_ip_assigned">No IP addresses assigned to this interface</span>
+                                            <i class="fas fa-info-circle"></i> <span data-lang="no_ip_assigned">{$wlsLang.no_ip_assigned|default:'No IP addresses assigned to this interface'|escape:'html'}</span>
                                         </div>
                                     {/if}
                                 </div>
@@ -2637,7 +2591,7 @@
                                     </span>
                                     {if $ifaceName != 'net0'}
                                     <button class="vps-btn vps-btn-danger" onclick="deleteNetworkInterface('{$ifaceName|escape:'javascript'|escape:'html'}')" style="padding:6px 12px;font-size:0.8rem;background:#ef4444;color:white;border:none;border-radius:6px;cursor:pointer;">
-                                        <i class="fas fa-trash"></i> <span data-lang="delete">Delete</span>
+                                        <i class="fas fa-trash"></i> <span data-lang="delete">{$wlsLang.delete|default:'Delete'|escape:'html'}</span>
                                     </button>
                                     {/if}
                                 </div>
@@ -2679,7 +2633,7 @@
                     
                     {if !isset($wlsCapabilities.can_rdns) || $wlsCapabilities.can_rdns}
                     <div style="margin-top:20px;">
-                        <h4 data-lang="reverse_dns" style="margin-bottom:15px;">Reverse DNS (rDNS)</h4>
+                        <h4 data-lang="reverse_dns" style="margin-bottom:15px;">{$wlsLang.reverse_dns|default:'Reverse DNS (rDNS)'|escape:'html'}</h4>
                         
                         {if $vmInfo.all_rdns_count > 0}
                             {foreach from=$vmInfo.all_rdns key=ip item=rdnsData}
@@ -2708,7 +2662,7 @@
                         
                         <p style="margin-top:10px;font-size:0.85rem;color:#64748b;">
                             <i class="fas fa-info-circle"></i> 
-                            <span data-lang="rdns_help">rDNS records may take up to 24 hours to propagate globally.</span>
+                            <span data-lang="rdns_help">{$wlsLang.rdns_help|default:'rDNS records may take up to 24 hours to propagate globally.'|escape:'html'}</span>
                         </p>
                     </div>
                     {/if}
@@ -2723,7 +2677,7 @@
                             <div class="vps-card-icon" style="background:linear-gradient(135deg, #f59e0b, #d97706);">
                                 <i class="fas fa-hdd"></i>
                             </div>
-                            <h3 class="vps-card-title" data-lang="storage_disks">Storage Disks</h3>
+                            <h3 class="vps-card-title" data-lang="storage_disks">{$wlsLang.storage_disks|default:'Storage Disks'|escape:'html'}</h3>
                         </div>
                     </div>
                     
@@ -2740,7 +2694,7 @@
                                             <div style="font-weight:600;font-size:1.1rem;color:#1e293b;">
                                                 {$disk.name|default:$diskKey|escape:'html'}
                                                 {if $disk.bootable}
-                                                <span data-lang="boot_disk" style="margin-left:8px;padding:3px 10px;background:#6366f1;color:white;border-radius:15px;font-size:0.7rem;font-weight:600;">Boot Disk</span>
+                                                <span data-lang="boot_disk" style="margin-left:8px;padding:3px 10px;background:#6366f1;color:white;border-radius:15px;font-size:0.7rem;font-weight:600;">{$wlsLang.boot_disk|default:'Boot Disk'|escape:'html'}</span>
                                                 {/if}
                                                 {if $disk.cdrom}
                                                 <span style="margin-left:8px;padding:3px 10px;background:#f59e0b;color:white;border-radius:15px;font-size:0.7rem;font-weight:600;">CD-ROM</span>
@@ -2761,31 +2715,31 @@
                                 
                                 <div class="vps-disk-meta-grid">
                                     <div>
-                                        <div style="font-size:0.7rem;color:#64748b;text-transform:uppercase;margin-bottom:4px;" data-lang="disk_zone">Zone</div>
+                                        <div style="font-size:0.7rem;color:#64748b;text-transform:uppercase;margin-bottom:4px;" data-lang="disk_zone">{$wlsLang.disk_zone|default:'Zone'|escape:'html'}</div>
                                         <div style="font-weight:600;color:#1e293b;">
                                             <i class="fas fa-server" style="color:#6366f1;margin-right:6px;"></i>{$disk.zone|default:'Standard'|escape:'html'}
                                         </div>
                                     </div>
                                     <div>
-                                        <div style="font-size:0.7rem;color:#64748b;text-transform:uppercase;margin-bottom:4px;" data-lang="storage">Storage</div>
+                                        <div style="font-size:0.7rem;color:#64748b;text-transform:uppercase;margin-bottom:4px;" data-lang="storage">{$wlsLang.storage|default:'Storage'|escape:'html'}</div>
                                         <div style="font-weight:600;color:#1e293b;">
                                             <i class="fas fa-database" style="color:#10b981;margin-right:6px;"></i>{$disk.storage|default:'default'|escape:'html'}
                                         </div>
                                     </div>
                                     <div>
-                                        <div style="font-size:0.7rem;color:#64748b;text-transform:uppercase;margin-bottom:4px;" data-lang="mount_point">Mount Point</div>
+                                        <div style="font-size:0.7rem;color:#64748b;text-transform:uppercase;margin-bottom:4px;" data-lang="mount_point">{$wlsLang.mount_point|default:'Mount Point'|escape:'html'}</div>
                                         <div style="font-family:monospace;color:#1e293b;">{$disk.mp|default:'/'|escape:'html'}</div>
                                     </div>
                                     <div>
-                                        <div style="font-size:0.7rem;color:#64748b;text-transform:uppercase;margin-bottom:4px;" data-lang="status">Status</div>
+                                        <div style="font-size:0.7rem;color:#64748b;text-transform:uppercase;margin-bottom:4px;" data-lang="status">{$wlsLang.status|default:'Status'|escape:'html'}</div>
                                         <div>
                                             {if $disk.locked}
                                             <span style="padding:4px 10px;background:#3b82f6;color:white;border-radius:15px;font-size:0.75rem;font-weight:600;">
-                                                <i class="fas fa-shield-alt"></i> <span data-lang="protected_disk">Protected</span>
+                                                <i class="fas fa-shield-alt"></i> <span data-lang="protected_disk">{$wlsLang.protected_disk|default:'Protected'|escape:'html'}</span>
                                             </span>
                                             {else}
                                             <span style="padding:4px 10px;background:#10b981;color:white;border-radius:15px;font-size:0.75rem;font-weight:600;">
-                                                <i class="fas fa-check"></i> <span data-lang="active_badge">Active</span>
+                                                <i class="fas fa-check"></i> <span data-lang="active_badge">{$wlsLang.active_badge|default:'Active'|escape:'html'}</span>
                                             </span>
                                             {/if}
                                         </div>
@@ -2802,7 +2756,7 @@
                         {else}
                             <div style="padding:40px;text-align:center;color:#64748b;">
                                 <i class="fas fa-hdd" style="font-size:3rem;color:#d1d5db;margin-bottom:15px;"></i>
-                                <p data-lang="no_storage_info">No storage information available</p>
+                                <p data-lang="no_storage_info">{$wlsLang.no_storage_info|default:'No storage information available'|escape:'html'}</p>
                             </div>
                         {/if}
                     </div>
@@ -2810,7 +2764,7 @@
                     <div style="margin-top:20px;padding:15px;background:linear-gradient(135deg, #f0f9ff, #e0f2fe);border-radius:10px;border:1px solid #bae6fd;">
                         <div style="display:flex;align-items:center;gap:10px;color:#0369a1;">
                             <i class="fas fa-info-circle"></i>
-                            <span data-lang="storage_info">Storage information is synchronized from your VPS. Use "Sync Data" to refresh.</span>
+                            <span data-lang="storage_info">{$wlsLang.storage_info|default:'Storage information is synchronized from your VPS. Use "Sync Data" to refresh.'|escape:'html'}</span>
                         </div>
                     </div>
                 </div>
@@ -2821,8 +2775,8 @@
                 <div class="vps-alert alert-warning">
                     <i class="fas fa-exclamation-triangle"></i>
                     <div class="vps-alert-content">
-                        <h4 data-lang="rebuild_warning">Warning</h4>
-                        <p data-lang="rebuild_warning_desc">Rebuilding will erase all data on your VPS. This action cannot be undone. Please backup your data before proceeding.</p>
+                        <h4 data-lang="rebuild_warning">{$wlsLang.rebuild_warning|default:'Warning'|escape:'html'}</h4>
+                        <p data-lang="rebuild_warning_desc">{$wlsLang.rebuild_warning_desc|default:'Rebuilding will erase all data on your VPS. This action cannot be undone. Please backup your data before proceeding.'|escape:'html'}</p>
                     </div>
                 </div>
                 
@@ -2831,13 +2785,13 @@
                         <div class="vps-card-icon icon-rebuild">
                             <i class="fas fa-sync-alt"></i>
                         </div>
-                        <h3 class="vps-card-title" data-lang="select_os">Select Operating System</h3>
+                        <h3 class="vps-card-title" data-lang="select_os">{$wlsLang.select_os|default:'Select Operating System'|escape:'html'}</h3>
                     </div>
                     
                     <div class="vps-template-grid" id="os-templates" style="grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 15px;">
                         <div style="grid-column:1/-1;text-align:center;padding:40px;color:var(--vps-gray);">
                             <i class="fas fa-spinner fa-spin" style="font-size:2rem;margin-bottom:12px;color:var(--vps-primary);"></i>
-                            <p data-lang="loading_templates">Loading operating systems...</p>
+                            <p data-lang="loading_templates">{$wlsLang.loading_templates|default:'Loading operating systems...'|escape:'html'}</p>
                         </div>
                     </div>
                     
@@ -2846,11 +2800,11 @@
                     <div style="margin-top:25px;padding-top:20px;border-top:1px solid var(--vps-border);">
                         <label style="display:flex;align-items:center;gap:10px;margin-bottom:20px;cursor:pointer;">
                             <input type="checkbox" id="rebuild-confirm" style="width:20px;height:20px;">
-                            <span data-lang="rebuild_confirm">I understand that all data will be permanently deleted</span>
+                            <span data-lang="rebuild_confirm">{$wlsLang.rebuild_confirm|default:'I understand that all data will be permanently deleted'|escape:'html'}</span>
                         </label>
                         <button class="vps-btn vps-btn-danger" onclick="rebuildVM()" id="rebuild-btn" disabled>
                             <i class="fas fa-sync-alt"></i>
-                            <span data-lang="rebuild_now">Rebuild Now</span>
+                            <span data-lang="rebuild_now">{$wlsLang.rebuild_now|default:'Rebuild Now'|escape:'html'}</span>
                         </button>
                     </div>
                 </div>
@@ -2863,12 +2817,12 @@
                         <div class="vps-card-icon icon-server">
                             <i class="fas fa-cog"></i>
                         </div>
-                        <h3 class="vps-card-title" data-lang="server_settings">Server Settings</h3>
+                        <h3 class="vps-card-title" data-lang="server_settings">{$wlsLang.server_settings|default:'Server Settings'|escape:'html'}</h3>
                     </div>
                     
                     <div class="vps-info-list">
                         <div class="vps-info-item">
-                            <span class="vps-info-label" data-lang="server_label">Server Label</span>
+                            <span class="vps-info-label" data-lang="server_label">{$wlsLang.server_label|default:'Server Label'|escape:'html'}</span>
                             <span class="vps-info-value" style="flex:1;">
                                 <input type="text" id="server-label" class="form-control" value="{$vmInfo.label|default:$domain|escape:'html'}" style="width:100%;max-width:300px;padding:10px;border-radius:8px;border:1px solid var(--vps-border);">
                             </span>
@@ -2877,18 +2831,18 @@
                             </button>
                         </div>
                         <div class="vps-info-item">
-                            <span class="vps-info-label" data-lang="service_id_label">Service ID</span>
+                            <span class="vps-info-label" data-lang="service_id_label">{$wlsLang.service_id_label|default:'Service ID'|escape:'html'}</span>
                             <span class="vps-info-value">#{$serviceid|escape:'html'}</span>
                         </div>
                         {if $vmInfo.location_short}
                         <div class="vps-info-item">
-                            <span class="vps-info-label" data-lang="location_label">Location</span>
+                            <span class="vps-info-label" data-lang="location_label">{$wlsLang.location_label|default:'Location'|escape:'html'}</span>
                             <span class="vps-info-value">{$vmInfo.location_flag|escape:'html'} {$vmInfo.location_short|escape:'html'}</span>
                         </div>
                         {/if}
                         {if $vmInfo.last_sync}
                         <div class="vps-info-item">
-                            <span class="vps-info-label" data-lang="last_sync">Last Synchronized</span>
+                            <span class="vps-info-label" data-lang="last_sync">{$wlsLang.last_sync|default:'Last Synchronized'|escape:'html'}</span>
                             <span class="vps-info-value">{$vmInfo.last_sync|escape:'html'}</span>
                         </div>
                         {/if}
@@ -2905,7 +2859,6 @@
 
     <script>
         var wlsClientAreaUrl = '{$WEB_ROOT|default:""|escape:"javascript"}/clientarea.php';
-        var wlsWhmcsLang = '{$language|default:""|escape:"javascript"}'.toLowerCase();
 
         function applyWlsFullWidthLayout() {
             var $jq = window.jQuery || window.$;
@@ -2916,258 +2869,8 @@
             $jq('.main-content').removeClass('col-md-9').addClass('col-md-12');
         }
 
-        var translations = {
-            en: {
-                service_terminated: 'Service Terminated',
-                service_terminated_desc: 'This VPS service has been terminated. Please contact support to reactivate.',
-                service_suspended: 'Service Suspended',
-                service_suspended_desc: 'This VPS service has been suspended. Please check your payment status.',
-                order_processing: 'Order Processing',
-                preparing_vps: 'Preparing Your VPS',
-                preparing_vps_desc: 'Your server is being provisioned automatically. This page updates live and will open your control panel as soon as setup completes.',
-                awaiting_payment: 'Awaiting Payment',
-                awaiting_payment_desc: 'Your order has an unpaid invoice. Your server will be provisioned automatically as soon as payment is confirmed.',
-                pay_invoice: 'Pay Invoice',
-                my_invoices: 'My Invoices',
-                contact_support: 'Contact Support',
-                order_new_server: 'Order New Server',
-                check_status: 'Check Status',
-                prov_step_1: 'Order Received',
-                prov_step_2: 'Server Allocation',
-                prov_step_3: 'OS & Network Setup',
-                prov_step_4: 'Ready to Use',
-                prov_queue_note: 'During peak demand, datacenter provisioning queues may take slightly longer. Your order is actively tracked automatically.',
-                prov_still_working: 'Still provisioning... We will refresh automatically as soon as your server is ready.',
-                online_label: 'Online',
-                offline_label: 'Offline',
-                primary_badge: 'Primary',
-                boot_disk: 'Boot Disk',
-                disk_zone: 'Zone',
-                mount_point: 'Mount Point',
-                protected_disk: 'Protected',
-                active_badge: 'Active',
-                service_id_label: 'Service ID',
-                location_label: 'Location',
-                last_sync: 'Last Synchronized',
-
-                status_running: 'Running',
-                status_stopped: 'Stopped',
-                status_pending: 'Pending',
-                status_unknown: 'Unknown',
-                uptime: 'Uptime:',
-                status: 'Status',
-                vm_op_in_progress: 'VM operation in progress...',
-
-                power_on: 'Power On',
-                power_off: 'Power Off',
-                reboot: 'Reboot',
-                shutdown: 'Shutdown',
-                hard_reset: 'Hard Reset',
-
-                tab_overview: 'Overview',
-                tab_network: 'Network',
-                tab_storage: 'Storage',
-                tab_rebuild: 'Rebuild',
-                tab_settings: 'Settings',
-                sync_data: 'Sync Data',
-
-                server_info: 'Server Information',
-                access_info: 'Access Information',
-                access_credentials: 'Access Credentials',
-                rdp_title: 'Remote Desktop (RDP)',
-                network_interfaces: 'Network Interfaces',
-
-                cpu_cores: 'CPU Cores',
-                processor: 'Processor',
-                memory: 'Memory',
-                disk: 'Disk',
-                storage: 'Storage',
-                nvme_ssd: 'NVMe SSD',
-                storage_disks: 'Storage Disks',
-                storage_info: 'Storage information is synchronized from your VPS. Use "Sync Data" to refresh.',
-                no_storage_info: 'No storage information available',
-                bandwidth_in: 'Inbound Traffic',
-                bandwidth_out: 'Outbound Traffic',
-                bandwidth_total: 'Total Bandwidth',
-                os_template: 'Operating System',
-                rebuild: 'Rebuild',
-                loading_templates: 'Loading operating systems...',
-                ip_address: 'IP Address',
-                username: 'Username',
-                password: 'Password',
-                ssh_command: 'SSH Command',
-                reverse_dns: 'Reverse DNS (rDNS)',
-                rdns_help: 'rDNS records may take up to 24 hours to propagate globally.',
-                save: 'Save',
-                delete: 'Delete',
-                edit_hostname: 'Edit Hostname',
-                hostname: 'Hostname',
-                hostname_help: 'Use letters, numbers, hyphens, or a valid domain name (e.g. server1.example.com).',
-                add_interface: 'Add Interface',
-                add_network_interface: 'Add Network Interface',
-                add_interface_desc: 'This will add a new network interface to your VPS. The new interface will be configured automatically.',
-                no_ip_assigned: 'No IP addresses assigned to this interface',
-                cancel_request: 'Cancellation Request',
-                cancel_request_received: 'Your cancellation request has been received',
-                upgrade_features: 'Upgrade Resources',
-                upgrade_package: 'Upgrade Package',
-
-                rebuild_warning: 'Warning',
-                rebuild_warning_desc: 'Rebuilding will erase all data on your VPS. This action cannot be undone. Please backup your data before proceeding.',
-                select_os: 'Select Operating System',
-                rebuild_confirm: 'I understand that all data will be permanently deleted',
-                rebuild_now: 'Rebuild Now',
-
-                server_settings: 'Server Settings',
-                server_label: 'Server Label',
-
-                copied: 'Copied!',
-                action_success: 'Action completed successfully',
-                action_error: 'An error occurred',
-                confirm_action: 'Are you sure?',
-                confirm: 'Confirm',
-                cancel: 'Cancel',
-                console: 'Console',
-                console_opening: 'Opening console...',
-                console_error: 'Could not open console',
-                hostname_updated: 'Hostname updated successfully',
-                sync_success: 'Data synchronized!',
-                sync_failed: 'Sync failed',
-                refreshSuccess: 'Data synchronized successfully',
-                power_confirm_stop: 'Power off will immediately stop your server.',
-                power_confirm_reboot: 'Reboot will restart your server.',
-                power_confirm_shutdown: 'Shutdown will gracefully stop your server.',
-                power_confirm_reset: 'Hard reset will forcefully restart your server.',
-                power_confirm_start: 'Start will power on your server.'
-            },
-            tr: {
-                service_terminated: 'Hizmet Sonlandırıldı',
-                service_terminated_desc: 'Bu VPS hizmeti sonlandırılmıştır. Yeniden aktive etmek için destek ekibimizle iletişime geçin.',
-                service_suspended: 'Hizmet Askıya Alındı',
-                service_suspended_desc: 'Bu VPS hizmeti askıya alınmıştır. Lütfen ödeme durumunuzu kontrol edin.',
-                order_processing: 'Sipariş İşleniyor',
-                preparing_vps: 'Sunucunuz Hazırlanıyor',
-                preparing_vps_desc: 'Sunucunuz otomatik olarak kuruluyor. Bu sayfa canlı güncellenir ve kurulum biter bitmez yönetim paneliniz açılır.',
-                awaiting_payment: 'Ödeme Bekleniyor',
-                awaiting_payment_desc: 'Bu sipariş için ödenmemiş fatura bulunuyor. Ödeme onaylandığı anda sunucunuz otomatik olarak kurulacaktır.',
-                pay_invoice: 'Faturayı Öde',
-                my_invoices: 'Faturalarım',
-                contact_support: 'Destek Talebi Aç',
-                order_new_server: 'Yeni Sunucu Sipariş Et',
-                check_status: 'Durumu Kontrol Et',
-                prov_step_1: 'Sipariş Alındı',
-                prov_step_2: 'Sunucu Ayrılıyor',
-                prov_step_3: 'İşletim Sistemi & Ağ',
-                prov_step_4: 'Kullanıma Hazır',
-                prov_queue_note: 'Yoğunluk durumlarında veri merkezi kurulum kuyrukları birkaç dakika daha uzun sürebilir. Siparişiniz otomatik olarak takip edilmektedir.',
-                prov_still_working: 'Kurulum devam ediyor... Sunucunuz hazır olduğunda sayfa otomatik açılacaktır.',
-                online_label: 'Çevrimiçi',
-                offline_label: 'Çevrimdışı',
-                primary_badge: 'Birincil',
-                boot_disk: 'Başlatma Diski',
-                disk_zone: 'Bölge',
-                mount_point: 'Bağlantı Noktası',
-                protected_disk: 'Korumalı',
-                active_badge: 'Aktif',
-                service_id_label: 'Hizmet ID',
-                location_label: 'Lokasyon',
-                last_sync: 'Son Senkronizasyon',
-
-                status_running: 'Çalışıyor',
-                status_stopped: 'Durduruldu',
-                status_pending: 'Bekliyor',
-                status_unknown: 'Bilinmiyor',
-                uptime: 'Çalışma Süresi:',
-                status: 'Durum',
-                vm_op_in_progress: 'Sunucu işlemi devam ediyor...',
-
-                power_on: 'Başlat',
-                power_off: 'Durdur',
-                reboot: 'Yeniden Başlat',
-                shutdown: 'Güvenli Kapat',
-                hard_reset: 'Sert Reset',
-
-                tab_overview: 'Genel Bakış',
-                tab_network: 'Ağ',
-                tab_storage: 'Depolama',
-                tab_rebuild: 'Yeniden Yükle',
-                tab_settings: 'Ayarlar',
-                sync_data: 'Verileri Senkronize Et',
-
-                server_info: 'Sunucu Bilgileri',
-                access_info: 'Erişim Bilgileri',
-                access_credentials: 'Erişim Bilgileri',
-                rdp_title: 'Uzak Masaüstü (RDP)',
-                network_interfaces: 'Ağ Arayüzleri',
-
-                cpu_cores: 'CPU Çekirdek',
-                processor: 'İşlemci',
-                memory: 'Bellek',
-                disk: 'Disk',
-                storage: 'Depolama',
-                nvme_ssd: 'NVMe SSD',
-                storage_disks: 'Depolama Diskleri',
-                storage_info: 'Depolama bilgileri sunucunuzdan senkronize edilir. Yenilemek için "Verileri Senkronize Et" butonunu kullanın.',
-                no_storage_info: 'Depolama bilgisi bulunamadı',
-                bandwidth_in: 'Gelen Trafik',
-                bandwidth_out: 'Giden Trafik',
-                bandwidth_total: 'Toplam Trafik',
-                os_template: 'İşletim Sistemi',
-                rebuild: 'Yeniden Yükle',
-                loading_templates: 'İşletim sistemleri yükleniyor...',
-                ip_address: 'IP Adresi',
-                username: 'Kullanıcı Adı',
-                password: 'Şifre',
-                ssh_command: 'SSH Komutu',
-                reverse_dns: 'Ters DNS (rDNS)',
-                rdns_help: 'rDNS kayıtlarının dünya genelinde yayılması 24 saate kadar sürebilir.',
-                save: 'Kaydet',
-                delete: 'Sil',
-                edit_hostname: 'Hostname Düzenle',
-                hostname: 'Hostname',
-                hostname_help: 'Harf, rakam, tire veya geçerli bir alan adı girin (örn. server1.example.com).',
-                add_interface: 'Arayüz Ekle',
-                add_network_interface: 'Ağ Arayüzü Ekle',
-                add_interface_desc: 'Bu işlem sunucunuza yeni bir ağ arayüzü ekler. Yeni arayüz otomatik olarak yapılandırılır.',
-                no_ip_assigned: 'Bu arayüze atanmış IP adresi yok',
-                cancel_request: 'İptal Talebi',
-                cancel_request_received: 'İptal talebiniz alındı',
-                upgrade_features: 'Özellik Yükselt',
-                upgrade_package: 'Paket Yükselt',
-
-                rebuild_warning: 'Uyarı',
-                rebuild_warning_desc: 'Yeniden yükleme VPS\'inizdeki tüm verileri silecektir. Bu işlem geri alınamaz. Lütfen devam etmeden önce verilerinizi yedekleyin.',
-                select_os: 'İşletim Sistemi Seçin',
-                rebuild_confirm: 'Tüm verilerin kalıcı olarak silineceğini anlıyorum',
-                rebuild_now: 'Şimdi Yeniden Yükle',
-
-                server_settings: 'Sunucu Ayarları',
-                server_label: 'Sunucu Etiketi',
-
-                copied: 'Kopyalandı!',
-                action_success: 'İşlem başarıyla tamamlandı',
-                action_error: 'Bir hata oluştu',
-                confirm_action: 'Emin misiniz?',
-                confirm: 'Onayla',
-                cancel: 'İptal',
-                console: 'Konsol',
-                console_opening: 'Konsol açılıyor...',
-                console_error: 'Konsol açılamadı',
-                hostname_updated: 'Hostname başarıyla güncellendi',
-                sync_success: 'Veriler senkronize edildi!',
-                sync_failed: 'Senkronizasyon başarısız',
-                refreshSuccess: 'Veriler başarıyla senkronize edildi',
-                power_confirm_stop: 'Durdurma işlemi sunucunuzu anında kapatır.',
-                power_confirm_reboot: 'Yeniden başlatma sunucunuzu restart eder.',
-                power_confirm_shutdown: 'Güvenli kapatma sunucunuzu düzgün şekilde kapatır.',
-                power_confirm_reset: 'Sert reset sunucunuzu zorla yeniden başlatır.',
-                power_confirm_start: 'Başlatma sunucunuzu açar.'
-            }
-        };
-
-        var storedLang = null;
-        try { storedLang = localStorage.getItem('vps_lang'); } catch (e) {}
-        var currentLang = (storedLang && translations[storedLang]) ? storedLang : (wlsWhmcsLang.indexOf('turk') === 0 ? 'tr' : 'en');
+        var wlsStrings = {$wlsLangJson|default:'{}' nofilter};
+        var wlsActiveLang = '{$wlsActiveLang|default:'english'|escape:'javascript'}';
         var serviceId = Number('{$serviceid|default:0|escape:'javascript'}') || 0;
         var csrfToken = '{$token|escape:'javascript'}';
         var selectedTemplate = null;
@@ -3250,7 +2953,7 @@
          
         document.addEventListener('DOMContentLoaded', function() {
             applyWlsFullWidthLayout();
-            setLanguage(currentLang);
+            applyWlsTranslations();
             initTabs();
             initTemplateSelection();
             initRebuildConfirm();
@@ -3299,7 +3002,7 @@
                                 return;
                             }
                             if (manual) {
-                                showNotification(translations[currentLang].prov_still_working || 'Still provisioning...', 'info');
+                                showNotification(wlsT('prov_still_working') || 'Still provisioning...', 'info');
                             }
                         }
                     }
@@ -3321,33 +3024,21 @@
         }
         
          
-        function setLanguage(lang) {
-            if (!translations[lang]) lang = 'en';
-            currentLang = lang;
-            try { localStorage.setItem('vps_lang', lang); } catch (e) {}
-            
-             
-            document.querySelectorAll('.vps-lang-btn').forEach(function(btn) {
-                btn.classList.remove('active');
-                if (btn.getAttribute('data-lang-switch') === lang) {
-                    btn.classList.add('active');
-                }
-            });
-            
-             
+        function wlsT(key, fallback) {
+            if (wlsStrings && Object.prototype.hasOwnProperty.call(wlsStrings, key) && wlsStrings[key]) {
+                return String(wlsStrings[key]);
+            }
+            return fallback !== undefined ? String(fallback) : String(key);
+        }
+
+        function applyWlsTranslations() {
             document.querySelectorAll('[data-lang]').forEach(function(el) {
                 var key = el.getAttribute('data-lang');
-                if (translations[lang] && translations[lang][key]) {
-                    el.textContent = translations[lang][key];
+                if (wlsStrings && Object.prototype.hasOwnProperty.call(wlsStrings, key) && wlsStrings[key]) {
+                    el.textContent = wlsStrings[key];
                 }
             });
         }
-        
-        document.querySelectorAll('.vps-lang-btn').forEach(function(btn) {
-            btn.addEventListener('click', function() {
-                setLanguage(this.getAttribute('data-lang-switch'));
-            });
-        });
         
          
         var templatesLoaded = false;  
@@ -3716,17 +3407,17 @@
 
         function vmAction(action) {
             var messages = {
-                stop: translations[currentLang].power_confirm_stop,
-                reboot: translations[currentLang].power_confirm_reboot,
-                shutdown: translations[currentLang].power_confirm_shutdown,
-                reset: translations[currentLang].power_confirm_reset,
-                start: translations[currentLang].power_confirm_start
+                stop: wlsT('power_confirm_stop'),
+                reboot: wlsT('power_confirm_reboot'),
+                shutdown: wlsT('power_confirm_shutdown'),
+                reset: wlsT('power_confirm_reset'),
+                start: wlsT('power_confirm_start')
             };
 
             pendingPowerAction = action;
             var modal = document.getElementById('powerConfirmModal');
             var msg = document.getElementById('power-confirm-message');
-            if (msg) msg.textContent = messages[action] || translations[currentLang].confirm_action;
+            if (msg) msg.textContent = messages[action] || wlsT('confirm_action');
             if (modal) modal.classList.add('active');
         }
 
@@ -3745,24 +3436,24 @@
                     if (xhr.status === 200) {
                         var response = parseAjaxResponse(xhr);
                         if (response.parseError) {
-                            showNotification(response.message || translations[currentLang].action_error, 'error');
+                            showNotification(response.message || wlsT('action_error'), 'error');
                             return;
                         }
                         if (response.success) {
-                            showNotification(translations[currentLang].action_success, 'success');
+                            showNotification(wlsT('action_success'), 'success');
                             setTimeout(function() { location.reload(); }, 2000);
                         } else {
-                            showNotification(response.error || translations[currentLang].action_error, 'error');
+                            showNotification(response.error || wlsT('action_error'), 'error');
                         }
                     } else {
-                        showNotification(translations[currentLang].action_error, 'error');
+                        showNotification(wlsT('action_error'), 'error');
                     }
                 }
             };
 
             xhr.onerror = function() {
                 hideLoading();
-                showNotification(translations[currentLang].action_error, 'error');
+                showNotification(wlsT('action_error'), 'error');
             };
 
             xhr.send('customAction=' + encodeURIComponent(action) + '&token=' + encodeURIComponent(csrfToken) + '&ajax=1');
@@ -3788,7 +3479,7 @@
                         var response = parseAjaxResponse(xhr);
                         if (response.parseError) {
                             if (consoleWin && !consoleWin.closed) consoleWin.close();
-                            showNotification(response.message || translations[currentLang].console_error, 'error');
+                            showNotification(response.message || wlsT('console_error'), 'error');
                             return;
                         }
                         if (response.success && response.url) {
@@ -3800,14 +3491,14 @@
                                     window.location.href = response.url;
                                 }
                             }
-                            showNotification(translations[currentLang].console_opening, 'success');
+                            showNotification(wlsT('console_opening'), 'success');
                         } else {
                             if (consoleWin && !consoleWin.closed) consoleWin.close();
-                            showNotification(response.error || translations[currentLang].console_error, 'error');
+                            showNotification(response.error || wlsT('console_error'), 'error');
                         }
                     } else {
                         if (consoleWin && !consoleWin.closed) consoleWin.close();
-                        showNotification(translations[currentLang].console_error, 'error');
+                        showNotification(wlsT('console_error'), 'error');
                     }
                 }
             };
@@ -3815,7 +3506,7 @@
             xhr.onerror = function() {
                 hideLoading();
                 if (consoleWin && !consoleWin.closed) consoleWin.close();
-                showNotification(translations[currentLang].console_error, 'error');
+                showNotification(wlsT('console_error'), 'error');
             };
 
             xhr.send('customAction=getConsole&token=' + encodeURIComponent(csrfToken) + '&ajax=1');
@@ -3844,7 +3535,7 @@
                         try {
                             var response = JSON.parse(xhr.responseText);
                             if (response.success) {
-                                showNotification(currentLang === 'tr' ? 'Yeniden yükleme başlatıldı' : 'Rebuild started successfully', 'success');
+                                showNotification(wlsT('rebuild_started', 'Rebuild started successfully'), 'success');
                                  
                                 currentVMStatus = response.vm_status || 'rebuilding';
                                 showVMLock(currentVMStatus);
@@ -3893,17 +3584,17 @@
                     if (xhr.status === 200) {
                         var response = parseAjaxResponse(xhr);
                         if (response.parseError) {
-                            showNotification(response.message || translations[currentLang].sync_failed, 'error');
+                            showNotification(response.message || wlsT('sync_failed'), 'error');
                             return;
                         }
                         if (response.success) {
-                            showNotification(translations[currentLang].sync_success, 'success');
+                            showNotification(wlsT('sync_success'), 'success');
                             setTimeout(function() { location.reload(); }, 1000);
                         } else {
-                            showNotification(response.error || translations[currentLang].sync_failed, 'error');
+                            showNotification(response.error || wlsT('sync_failed'), 'error');
                         }
                     } else {
-                        showNotification(translations[currentLang].sync_failed, 'error');
+                        showNotification(wlsT('sync_failed'), 'error');
                     }
                 }
             };
@@ -3913,7 +3604,7 @@
                     btn.disabled = false;
                     btn.classList.remove('syncing');
                 }
-                showNotification(translations[currentLang].action_error, 'error');
+                showNotification(wlsT('action_error'), 'error');
             };
 
             xhr.send('customAction=syncVMData&token=' + encodeURIComponent(csrfToken) + '&ajax=1');
@@ -3954,7 +3645,7 @@
                     if (xhr.status === 200) {
                         var response = parseAjaxResponse(xhr);
                         if (response.parseError) {
-                            showNotification(response.message || translations[currentLang].action_error, 'error');
+                            showNotification(response.message || wlsT('action_error'), 'error');
                             return;
                         }
                         if (response.success) {
@@ -3969,7 +3660,7 @@
             };
             xhr.onerror = function() {
                 hideLoading();
-                showNotification(translations[currentLang].action_error, 'error');
+                showNotification(wlsT('action_error'), 'error');
             };
             
             xhr.send('customAction=updateRDNS&rdns=' + encodeURIComponent(rdns) + '&ip=' + encodeURIComponent(ip) + '&token=' + encodeURIComponent(csrfToken) + '&ajax=1');
@@ -4013,7 +3704,7 @@
             };
             xhr.onerror = function() {
                 hideLoading();
-                showNotification(translations[currentLang].action_error, 'error');
+                showNotification(wlsT('action_error'), 'error');
             };
             
             xhr.send('customAction=updateLabel&label=' + encodeURIComponent(label) + '&token=' + encodeURIComponent(csrfToken) + '&ajax=1');
@@ -4059,7 +3750,7 @@
              
             var hostnameRegex = /^[a-zA-Z0-9](?:[a-zA-Z0-9\-\.]{ldelim}0,251{rdelim}[a-zA-Z0-9])?$/;
             if (!hostnameRegex.test(hostname) || hostname.indexOf('..') !== -1) {
-                showNotification(translations[currentLang].hostname_help || 'Invalid hostname format.', 'error');
+                showNotification(wlsT('hostname_help') || 'Invalid hostname format.', 'error');
                 return;
             }
             
@@ -4086,7 +3777,7 @@
                     if (xhr.status === 200) {
                         var response = parseAjaxResponse(xhr);
                         if (response.parseError) {
-                            showNotification(response.message || translations[currentLang].action_error, 'error');
+                            showNotification(response.message || wlsT('action_error'), 'error');
                             return;
                         }
                         if (response.success) {
@@ -4094,23 +3785,23 @@
                             var labelInput = document.getElementById('server-label');
                             if (display) display.textContent = response.label || hostname;
                             if (labelInput) labelInput.value = response.label || hostname;
-                            showNotification(translations[currentLang].hostname_updated, 'success');
+                            showNotification(wlsT('hostname_updated'), 'success');
                             if (response.vm_status && lockedStates.indexOf(response.vm_status) !== -1) {
                                 currentVMStatus = response.vm_status;
                                 showVMLock(response.vm_status);
                                 startVMStatusPolling();
                             }
                         } else {
-                            showNotification(response.error || translations[currentLang].action_error, 'error');
+                            showNotification(response.error || wlsT('action_error'), 'error');
                         }
                     } else {
-                        showNotification(translations[currentLang].action_error, 'error');
+                        showNotification(wlsT('action_error'), 'error');
                     }
                 }
             };
             xhr.onerror = function() {
                 hideLoading();
-                showNotification(translations[currentLang].action_error, 'error');
+                showNotification(wlsT('action_error'), 'error');
             };
             
             xhr.send('customAction=updateLabel&label=' + encodeURIComponent(hostname) + '&token=' + encodeURIComponent(csrfToken) + '&ajax=1');
@@ -4150,23 +3841,23 @@
                     if (xhr.status === 200) {
                         var response = parseAjaxResponse(xhr);
                         if (response.parseError) {
-                            showNotification(response.message || translations[currentLang].sync_failed, 'error');
+                            showNotification(response.message || wlsT('sync_failed'), 'error');
                             return;
                         }
                         if (response.success) {
-                            showNotification(translations[currentLang].refreshSuccess || 'Data synchronized successfully', 'success');
+                            showNotification(wlsT('refreshSuccess') || 'Data synchronized successfully', 'success');
                             setTimeout(function() { location.reload(); }, 1000);
                         } else {
-                            showNotification(response.error || translations[currentLang].sync_failed, 'error');
+                            showNotification(response.error || wlsT('sync_failed'), 'error');
                         }
                     } else {
-                        showNotification(translations[currentLang].sync_failed || 'Failed to sync data', 'error');
+                        showNotification(wlsT('sync_failed') || 'Failed to sync data', 'error');
                     }
                 }
             };
             xhr.onerror = function() {
                 hideLoading();
-                showNotification(translations[currentLang].action_error, 'error');
+                showNotification(wlsT('action_error'), 'error');
             };
             
             xhr.send('customAction=syncVMData&token=' + encodeURIComponent(csrfToken) + '&ajax=1');
@@ -4281,7 +3972,7 @@
                         try {
                             var response = JSON.parse(xhr.responseText);
                             if (response.success) {
-                                showNotification(currentLang === 'tr' ? 'Network interface eklendi! Veriler güncelleniyor...' : 'Network interface added! Syncing data...', 'success');
+                                showNotification(wlsT('iface_added', 'Network interface added! Syncing data...'), 'success');
                                 closeAddNetworkModal();
                                 btn.innerHTML = '<i class="fas fa-sync fa-spin"></i> Syncing...';
                                 
@@ -4319,22 +4010,20 @@
             xhr.onerror = function() {
                 btn.innerHTML = originalText;
                 btn.disabled = false;
-                showNotification(translations[currentLang].action_error, 'error');
+                showNotification(wlsT('action_error'), 'error');
             };
             
             xhr.send('customAction=addNetworkInterface&token=' + encodeURIComponent(csrfToken));
         }
         
         function deleteNetworkInterface(ifaceName) {
-            var confirmMsg = currentLang === 'tr' 
-                ? 'Bu network interface\'i silmek istediğinizden emin misiniz? (' + ifaceName + ')'
-                : 'Are you sure you want to delete this network interface? (' + ifaceName + ')';
+            var confirmMsg = wlsT('iface_delete_confirm', 'Are you sure you want to delete this network interface?') + ' (' + ifaceName + ')';
             
             if (!confirm(confirmMsg)) {
                 return;
             }
             
-            showNotification(currentLang === 'tr' ? 'Interface siliniyor...' : 'Deleting interface...', 'info');
+            showNotification(wlsT('iface_deleting', 'Deleting interface...'), 'info');
             
             var xhr = new XMLHttpRequest();
             xhr.open('POST', wlsClientAreaUrl + '?action=productdetails&id=' + serviceId + '&ajax=1', true);
@@ -4348,7 +4037,7 @@
                         try {
                             var response = JSON.parse(xhr.responseText);
                             if (response.success) {
-                                showNotification(currentLang === 'tr' ? 'Interface silindi! Veriler güncelleniyor...' : 'Interface deleted! Syncing data...', 'success');
+                                showNotification(wlsT('iface_deleted', 'Interface deleted! Syncing data...'), 'success');
                                 
                                 setTimeout(function() {
                                     var syncXhr = new XMLHttpRequest();
@@ -4376,7 +4065,7 @@
                 }
             };
             xhr.onerror = function() {
-                showNotification(translations[currentLang].action_error, 'error');
+                showNotification(wlsT('action_error'), 'error');
             };
             
             xhr.send('customAction=deleteNetworkInterface&interfaceName=' + encodeURIComponent(ifaceName) + '&token=' + encodeURIComponent(csrfToken));
@@ -4389,22 +4078,22 @@
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
                 <h3 style="margin:0;font-size:1.3rem;color:#1e293b;">
                     <i class="fas fa-network-wired" style="color:#6366f1;margin-right:10px;"></i>
-                    <span data-lang="add_network_interface">Add Network Interface</span>
+                    <span data-lang="add_network_interface">{$wlsLang.add_network_interface|default:'Add Network Interface'|escape:'html'}</span>
                 </h3>
                 <button onclick="closeAddNetworkModal()" style="background:none;border:none;font-size:1.5rem;cursor:pointer;color:#64748b;">&times;</button>
             </div>
             
-            <p style="color:#64748b;margin-bottom:25px;" data-lang="add_interface_desc">
+            <p style="color:#64748b;margin-bottom:25px;" data-lang="add_interface_desc">{$wlsLang.add_interface_desc|default:'
                 This will add a new network interface to your VPS. The new interface will be configured automatically.
-            </p>
+            '|escape:'html'}</p>
             
             <div style="display:flex;gap:12px;justify-content:flex-end;">
                 <button onclick="closeAddNetworkModal()" class="vps-btn" style="background:#e2e8f0;color:#475569;padding:10px 20px;border:none;border-radius:8px;cursor:pointer;">
-                    <span data-lang="cancel">Cancel</span>
+                    <span data-lang="cancel">{$wlsLang.cancel|default:'Cancel'|escape:'html'}</span>
                 </button>
                 <button onclick="addNetworkInterface()" class="vps-btn vps-btn-primary" style="padding:10px 20px;border:none;border-radius:8px;cursor:pointer;">
                     <i class="fas fa-plus"></i>
-                    <span data-lang="add_interface">Add Interface</span>
+                    <span data-lang="add_interface">{$wlsLang.add_interface|default:'Add Interface'|escape:'html'}</span>
                 </button>
             </div>
         </div>

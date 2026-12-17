@@ -355,10 +355,16 @@ try {
         $brandPrefix = trim((string) ($_POST['brand_prefix'] ?? ''));
         $stripLocPrefix = !empty($_POST['strip_loc_prefix']) && $_POST['strip_loc_prefix'] !== '0';
         $hiddenFlag = (!empty($_POST['hidden']) && $_POST['hidden'] !== '0') ? 1 : 0;
+        $sysWhmcsLang = preg_replace('/[^a-z0-9_-]/', '', strtolower(trim((string) Capsule::table('tblconfiguration')->where('setting', 'Language')->value('value'))));
+        if ($sysWhmcsLang === '') {
+            $sysWhmcsLang = 'english';
+        }
         $requestedLang = strtolower(trim((string) ($_POST['lang'] ?? '')));
-        if ($requestedLang !== 'tr' && $requestedLang !== 'en') {
-            $sysLang = strtolower((string) Capsule::table('tblconfiguration')->where('setting', 'Language')->value('value'));
-            $requestedLang = (strpos($sysLang, 'turk') === 0) ? 'tr' : 'en';
+        // Prefer WHMCS system language so primary group name matches store default; if admin switched panel to TR while store is English, dynamic translations still serve both
+        $primaryLangSlug = $sysWhmcsLang;
+        if ($primaryLangSlug === 'english' && $requestedLang === 'tr') {
+            // Keep store default primary, dynamic translations handle Turkish automatically
+            $primaryLangSlug = 'english';
         }
 
         if ($wlsId === '') {
@@ -423,34 +429,38 @@ try {
         }
 
         if ($groupId <= 0) {
-            $nameEn = 'Cloud VPS';
-            $nameTr = 'Cloud Sunucular';
-            $headlineEn = 'High-Performance Cloud VPS Services';
-            $headlineTr = 'Yüksek Performanslı Cloud Sunucu Hizmetleri';
             if ($groupMode === 'single') {
                 $targetSlug = 'cloud-vps';
+                $groupTranslations = [
+                    'english' => ['Cloud Servers', 'High-Performance NVMe Cloud Servers'],
+                    'turkish' => ['Cloud Sunucular', 'Yüksek Performanslı NVMe Cloud Sunucular'],
+                    'german' => ['Cloud-Server', 'Leistungsstarke NVMe-Cloud-Server'],
+                    'french' => ['Serveurs Cloud', 'Serveurs Cloud NVMe haute performance'],
+                    'spanish' => ['Servidores Cloud', 'Servidores Cloud NVMe de alto rendimiento'],
+                    'russian' => ['Облачные серверы', 'Высокопроизводительные NVMe облачные серверы'],
+                    'arabic' => ['خوادم سحابية', 'خوادم سحابية NVMe عالية الأداء'],
+                    'azerbaijani' => ['Bulud Serverlər', 'Yüksək performanslı NVMe bulud serverlər'],
+                ];
             } else {
-                // Default: by_location (localized per location + WHMCS dynamic translations)
-                if ($series === 'lxc') {
-                    $nameEn = $locMeta['lxc_group_name_en'] ?? $locMeta['lxc_group_name'];
-                    $nameTr = $locMeta['lxc_group_name_tr'] ?? $locMeta['lxc_group_name'];
-                    $targetSlug = $locMeta['lxc_group_slug'];
-                } else {
-                    $nameEn = $locMeta['group_name_en'] ?? $locMeta['group_name'];
-                    $nameTr = $locMeta['group_name_tr'] ?? $locMeta['group_name'];
-                    $targetSlug = $locMeta['group_slug'];
-                }
-                $headlineEn = $locMeta['group_headline_en'] ?? $locMeta['group_headline'];
-                $headlineTr = $locMeta['group_headline_tr'] ?? $locMeta['group_headline'];
+                // Default: by_location (localized across all WHMCS languages via tbldynamic_translations)
+                $targetSlug = ($series === 'lxc') ? $locMeta['lxc_group_slug'] : $locMeta['group_slug'];
+                $groupTranslations = WlsCatalogHelper::getGroupTranslations($locCode, $series);
             }
 
-            $targetName = ($requestedLang === 'tr') ? $nameTr : $nameEn;
-            $targetHeadline = ($requestedLang === 'tr') ? $headlineTr : $headlineEn;
+            $primaryPair = isset($groupTranslations[$primaryLangSlug])
+                ? $groupTranslations[$primaryLangSlug]
+                : $groupTranslations['english'];
+            $targetName = $primaryPair[0];
+            $targetHeadline = $primaryPair[1];
+
+            $allCandidateNames = [];
+            foreach ($groupTranslations as $pair) {
+                $allCandidateNames[] = $pair[0];
+            }
 
             $group = Capsule::table('tblproductgroups')
                 ->where('slug', $targetSlug)
-                ->orWhere('name', $nameTr)
-                ->orWhere('name', $nameEn)
+                ->orWhereIn('name', $allCandidateNames)
                 ->first();
 
             if (!$group) {
@@ -467,12 +477,11 @@ try {
                     'updated_at' => date('Y-m-d H:i:s'),
                 ]);
                 $resolvedGroupName = $targetName;
-                wls_seed_product_group_translations($groupId, $nameEn, $nameTr, $headlineEn, $headlineTr);
             } else {
                 $groupId = (int) $group->id;
                 $resolvedGroupName = (string) $group->name;
-                wls_seed_product_group_translations($groupId, $nameEn, $nameTr, $headlineEn, $headlineTr);
             }
+            wls_seed_product_group_translations($groupId, $groupTranslations);
         }
 
         $welcomeEmailId = 0;
@@ -957,38 +966,41 @@ function wls_upsert_configoption_pricing($subId, $sellingPrice, $sellingSetup, $
     }
 }
 
-function wls_seed_product_group_translations($groupId, $nameEn, $nameTr, $headlineEn, $headlineTr) {
+function wls_seed_product_group_translations($groupId, array $translationsByLang) {
     try {
-        if ($groupId <= 0 || !Capsule::schema()->hasTable('tbldynamic_translations')) {
+        if ($groupId <= 0 || empty($translationsByLang) || !Capsule::schema()->hasTable('tbldynamic_translations')) {
             return;
         }
         $now = date('Y-m-d H:i:s');
-        $entries = [
-            ['product_group.{id}.name', 'english', $nameEn],
-            ['product_group.{id}.name', 'turkish', $nameTr],
-            ['product_group.{id}.headline', 'english', $headlineEn],
-            ['product_group.{id}.headline', 'turkish', $headlineTr],
-        ];
-        foreach ($entries as $entry) {
-            list($relType, $langName, $text) = $entry;
-            if ($text === '') {
+        foreach ($translationsByLang as $langName => $pair) {
+            if (!is_array($pair) || count($pair) < 2) {
                 continue;
             }
-            $exists = Capsule::table('tbldynamic_translations')
-                ->where('related_type', $relType)
-                ->where('related_id', $groupId)
-                ->where('language', $langName)
-                ->exists();
-            if (!$exists) {
-                Capsule::table('tbldynamic_translations')->insert([
-                    'related_type' => $relType,
-                    'related_id' => $groupId,
-                    'language' => $langName,
-                    'translation' => $text,
-                    'input_type' => 'text',
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ]);
+            $entries = [
+                ['product_group.{id}.name', (string) $pair[0]],
+                ['product_group.{id}.headline', (string) $pair[1]],
+            ];
+            foreach ($entries as $entry) {
+                list($relType, $text) = $entry;
+                if ($text === '') {
+                    continue;
+                }
+                $exists = Capsule::table('tbldynamic_translations')
+                    ->where('related_type', $relType)
+                    ->where('related_id', $groupId)
+                    ->where('language', $langName)
+                    ->exists();
+                if (!$exists) {
+                    Capsule::table('tbldynamic_translations')->insert([
+                        'related_type' => $relType,
+                        'related_id' => $groupId,
+                        'language' => $langName,
+                        'translation' => $text,
+                        'input_type' => 'text',
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                }
             }
         }
     } catch (Throwable $e) {

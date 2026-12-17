@@ -77,7 +77,13 @@ WHMCS tarafında elle ürün açmanız veya ürünün modül alanlarını tek te
 4. Tek tek **İçe Aktar** ya da checkbox / **3 Lokasyon VDS Seç** kısayolu ile **Seçilileri İçe Aktar** düğmesini kullanarak toplu aktarım yapın.
 5. **Kurulu Ürünler** sekmesinden tüm dönem/para birimi fiyatlarını güncelleyebilir veya **Seçenekleri Senkronla** ile OS şablonları ve yapılandırılabilir seçenekleri yenileyebilirsiniz.
 
-İçe aktarma işlemi lokasyona göre WHMCS ürün gruplarını (TR: `Türkiye Sunucular (İstanbul)`, `Almanya Sunucular (Frankfurt)`, `ABD Sunucular (New York)` — EN: `Türkiye Servers`, `Germany Servers`, `USA Servers`), WHMCS `tbldynamic_translations` çift dilli çevirilerini (son kullanıcı diline göre otomatik TR/EN), çoklu para birimi kur dönüşümlü fiyatları, `Cloud Flex` (`sliderinput`) kaynak seçeneklerini ve `1 IP Address (Included) = $0.00` dropdown IP kademelerini otomatik oluşturur.
+İçe aktarma işlemi lokasyona göre WHMCS ürün gruplarını WHMCS sistem dilinize uygun varsayılan adla oluşturur ve 13 WHMCS dili için (`english`, `turkish`, `german`, `french`, `spanish`, `dutch`, `italian`, `portuguese-br`, `portuguese-pt`, `russian`, `arabic`, `azerbaijani`, `ukranian`) `tbldynamic_translations` çevirilerini otomatik kaydeder; böylece her müşteri kendi WHMCS diline uygun kategori isimlerini görür. Ayrıca çoklu para birimi kur dönüşümlü fiyatlar, `Cloud Flex` (`sliderinput`) kaynak seçenekleri ve `1 IP Address (Included) = $0.00` dropdown IP kademeleri otomatik oluşturulur.
+
+## Müşteri Paneli Çoklu Dil Desteği (WHMCS Yerel Dil Sistemi)
+
+- Müşteri hizmet yönetimi arayüzü (`templates/clientarea.tpl`) özel dil butonları yerine doğrudan **WHMCS'in aktif müşteri dilini** (`$_SESSION['Language']` → müşteri profili dili → WHMCS sistem dili → `english`) kullanır.
+- Modül `modules/servers/WhiteLabelServices/lang/` altında 8 hazır dil dosyası ile gelir (`english`, `turkish`, `german`, `french`, `spanish`, `russian`, `arabic`, `azerbaijani`).
+- Yeni bir dil eklemek için `lang/{whmcs_dil_adi}.php` dosyası eklenebilir veya WHMCS'in standart `lang/overrides/{dil}.php` dosyalarında `$_LANG['wls_<anahtar>'] = '...';` tanımlanarak tüm metinler güncelleme-güvenli biçimde özelleştirilebilir.
 
 ## Çoklu Lokasyon Proxmox Konsol & Telemetri
 

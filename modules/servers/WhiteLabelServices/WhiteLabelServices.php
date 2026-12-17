@@ -22,6 +22,9 @@ if (!class_exists('WlsCapabilities')) {
 if (!class_exists('WlsCatalogHelper')) {
     require_once __DIR__ . '/lib/WlsCatalogHelper.php';
 }
+if (!class_exists('WlsLang')) {
+    require_once __DIR__ . '/lib/WlsLang.php';
+}
 
 
  
@@ -3262,6 +3265,11 @@ function WhiteLabelServices_ClientArea($params) {
             }
         }
 
+        $langBundle = WlsLang::loadClientStrings($params);
+        $wlsLangStrings = $langBundle['strings'];
+        $wlsActiveLang = $langBundle['language'];
+        $wlsLangJson = json_encode($wlsLangStrings, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+
         $templateVars = [
             'serviceid' => $serviceIdInt,
             'domain' => $params['domain'] ?? '',
@@ -3274,6 +3282,9 @@ function WhiteLabelServices_ClientArea($params) {
             'provisioningStage' => $provisioningStage,
             'provisioningElapsedMin' => $provisioningElapsedMin,
             'locationMeta' => $locMeta,
+            'wlsLang' => $wlsLangStrings,
+            'wlsActiveLang' => $wlsActiveLang,
+            'wlsLangJson' => $wlsLangJson !== false ? $wlsLangJson : '{}',
         ];
         
         if ($vpsDetails) {
