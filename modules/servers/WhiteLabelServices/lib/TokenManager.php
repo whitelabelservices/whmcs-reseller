@@ -518,19 +518,24 @@ class WLSTokenManager {
             $now = date('Y-m-d H:i:s');
             $incomingArr = is_array($data) ? $data : (is_string($data) ? (json_decode($data, true) ?: []) : []);
 
-            // Deduplicate concurrent ChangePackage + InvoicePaid triggers for the same service within 10 minutes
+            // Deduplicate concurrent ChangePackage + InvoicePaid triggers for the SAME upgrade order within 10 minutes
+            // (never collapse distinct consecutive paid upgrade orders that carry different order_id values)
             $cutoff = date('Y-m-d H:i:s', time() - 600);
-            $existing = Capsule::table('mod_wls_upgrade_tasks')
+            $q = Capsule::table('mod_wls_upgrade_tasks')
                 ->where('service_id', $sid)
                 ->whereIn('status', ['Pending', 'Processing', 'Completed'])
-                ->where('created_at', '>=', $cutoff)
-                ->orderBy('id', 'desc')
-                ->first();
+                ->where('created_at', '>=', $cutoff);
+            if ($oid > 0) {
+                $q->where(function ($sub) use ($oid) {
+                    $sub->where('order_id', $oid)->orWhere('order_id', 0);
+                });
+            }
+            $existing = $q->orderBy('id', 'desc')->first();
 
             if ($existing) {
                 $st = (string) ($existing->status ?? '');
                 if ($st === 'Processing' || $st === 'Completed') {
-                    // Already executing or finished for this service/order window; skip duplicate enqueue
+                    // Already executing or finished for this exact order (or unnumbered ChangePackage trigger); skip duplicate enqueue
                     return true;
                 }
                 $existingArr = is_string($existing->data ?? null) ? (json_decode($existing->data, true) ?: []) : [];

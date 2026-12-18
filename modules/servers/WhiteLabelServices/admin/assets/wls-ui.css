@@ -721,7 +721,7 @@ code {
 }
 
 .wls-btn-primary {
-    background: linear-gradient(180deg, #6366f1 0%, #4f46e5 100%);
+    background: linear-gradient(180deg, #544be6 0%, #4338ca 100%);
     color: #fff;
     border-color: rgba(255, 255, 255, 0.14);
     box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 6px 16px -6px rgba(79, 70, 229, 0.65);
@@ -746,10 +746,10 @@ code {
 }
 
 .wls-btn-success {
-    background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+    background: linear-gradient(180deg, #047857 0%, #065f46 100%);
     color: #fff;
     border-color: rgba(255, 255, 255, 0.14);
-    box-shadow: 0 6px 16px -6px rgba(16, 185, 129, 0.55);
+    box-shadow: 0 6px 16px -6px rgba(4, 120, 87, 0.55);
 }
 
 .wls-btn-success:hover:not(:disabled) {
@@ -765,7 +765,7 @@ code {
 }
 
 .wls-btn-danger:hover:not(:disabled) {
-    background: var(--wls-rose);
+    background: #be123c;
     color: #fff;
 }
 

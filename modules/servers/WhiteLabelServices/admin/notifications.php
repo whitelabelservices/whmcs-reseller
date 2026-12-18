@@ -91,7 +91,7 @@ $extraStyles = '
         font-weight: 600;
         transition: all 0.15s ease;
     }
-    .btn-mark-read:hover { background: var(--wls-emerald); color: #fff; }
+    .btn-mark-read:hover { background: #047857; color: #fff; }
     .btn-mark-all-read {
         margin-left: auto;
         background: var(--wls-surface-2);

@@ -10972,12 +10972,11 @@ function WhiteLabelServices_RunFxDriftGuard() {
             $pids = is_array($rawPids) ? $rawPids : (is_object($rawPids) && method_exists($rawPids, 'all') ? $rawPids->all() : []);
             $cycleCols = ['monthly', 'quarterly', 'semiannually', 'annually', 'biennially', 'triennially'];
 
-            // Reprice WLS products AND their linked configurable option sub-items from the USD anchor
-            // while enforcing fx_floor_margin (never allow non-USD prices to drop below wholesale-anchored margin floor)
+            // Reprice WLS products AND their linked configurable option sub-items from the USD retail anchor
+            // ($basePricing already includes the reseller's USD markup — never double-apply fx_floor_margin on top of USD retail).
             $repriceTarget = function ($type, $relId) use ($usdId, $drifts, $cycleCols, $floorMargin, &$repricedCount) {
                 $basePricing = Capsule::table('tblpricing')->where('type', $type)->where('relid', (int) $relId)->where('currency', $usdId)->first();
                 if (!$basePricing) return;
-                $floorMultiplier = 1.0 + (max(0.0, (float) $floorMargin) / 100.0);
                 foreach ($drifts as $code => $dr) {
                     if ((int) $dr['id'] === $usdId) continue;
                     $existingRow = Capsule::table('tblpricing')->where('type', $type)->where('relid', (int) $relId)->where('currency', (int) $dr['id'])->first();
@@ -10989,22 +10988,17 @@ function WhiteLabelServices_RunFxDriftGuard() {
                         if ($val > 0) {
                             $conv = $val * $mult;
                             $curLocal = (float) ($existingRow->{$col} ?? 0);
-                            // If local currency weakened ($conv > $curLocal), raise price with floor-margin buffer protection;
-                            // if local currency strengthened, never undercut existing price below $conv (and preserve margin floor)
-                            $minRequired = $conv;
-                            if ($curLocal > 0 && $dr['new'] > $dr['old'] && $floorMargin > 0) {
-                                // Ensure at least full FX pass-through plus any eroded floor gap
-                                $effectiveMarginRatio = $curLocal / max(0.01, $val * $dr['old']);
-                                if ($effectiveMarginRatio < $floorMultiplier) {
-                                    $minRequired = max($conv, $val * $mult * $floorMultiplier);
-                                }
-                            }
-                            if ($type === 'product' && $minRequired < 1000.0) {
-                                $psych = floor($minRequired) + 0.99;
-                                if ($psych < $minRequired) $psych += 1.00;
+                            // On local currency weakening ($conv > $curLocal), track exact USD retail parity ($conv).
+                            // On local currency strengthening ($conv < $curLocal), when fx_floor_margin > 0 avoid cutting existing local price below current floor.
+                            $targetVal = ($floorMargin > 0 && $curLocal > $conv && $dr['new'] < $dr['old'])
+                                ? $curLocal
+                                : $conv;
+                            if ($type === 'product' && $targetVal < 1000.0) {
+                                $psych = floor($targetVal) + 0.99;
+                                if ($psych < $targetVal) $psych += 1.00;
                                 $finalVal = $psych;
                             } else {
-                                $finalVal = ceil($minRequired * 100.0) / 100.0;
+                                $finalVal = ceil($targetVal * 100.0) / 100.0;
                             }
                             $upd[$col] = number_format($finalVal, 2, '.', '');
                         }
