@@ -208,7 +208,10 @@ try {
     if ($action === 'add_rule') {
         $gid = (int) ($_POST['group_id'] ?? 0);
         $family = ((int) ($_POST['family'] ?? 4) === 6) ? 6 : 4;
-        $sourceType = trim((string) ($_POST['source_type'] ?? 'any'));
+        $sourceType = strtolower(trim((string) ($_POST['source_type'] ?? 'any')));
+        if (!in_array($sourceType, ['any', 'myip', 'cidr'], true)) {
+            $sourceType = 'any';
+        }
         $source = trim((string) ($_POST['source'] ?? ''));
 
         if ($sourceType === 'myip') {

@@ -631,7 +631,7 @@ class WlsVmBackups {
 
         foreach ($storages as $st) {
             $sName = (string) ($st['storage'] ?? '');
-            if ($sName === '') continue;
+            if ($sName === '' || empty($st['can_audit'])) continue;
 
             $resp = WhiteLabelServices_pveApiRequest(
                 $sess['pve_host'],

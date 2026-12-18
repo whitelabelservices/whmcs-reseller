@@ -181,8 +181,8 @@ $t = [
                         ?>
                         <tr>
                             <td class="wls-tabular">#<?= (int) ($r->id ?? 0) ?></td>
-                            <td class="wls-tabular"><?php if ($sid): ?><?php if ($serviceLink): ?><a href="<?= wls_e($serviceLink) ?>" target="_blank" style="font-weight:600;">#<?= $sid ?></a><?php else: ?>#<?= $sid ?><?php endif; ?><?php else: ?>—<?php endif; ?></td>
-                            <td class="wls-tabular"><?php if ($oid): ?><a href="<?= wls_e($orderLink) ?>" target="_blank">#<?= $oid ?></a><?php else: ?>—<?php endif; ?></td>
+                            <td class="wls-tabular"><?php if ($sid): ?><?php if ($serviceLink): ?><a href="<?= wls_e($serviceLink) ?>" target="_blank" rel="noopener noreferrer" style="font-weight:600;">#<?= $sid ?></a><?php else: ?>#<?= $sid ?><?php endif; ?><?php else: ?>—<?php endif; ?></td>
+                            <td class="wls-tabular"><?php if ($oid): ?><a href="<?= wls_e($orderLink) ?>" target="_blank" rel="noopener noreferrer">#<?= $oid ?></a><?php else: ?>—<?php endif; ?></td>
                             <td><span class="wls-badge <?= $bc ?>"><?= wls_e($st) ?></span></td>
                             <td class="wls-tabular" style="color:var(--wls-text-secondary);"><?= wls_e((string) ($r->created_at ?? '')) ?></td>
                             <td style="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--wls-text-secondary);" title="<?= wls_e($err) ?>"><?= wls_e($err ?: '—') ?></td>

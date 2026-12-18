@@ -342,4 +342,12 @@ return [
     'console_scale_native' => '1:1',
     'console_fullscreen' => 'Vollbild',
     'console_conn_lost' => 'Konsolenverbindung geschlossen. Klicken Sie auf Neu verbinden für eine neue Sitzung.',
+    'close' => 'Schließen',
+    'retry' => 'Erneut versuchen',
+    'toggle_theme' => 'Design wechseln',
+    'server_sections' => 'Server-Bereiche',
+    'toggle_sidebar' => 'Seitenleiste umschalten',
+    'console_unavailable_title' => 'Konsole vorübergehend nicht verfügbar',
+    'console_unavailable_msg' => 'Die Konsole kann derzeit nicht geöffnet werden. Bitte versuchen Sie es in Kürze erneut oder kontaktieren Sie den Support.',
+    'console_tunnel_unavailable_msg' => 'Sichere Konsolensitzung konnte derzeit nicht hergestellt werden. Bitte versuchen Sie es in wenigen Sekunden erneut.',
 ];

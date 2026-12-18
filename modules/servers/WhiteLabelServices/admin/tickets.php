@@ -153,7 +153,7 @@ $extraStyles = '
     .modal-header h4 { margin: 0; color: var(--wls-text); font-size: 1rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
     .modal-close { background: var(--wls-surface); border: 1px solid var(--wls-border); color: var(--wls-text-secondary); width: 30px; height: 30px; border-radius: 8px; cursor: pointer; }
     .modal-close:hover { color: var(--wls-text); }
-    .modal-body { padding: 20px; }
+    .modal-body { padding: 20px; max-height: 75vh; overflow-y: auto; }
     .modal-footer { padding: 14px 20px; border-top: 1px solid var(--wls-border); display: flex; justify-content: flex-end; gap: 10px; }
 
     @media (max-width: 1024px) {
@@ -243,7 +243,7 @@ $extraStyles = '
     <div class="modal-content" onclick="event.stopPropagation()">
         <div class="modal-header">
             <h4><i class="fas fa-plus-circle"></i> <?= $t['new_ticket'] ?></h4>
-            <button class="modal-close" onclick="closeNewTicketModal()"><i class="fas fa-times"></i></button>
+            <button type="button" class="modal-close" aria-label="<?= $lang === 'tr' ? 'Kapat' : 'Close' ?>" onclick="closeNewTicketModal()"><i class="fas fa-times"></i></button>
         </div>
         <div class="modal-body">
             <div class="wls-form-group">
@@ -292,7 +292,7 @@ function loadTickets() {
             var h = "";
             d.data.tickets.forEach(function(t) {
                 var statusClass = t.status == "Closed" ? "status-closed" : (t.status == "Open" ? "status-open" : "status-answered");
-                h += '<div class="ticket-item" data-ticket-id="'+wlsEsc(t.ticket_number)+'" data-status="'+wlsEsc(t.status)+'">';
+                h += '<div class="ticket-item" role="button" tabindex="0" data-ticket-id="'+wlsEsc(t.ticket_number)+'" data-status="'+wlsEsc(t.status)+'">';
                 h += '<div class="ticket-id">#'+wlsEsc(t.ticket_number)+'</div>';
                 h += '<div class="ticket-subject">'+wlsEsc(t.subject)+'</div>';
                 h += '<div class="ticket-meta">';
@@ -301,7 +301,9 @@ function loadTickets() {
                 h += '</div></div>';
             });
             $("#ticketList").html(h);
-            $("#ticketList").off("click", ".ticket-item").on("click", ".ticket-item", function() {
+            $("#ticketList").off("click keydown", ".ticket-item").on("click keydown", ".ticket-item", function(e) {
+                if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+                if (e.type === "keydown") e.preventDefault();
                 viewTicket($(this).attr("data-ticket-id"), this, $(this).attr("data-status"));
             });
             if (initialDeepLinkId) {
@@ -378,7 +380,7 @@ function viewTicket(id, el, status) {
                     var fname = (typeof a === 'string') ? a : (a.filename || a.file || a.name || '');
                     if (!fname) return '';
                     var label = (typeof a === 'object' && a.original_name) ? a.original_name : fname;
-                    return '<a href="ajax/tickets.php?action=attachment&file=' + encodeURIComponent(fname) + '" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:7px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.75rem;color:var(--wls-accent-text);text-decoration:none;margin-right:6px;margin-top:6px;"><i class="fas fa-paperclip"></i> ' + wlsEsc(label) + '</a>';
+                    return '<a href="ajax/tickets.php?action=attachment&file=' + encodeURIComponent(fname) + '" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:7px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.75rem;color:var(--wls-accent-text);text-decoration:none;margin-right:6px;margin-top:6px;"><i class="fas fa-paperclip"></i> ' + wlsEsc(label) + '</a>';
                 }).filter(Boolean).join('');
                 return links ? ('<div style="margin-top:6px;">' + links + '</div>') : '';
             }

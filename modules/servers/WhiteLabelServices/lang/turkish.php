@@ -342,4 +342,12 @@ return [
     'console_scale_native' => '1:1',
     'console_fullscreen' => 'Tam Ekran',
     'console_conn_lost' => 'Konsol bağlantısı kapandı. Yeni bir oturum açmak için Yeniden Bağlan düğmesine tıklayın.',
+    'close' => 'Kapat',
+    'retry' => 'Tekrar Dene',
+    'toggle_theme' => 'Temayı Değiştir',
+    'server_sections' => 'Sunucu Bölümleri',
+    'toggle_sidebar' => 'Yan Menüyü Aç/Kapat',
+    'console_unavailable_title' => 'Konsol geçici olarak kullanılamıyor',
+    'console_unavailable_msg' => 'Konsol şu anda açılamıyor. Lütfen birkaç saniye sonra tekrar deneyin veya destek ile iletişime geçin.',
+    'console_tunnel_unavailable_msg' => 'Güvenli konsol oturumu şu anda kurulamadı. Lütfen birkaç saniye sonra tekrar deneyin.',
 ];

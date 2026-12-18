@@ -378,7 +378,7 @@ $extraStyles = '
         <div class="wls-modal-panel" style="max-width:600px;">
             <div class="wls-modal-head">
                 <h3><i class="fas fa-stethoscope" style="color:var(--wls-accent-text);"></i> <?= wls_e($t['health_check']) ?></h3>
-                <button type="button" class="wls-modal-close" onclick="closeHealthModal()"><i class="fas fa-times"></i></button>
+                <button type="button" class="wls-modal-close" aria-label="<?= wls_e($t['close']) ?>" onclick="closeHealthModal()"><i class="fas fa-times"></i></button>
             </div>
             <div class="wls-modal-body" id="healthModalBody">
                 <div class="wls-skeleton" style="height:40px;margin-bottom:10px;"></div>
@@ -399,7 +399,7 @@ $extraStyles = '
         <div class="wls-modal-panel">
             <div class="wls-modal-head">
                 <h3><i class="fas fa-wallet" style="color:var(--wls-emerald);"></i> <?= wls_e($t['add_funds']) ?></h3>
-                <button type="button" class="wls-modal-close" onclick="closeAddFundsModal()"><i class="fas fa-times"></i></button>
+                <button type="button" class="wls-modal-close" aria-label="<?= wls_e($t['close']) ?>" onclick="closeAddFundsModal()"><i class="fas fa-times"></i></button>
             </div>
             <div class="wls-modal-body">
                 <div id="addFundsStatus" style="margin-bottom:12px;"></div>

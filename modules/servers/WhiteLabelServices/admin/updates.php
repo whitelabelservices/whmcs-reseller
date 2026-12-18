@@ -480,7 +480,7 @@ function saveUpdatePolicy() {
             renderAllUpdaterState();
             if (window.wlsToast) window.wlsToast(updIsTr ? 'Otomatik güncelleme politikası kaydedildi.' : 'Auto-update policy saved.', 'success');
         } else {
-            if (window.wlsToast) window.wlsToast((res && res.message) || 'Save failed', 'error');
+            if (window.wlsToast) window.wlsToast((res && res.message) || (updIsTr ? 'Kaydedilemedi' : 'Save failed'), 'error');
         }
     }, 'json').fail(function() {
         $b.prop('disabled', false);

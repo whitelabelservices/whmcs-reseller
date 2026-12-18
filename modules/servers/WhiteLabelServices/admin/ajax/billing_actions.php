@@ -51,8 +51,45 @@ try {
 
     if ($action === 'runway_forecast') {
         $bal = WhiteLabelServices_ApiRequestWithTokenRefresh($base . '/api/balance', $token, $params, 'GET', null);
-        $svcResp = WhiteLabelServices_ApiRequestWithTokenRefresh($base . '/api/service', $token, $params, 'GET', null);
-        $invResp = WhiteLabelServices_ApiRequestWithTokenRefresh($base . '/api/invoice', $token, $params, 'GET', null);
+        $allServices = [];
+        $seenSvcIds = [];
+        for ($pg = 1; $pg <= 15; $pg++) {
+            $pgResp = WhiteLabelServices_ApiRequestWithTokenRefresh($base . '/api/service' . ($pg > 1 ? ('?page=' . $pg) : ''), $token, $params, 'GET', null);
+            $batch = is_array($pgResp['services'] ?? null) ? $pgResp['services'] : [];
+            if (empty($batch)) break;
+            $added = 0;
+            foreach ($batch as $item) {
+                $sidKey = (string) ($item['id'] ?? '');
+                if ($sidKey !== '' && !isset($seenSvcIds[$sidKey])) {
+                    $seenSvcIds[$sidKey] = true;
+                    $allServices[] = $item;
+                    $added++;
+                }
+            }
+            $tp = (int) ($pgResp['total_pages'] ?? $pgResp['pages'] ?? 0);
+            if ($added === 0 || ($tp > 0 && $pg >= $tp)) break;
+        }
+        $svcResp = ['services' => $allServices];
+
+        $allInvoices = [];
+        $seenInvIds = [];
+        for ($pg = 1; $pg <= 10; $pg++) {
+            $pgResp = WhiteLabelServices_ApiRequestWithTokenRefresh($base . '/api/invoice' . ($pg > 1 ? ('?page=' . $pg) : ''), $token, $params, 'GET', null);
+            $batch = is_array($pgResp['invoices'] ?? null) ? $pgResp['invoices'] : [];
+            if (empty($batch)) break;
+            $added = 0;
+            foreach ($batch as $item) {
+                $iidKey = (string) ($item['id'] ?? '');
+                if ($iidKey !== '' && !isset($seenInvIds[$iidKey])) {
+                    $seenInvIds[$iidKey] = true;
+                    $allInvoices[] = $item;
+                    $added++;
+                }
+            }
+            $tp = (int) ($pgResp['total_pages'] ?? $pgResp['pages'] ?? 0);
+            if ($added === 0 || ($tp > 0 && $pg >= $tp)) break;
+        }
+        $invResp = ['invoices' => $allInvoices];
 
         $credit = (float) ($bal['details']['acc_credit'] ?? 0);
         $currency = (string) ($bal['details']['currency'] ?? 'USD');

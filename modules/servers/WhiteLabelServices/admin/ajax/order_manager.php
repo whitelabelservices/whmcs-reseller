@@ -69,9 +69,10 @@ function wls_om_fetch_portal_services(&$apiMeta) {
 
     $apiBase = WhiteLabelServices_getApiBaseUrl($serverParams);
     $byId = [];
+    $apiMeta['truncated'] = false;
     for ($pg = 1; $pg <= 15; $pg++) {
         $pageUrl = $apiBase . '/api/service' . ($pg > 1 ? ('?page=' . $pg) : '');
-        $res = WhiteLabelServices_APIRequest($pageUrl, $token, 'GET', null, false, 'order_manager');
+        $res = WhiteLabelServices_ApiRequestWithTokenRefresh($pageUrl, $token, $serverParams, 'GET', null);
         if (!is_array($res) || !empty($res['_error'])) {
             if ($pg === 1) {
                 $apiMeta['error'] = is_array($res) && !empty($res['message'])
@@ -79,6 +80,7 @@ function wls_om_fetch_portal_services(&$apiMeta) {
                     : 'Failed to load services from WLS Portal API.';
                 return [];
             }
+            $apiMeta['truncated'] = true;
             break;
         }
         $rawList = [];
@@ -113,6 +115,9 @@ function wls_om_fetch_portal_services(&$apiMeta) {
             $added++;
         }
         $totalPages = (int) ($res['total_pages'] ?? $res['pages'] ?? 0);
+        if ($pg === 15 && ($totalPages > 15 || ($totalPages === 0 && $added > 0))) {
+            $apiMeta['truncated'] = true;
+        }
         if ($added === 0 || ($totalPages > 0 && $pg >= $totalPages)) {
             break;
         }
@@ -337,7 +342,7 @@ try {
                 }
             } else {
                 // Linked to a WLS Service ID
-                if ($apiMeta['connected'] && $portalMatch === null) {
+                if ($apiMeta['connected'] && empty($apiMeta['truncated']) && $portalMatch === null) {
                     if (!in_array($whmcsNorm, ['cancelled', 'terminated', 'fraud'], true)) {
                         $health = 'mismatch';
                         $issues[] = 'missing_on_portal';
@@ -749,14 +754,16 @@ try {
                     $errors[] = '#' . $sid . ': not found';
                     continue;
                 }
-                $ok = WhiteLabelServices_SyncVMFromAPI($sid, $params);
+                $syncRes = WhiteLabelServices_SyncVMFromAPI($params);
+                $ok = is_array($syncRes) && !empty($syncRes['success']);
                 if ($ok) {
                     $synced++;
                     WlsAuditLog::record($sid, 'bulk_sync', 'ok', 'Bulk VM sync from Order Manager');
                 } else {
                     $failed++;
-                    $errors[] = '#' . $sid . ': sync returned false';
-                    WlsAuditLog::record($sid, 'bulk_sync', 'error', 'Bulk VM sync returned false');
+                    $errDetail = is_array($syncRes) && !empty($syncRes['error']) ? (string) $syncRes['error'] : 'sync failed';
+                    $errors[] = '#' . $sid . ': ' . $errDetail;
+                    WlsAuditLog::record($sid, 'bulk_sync', 'error', 'Bulk VM sync failed: ' . $errDetail);
                 }
             } catch (Throwable $ex) {
                 $failed++;
@@ -954,7 +961,8 @@ try {
         $syncOk = false;
         $params = WhiteLabelServices_BuildModuleParamsFromHostingId($newServiceId);
         if ($params) {
-            $syncOk = (bool) WhiteLabelServices_SyncVMFromAPI($newServiceId, $params);
+            $syncRes = WhiteLabelServices_SyncVMFromAPI($params);
+            $syncOk = is_array($syncRes) && !empty($syncRes['success']);
         }
 
         WlsAuditLog::record($newServiceId, 'import_orphan', 'ok', 'Imported WLS #' . $wlsServiceId . ' for client #' . $clientId . ' (sync=' . ($syncOk ? 'ok' : 'pending') . ')');

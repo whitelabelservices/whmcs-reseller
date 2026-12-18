@@ -342,4 +342,12 @@ return [
     'console_scale_native' => '1:1',
     'console_fullscreen' => 'Tam Ekran',
     'console_conn_lost' => 'Konsol bağlantısı bağlandı. Yeni sessiya açmaq üçün Yenidən Qoşul düyməsini sıxın.',
+    'close' => 'Bağla',
+    'retry' => 'Yenidən cəhd et',
+    'toggle_theme' => 'Mövzunu dəyiş',
+    'server_sections' => 'Server bölmələri',
+    'toggle_sidebar' => 'Yan menyunu aç/bağla',
+    'console_unavailable_title' => 'Konsol müvəqqəti olaraq əlçatan deyil',
+    'console_unavailable_msg' => 'Konsol hazırda açıla bilmir. Bir neçə saniyə sonra yenidən cəhd edin və ya dəstək xidmətinə müraciət edin.',
+    'console_tunnel_unavailable_msg' => 'Təhlükəsiz konsol sessiyası hazırda qurula bilmədi. Bir neçə saniyə sonra yenidən cəhd edin.',
 ];

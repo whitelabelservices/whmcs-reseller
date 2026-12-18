@@ -342,4 +342,12 @@ return [
     'console_scale_native' => '1:1',
     'console_fullscreen' => 'Pantalla completa',
     'console_conn_lost' => 'Conexión de consola cerrada. Haz clic en Reconectar para iniciar una nueva sesión.',
+    'close' => 'Cerrar',
+    'retry' => 'Reintentar',
+    'toggle_theme' => 'Cambiar tema',
+    'server_sections' => 'Secciones del servidor',
+    'toggle_sidebar' => 'Alternar barra lateral',
+    'console_unavailable_title' => 'Consola temporalmente no disponible',
+    'console_unavailable_msg' => 'No se puede abrir la consola en este momento. Inténtelo de nuevo en unos instantes o contacte con soporte.',
+    'console_tunnel_unavailable_msg' => 'No se pudo establecer una sesión de consola segura en este momento. Inténtelo de nuevo en unos segundos.',
 ];

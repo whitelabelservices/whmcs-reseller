@@ -352,6 +352,7 @@ class WlsUpdater {
                 CURLOPT_SSL_VERIFYPEER => true,
                 CURLOPT_SSL_VERIFYHOST => 2,
                 CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_PROTOCOLS => defined('CURLPROTO_HTTPS') ? CURLPROTO_HTTPS : 2,
                 CURLOPT_CONNECTTIMEOUT => 12,
                 CURLOPT_TIMEOUT => $destFile !== null ? 90 : 20,
                 CURLOPT_HEADERFUNCTION => function ($curl, $headerLine) use (&$respHeaders) {
@@ -1237,7 +1238,10 @@ class WlsUpdater {
         return true;
     }
 
-    private static function flushCaches($whmcsRoot) {
+    private static function flushCaches($whmcsRoot = null) {
+        if ($whmcsRoot === null || $whmcsRoot === '') {
+            $whmcsRoot = self::getWhmcsRoot();
+        }
         if (function_exists('opcache_reset')) {
             @opcache_reset();
         }
@@ -1284,6 +1288,7 @@ class WlsUpdater {
             return ['ok' => false, 'error' => 'Backup archive failed integrity check during rollback.'];
         }
         $restoredCount = 0;
+        $restoredPaths = [];
         $totalUncompressed = 0;
         $num = (int) $zip->numFiles;
         for ($i = 0; $i < $num; $i++) {
@@ -1332,6 +1337,7 @@ class WlsUpdater {
                 return ['ok' => false, 'error' => 'Failed restoring file during rollback: ' . $entry];
             }
             $restoredCount++;
+            $restoredPaths[] = $entry;
         }
         $zip->close();
 
@@ -1345,7 +1351,7 @@ class WlsUpdater {
         }
 
         self::flushCaches($whmcsRoot);
-        return ['ok' => true, 'restored_files' => $restoredCount];
+        return ['ok' => true, 'restored_files' => $restoredCount, 'restored_file_paths' => $restoredPaths];
     }
 
     private static function runPostUpdateHealthCheck($whmcsRoot, array $expectedHashes, $expectedVersion) {
@@ -1509,7 +1515,7 @@ class WlsUpdater {
                     }
                 }
                 self::setSetting(self::SETTING_INSTALLED_FILES, json_encode(array_values($stageRes['files'])));
-                self::flushCaches();
+                self::flushCaches($root);
             }
 
             // Success! Prune backups beyond retention limit
@@ -1664,8 +1670,11 @@ class WlsUpdater {
                 'message' => 'Successfully rolled back to v' . $targetVer . ' from verified backup ' . $bid . ' (' . (int) ($rb['restored_files'] ?? 0) . ' files restored).',
             ];
             if ($recordPersistence) {
-                if (!empty($meta['files']) && is_array($meta['files'])) {
-                    self::setSetting(self::SETTING_INSTALLED_FILES, json_encode(array_values($meta['files'])));
+                $syncedFiles = (!empty($rb['restored_file_paths']) && is_array($rb['restored_file_paths']))
+                    ? array_values($rb['restored_file_paths'])
+                    : ((!empty($meta['files']) && is_array($meta['files'])) ? array_values($meta['files']) : null);
+                if (is_array($syncedFiles) && !empty($syncedFiles)) {
+                    self::setSetting(self::SETTING_INSTALLED_FILES, json_encode($syncedFiles));
                 }
                 self::setSetting(self::SETTING_LAST_RESULT, json_encode($resObj, JSON_UNESCAPED_UNICODE));
                 if (class_exists('WlsAuditLog')) {

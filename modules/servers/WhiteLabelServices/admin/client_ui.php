@@ -421,13 +421,13 @@ $extraStyles = '
             <!-- LEFT COLUMN: Guided Controls -->
             <div>
                 <div class="wls-studio-tabs" role="tablist">
-                    <button type="button" class="wls-studio-tab active" data-pane="presets" onclick="switchStudioPane('presets')">
+                    <button type="button" role="tab" aria-selected="true" class="wls-studio-tab active" data-pane="presets" onclick="switchStudioPane('presets')">
                         <i class="fas fa-swatchbook"></i> <?= $isTr ? 'Temalar & Düzen' : 'Presets & Layout' ?>
                     </button>
-                    <button type="button" class="wls-studio-tab" data-pane="colors" onclick="switchStudioPane('colors')">
+                    <button type="button" role="tab" aria-selected="false" class="wls-studio-tab" data-pane="colors" onclick="switchStudioPane('colors')">
                         <i class="fas fa-fill-drip"></i> <?= $isTr ? 'Renkler' : 'Colors' ?>
                     </button>
-                    <button type="button" class="wls-studio-tab" data-pane="visibility" onclick="switchStudioPane('visibility')">
+                    <button type="button" role="tab" aria-selected="false" class="wls-studio-tab" data-pane="visibility" onclick="switchStudioPane('visibility')">
                         <i class="fas fa-eye"></i> <?= $isTr ? 'Görünürlük' : 'Visibility' ?>
                     </button>
                 </div>
@@ -443,18 +443,24 @@ $extraStyles = '
                             <?= $isTr ? 'Hazır bir tema seçin; tüm renkler ve düzen anında sağda güncellenir. Görünürlük tercihleriniz korunur.' : 'Pick a curated theme to update palette and layout instantly. Your visibility toggles are preserved.' ?>
                         </p>
                         <div class="wls-preset-grid">
-                            <?php foreach ($presets as $pk => $pr): ?>
+                            <?php
+                            $themeLabelsTr = ['light' => 'Açık', 'dark' => 'Koyu', 'auto' => 'Otomatik'];
+                            $layoutLabelsTr = ['sidebar' => 'Sol Menü', 'topbar' => 'Üst Sekme', 'compact' => 'Kompakt'];
+                            foreach ($presets as $pk => $pr):
+                                $tLbl = $isTr ? ($themeLabelsTr[$pr['theme_mode']] ?? ucfirst($pr['theme_mode'])) : ucfirst($pr['theme_mode']);
+                                $lLbl = $isTr ? ($layoutLabelsTr[$pr['layout']] ?? ucfirst($pr['layout'])) : ucfirst($pr['layout']);
+                            ?>
                             <button type="button" class="wls-preset-card <?= $cfg['preset'] === $pk ? 'active' : '' ?>" data-preset-key="<?= wls_e($pk) ?>" onclick="applyPreset('<?= wls_e($pk) ?>')">
                                 <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
                                     <span style="font-size:0.83rem;font-weight:700;"><?= wls_e($isTr ? $pr['name_tr'] : $pr['name_en']) ?></span>
-                                    <span class="wls-badge wls-badge-neutral" style="font-size:0.65rem;"><?= wls_e(ucfirst($pr['theme_mode'])) ?></span>
+                                    <span class="wls-badge wls-badge-neutral" style="font-size:0.65rem;"><?= wls_e($tLbl) ?></span>
                                 </div>
                                 <div class="wls-preset-swatches">
                                     <span class="wls-swatch-dot" style="background:<?= wls_e($pr['colors']['primary']) ?>;"></span>
                                     <span class="wls-swatch-dot" style="background:<?= wls_e($pr['colors']['secondary']) ?>;"></span>
                                     <span class="wls-swatch-dot" style="background:<?= wls_e($pr['colors']['surface']) ?>;"></span>
                                     <span class="wls-swatch-dot" style="background:<?= wls_e($pr['colors']['canvas_bg']) ?>;"></span>
-                                    <span style="font-size:0.7rem;color:var(--wls-text-muted);margin-left:auto;"><?= wls_e(ucfirst($pr['layout'])) ?></span>
+                                    <span style="font-size:0.7rem;color:var(--wls-text-muted);margin-left:auto;"><?= wls_e($lLbl) ?></span>
                                 </div>
                                 <div style="font-size:0.73rem;color:var(--wls-text-secondary);line-height:1.38;"><?= wls_e($isTr ? $pr['desc_tr'] : $pr['desc_en']) ?></div>
                             </button>
@@ -650,9 +656,9 @@ $extraStyles = '
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                         <span class="wls-badge wls-badge-success wls-tabular" id="pvContrastBadge">AA</span>
                         <div class="wls-tf-pills" id="pvVpPills">
-                            <button type="button" class="wls-tf-pill active" onclick="setPreviewViewport('desktop', this)" title="Desktop"><i class="fas fa-desktop"></i></button>
-                            <button type="button" class="wls-tf-pill" onclick="setPreviewViewport('tablet', this)" title="Tablet"><i class="fas fa-tablet-alt"></i></button>
-                            <button type="button" class="wls-tf-pill" onclick="setPreviewViewport('mobile', this)" title="Mobile"><i class="fas fa-mobile-alt"></i></button>
+                            <button type="button" class="wls-tf-pill active" onclick="setPreviewViewport('desktop', this)" title="<?= $isTr ? 'Masaüstü' : 'Desktop' ?>" aria-label="<?= $isTr ? 'Masaüstü' : 'Desktop' ?>"><i class="fas fa-desktop"></i></button>
+                            <button type="button" class="wls-tf-pill" onclick="setPreviewViewport('tablet', this)" title="<?= $isTr ? 'Tablet' : 'Tablet' ?>" aria-label="<?= $isTr ? 'Tablet' : 'Tablet' ?>"><i class="fas fa-tablet-alt"></i></button>
+                            <button type="button" class="wls-tf-pill" onclick="setPreviewViewport('mobile', this)" title="<?= $isTr ? 'Mobil' : 'Mobile' ?>" aria-label="<?= $isTr ? 'Mobil' : 'Mobile' ?>"><i class="fas fa-mobile-alt"></i></button>
                         </div>
                         <div class="wls-tf-pills" id="pvStatePills">
                             <button type="button" class="wls-tf-pill active" onclick="setPreviewVmState('running', this)"><?= $isTr ? 'Açık' : 'Online' ?></button>
@@ -705,9 +711,9 @@ $extraStyles = '
                                 <!-- Preview Main Canvas -->
                                 <div class="pv-main" id="pvMainOverview">
                                     <div class="pv-rings" data-pv-vis="show_resource_rings">
-                                        <div class="pv-ring-box"><div class="pv-ring-dot">4C</div><div><div style="font-weight:700;">4 vCPU</div><div style="font-size:10px;color:var(--pv-text-2);">NVMe KVM</div></div></div>
-                                        <div class="pv-ring-box"><div class="pv-ring-dot">8G</div><div><div style="font-weight:700;">8 GB RAM</div><div style="font-size:10px;color:var(--pv-text-2);">DDR5 ECC</div></div></div>
-                                        <div class="pv-ring-box"><div class="pv-ring-dot">120</div><div><div style="font-weight:700;">120 GB</div><div style="font-size:10px;color:var(--pv-text-2);">NVMe SSD</div></div></div>
+                                        <div class="pv-ring-box"><div class="pv-ring-dot" style="border-radius:10px;"><i class="fas fa-microchip"></i></div><div><div style="font-weight:700;">4 vCPU</div><div style="font-size:10px;color:var(--pv-text-2);">NVMe KVM</div></div></div>
+                                        <div class="pv-ring-box"><div class="pv-ring-dot" style="border-radius:10px;"><i class="fas fa-memory"></i></div><div><div style="font-weight:700;">8 GB RAM</div><div style="font-size:10px;color:var(--pv-text-2);">DDR5 ECC</div></div></div>
+                                        <div class="pv-ring-box"><div class="pv-ring-dot" style="border-radius:10px;"><i class="fas fa-hdd"></i></div><div><div style="font-weight:700;">120 GB</div><div style="font-size:10px;color:var(--pv-text-2);">NVMe SSD</div></div></div>
                                     </div>
                                     <div class="pv-card" data-pv-vis="show_bandwidth_stats" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                                         <div><span style="color:var(--pv-text-2);font-size:10px;display:block;"><?= $isTr ? 'Gelen' : 'Inbound' ?></span><strong>142.8 GB</strong></div>
@@ -765,7 +771,8 @@ var pvVmState = 'running';
 
 function switchStudioPane(pane) {
     $('.wls-studio-tab').each(function() {
-        $(this).toggleClass('active', $(this).attr('data-pane') === pane);
+        var isAct = $(this).attr('data-pane') === pane;
+        $(this).toggleClass('active', isAct).attr('aria-selected', isAct ? 'true' : 'false');
     });
     $('.wls-studio-pane').each(function() {
         $(this).toggleClass('active', $(this).attr('data-studio-pane') === pane);
@@ -856,7 +863,7 @@ function setUiColor(key, val, src) {
         $('#col_hex_' + key).val(v);
         uiState.colors[key] = v;
         uiState.preset = 'custom';
-        $('#activePresetBadge').text('custom');
+        $('#activePresetBadge').text(presetLabel('custom'));
         $('.wls-preset-card').removeClass('active');
         renderLivePreview();
         markUiDirty();
@@ -864,7 +871,7 @@ function setUiColor(key, val, src) {
         $('#col_pick_' + key).val(v);
         uiState.colors[key] = v.toLowerCase();
         uiState.preset = 'custom';
-        $('#activePresetBadge').text('custom');
+        $('#activePresetBadge').text(presetLabel('custom'));
         $('.wls-preset-card').removeClass('active');
         renderLivePreview();
         markUiDirty();
@@ -883,8 +890,13 @@ function setUiInt(key, val) {
     markUiDirty();
 }
 
+function presetLabel(key) {
+    if (uiPresets[key]) return uiIsTr ? uiPresets[key].name_tr : uiPresets[key].name_en;
+    return uiIsTr ? 'Özel Tema' : 'Custom Theme';
+}
+
 function syncControlsFromState() {
-    $('#activePresetBadge').text(uiState.preset);
+    $('#activePresetBadge').text(presetLabel(uiState.preset));
     $('.wls-preset-card').each(function() {
         $(this).toggleClass('active', $(this).attr('data-preset-key') === uiState.preset);
     });
@@ -944,6 +956,13 @@ function renderLivePreview() {
             el.style.display = on ? '' : 'none';
         });
     });
+    var pvHead = document.getElementById('pvHeadCard');
+    if (pvHead) {
+        var showBan = !!uiState.visibility.show_header_banner;
+        pvHead.style.background = showBan ? '' : 'var(--pv-surface)';
+        pvHead.style.color = showBan ? '' : 'var(--pv-text)';
+        pvHead.style.border = showBan ? '' : '1px solid var(--pv-border)';
+    }
 
     var ratioText = contrastRatio(c.text, c.surface);
     var ratioBtn = Math.max(contrastRatio(c.primary, '#ffffff'), contrastRatio(c.primary, '#0f172a'));
@@ -1009,11 +1028,11 @@ function saveUiConfig() {
                 }
             }
         } else {
-            if (window.wlsToast) window.wlsToast((res && res.message) || 'Save failed', 'error');
+            if (window.wlsToast) window.wlsToast((res && res.message) || (uiIsTr ? 'Kaydedilemedi' : 'Save failed'), 'error');
         }
     }, 'json').fail(function() {
         $b.prop('disabled', false);
-        if (window.wlsToast) window.wlsToast('Connection error', 'error');
+        if (window.wlsToast) window.wlsToast(uiIsTr ? 'Bağlantı hatası' : 'Connection error', 'error');
     });
 }
 

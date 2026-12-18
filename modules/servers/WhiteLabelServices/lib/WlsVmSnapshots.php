@@ -80,6 +80,7 @@ class WlsVmSnapshots {
             'cluster_name' => (string) ($sess['cluster_name'] ?? ''),
             'pve_host' => (string) ($sess['pve_host'] ?? ''),
             'pve_port' => (int) ($sess['pve_port'] ?? 443),
+            'pinned_ip' => (string) ($sess['pinned_ip'] ?? ''),
             'node' => (string) ($sess['node'] ?? ''),
             'vmid' => (int) ($sess['vmid'] ?? 0),
             'vm_type' => ($sess['vm_type'] ?? 'qemu') === 'lxc' ? 'lxc' : 'qemu',
@@ -901,20 +902,25 @@ class WlsVmSnapshots {
         ]);
 
         // Refresh PVE ticket transparently on 401 expiry during long snapshot ops
-        if (empty($resp['ok']) && (int) ($resp['http_code'] ?? 0) === 401 && function_exists('WhiteLabelServices_getPveSessionForService')) {
-            if (function_exists('WhiteLabelServices_clearPveSessionCache')) {
-                WhiteLabelServices_clearPveSessionCache((int) $serviceId);
-            }
-            $fresh = WhiteLabelServices_getPveSessionForService(['serviceid' => (int) $serviceId], true);
-            if (!empty($fresh['ok']) && !empty($fresh['pve_ticket'])) {
-                $_SESSION['wls_snap_tasks'][$taskId]['pve_ticket'] = (string) $fresh['pve_ticket'];
-                $_SESSION['wls_snap_tasks'][$taskId]['pve_csrf'] = (string) ($fresh['pve_csrf'] ?? '');
-                $resp = WhiteLabelServices_pveApiRequest($meta['pve_host'], (int) $meta['pve_port'], 'GET', $path, [
-                    'cookie' => (string) $fresh['pve_ticket'],
-                    'csrf' => (string) ($fresh['pve_csrf'] ?? ''),
-                    'timeout' => 8,
-                    'connect_timeout' => 4,
-                ]);
+        if (empty($resp['ok']) && (int) ($resp['http_code'] ?? 0) === 401 && function_exists('WhiteLabelServices_BuildModuleParamsFromHostingId')) {
+            self::clearPveSession((int) $serviceId);
+            $freshParams = WhiteLabelServices_BuildModuleParamsFromHostingId((int) $serviceId);
+            if (is_array($freshParams)) {
+                $fresh = self::getPveSession($freshParams, true);
+                if (empty($fresh['error']) && !empty($fresh['pve_ticket'])) {
+                    $_SESSION['wls_snap_tasks'][$taskId]['pve_ticket'] = (string) $fresh['pve_ticket'];
+                    $_SESSION['wls_snap_tasks'][$taskId]['pve_csrf'] = (string) ($fresh['pve_csrf'] ?? '');
+                    if (!empty($fresh['pinned_ip'])) {
+                        $_SESSION['wls_snap_tasks'][$taskId]['pinned_ip'] = (string) $fresh['pinned_ip'];
+                    }
+                    $resp = WhiteLabelServices_pveApiRequest($meta['pve_host'], (int) $meta['pve_port'], 'GET', $path, [
+                        'cookie' => (string) $fresh['pve_ticket'],
+                        'csrf' => (string) ($fresh['pve_csrf'] ?? ''),
+                        'resolve_ip' => (string) ($fresh['pinned_ip'] ?? ($meta['pinned_ip'] ?? '')),
+                        'timeout' => 8,
+                        'connect_timeout' => 4,
+                    ]);
+                }
             }
         }
 

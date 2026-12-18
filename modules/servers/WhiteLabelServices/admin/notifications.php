@@ -189,7 +189,7 @@ $extraStyles = '
     <div class="modal-content" onclick="event.stopPropagation()">
         <div class="modal-header">
             <h3><i class="fas fa-bell"></i> <?= $t['notification_details'] ?></h3>
-            <button class="modal-close" onclick="closeModal()"><i class="fas fa-times"></i></button>
+            <button type="button" class="modal-close" aria-label="<?= $lang === 'tr' ? 'Kapat' : 'Close' ?>" onclick="closeModal()"><i class="fas fa-times"></i></button>
         </div>
         <div class="modal-body" id="notifModalBody"></div>
         <div class="modal-footer">
@@ -257,7 +257,7 @@ function loadNotifications() {
     }, "json").fail(function() {
         allNotifications = [];
         updateNotificationCounts();
-        $("#notificationsList").html('<div class="empty-state"><i class="fas fa-exclamation-triangle"></i><p>Error</p></div>');
+        $("#notificationsList").html('<div class="empty-state"><i class="fas fa-exclamation-triangle"></i><p>' + (<?= $lang === 'tr' ? "'Bildirimler yüklenemedi'" : "'Error loading notifications'" ?>) + '</p></div>');
     });
 }
 
@@ -302,8 +302,10 @@ function buildSafeHtmlSrcdoc(raw) {
         var bgCol = isDark ? '#111520' : '#ffffff';
         var txtCol = isDark ? '#e2e8f0' : '#1e293b';
         var lnkCol = isDark ? '#818cf8' : '#4f46e5';
+        var cs = isDark ? ':root{color-scheme:dark;}' : '';
+        var imp = isDark ? ' !important' : '';
         cleaned = '<!DOCTYPE html><html><head><meta charset="utf-8">' + baseTag
-            + '<style>body{margin:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.6;background:' + bgCol + ';color:' + txtCol + ';word-wrap:break-word;}a{color:' + lnkCol + ';}img{max-width:100%;height:auto;}</style>'
+            + '<style>' + cs + 'html,body{margin:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.6;background:' + bgCol + imp + ';color:' + txtCol + imp + ';word-wrap:break-word;}a{color:' + lnkCol + imp + ';}img{max-width:100%;height:auto;}</style>'
             + '</head><body>' + cleaned + '</body></html>';
     }
     return cleaned;
@@ -334,7 +336,7 @@ function renderNotifications() {
         var bodyText = htmlToPlainExcerpt(n.body || n.content || n.message || '', 200);
         var safeId = wlsEsc(n.id);
         
-        html += '<div class="notification-card ' + cardClass + '" id="notif-' + safeId + '" data-notif-id="' + safeId + '">';
+        html += '<div class="notification-card ' + cardClass + '" role="button" tabindex="0" id="notif-' + safeId + '" data-notif-id="' + safeId + '">';
         html += '<div class="notification-header">';
         html += '<span class="notification-title">' + wlsEsc(n.subject || n.title || 'Notification') + '</span>';
         html += '<span class="wls-badge ' + badgeClass + '">' + wlsEsc(badgeText) + '</span>';
@@ -349,7 +351,9 @@ function renderNotifications() {
     });
     
     $("#notificationsList").html(html);
-    $("#notificationsList").off("click", ".notification-card").on("click", ".notification-card", function() {
+    $("#notificationsList").off("click keydown", ".notification-card").on("click keydown", ".notification-card", function(e) {
+        if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+        if (e.type === "keydown") e.preventDefault();
         viewNotification($(this).attr("data-notif-id"));
     });
     $("#notificationsList").off("click", ".js-mark-read").on("click", ".js-mark-read", function(e) {
@@ -375,11 +379,11 @@ function markAsRead(id) {
             updateNotificationCounts();
             renderNotifications();
         } else if (typeof window.wlsToast === "function") {
-            window.wlsToast((d && d.message) ? d.message : "Action failed", "error");
+            window.wlsToast((d && d.message) ? d.message : (<?= $lang === 'tr' ? "'İşlem başarısız'" : "'Action failed'" ?>), "error");
         }
     }, "json").fail(function() {
         if (typeof window.wlsToast === "function") {
-            window.wlsToast("Connection error", "error");
+            window.wlsToast(<?= $lang === 'tr' ? "'Bağlantı hatası'" : "'Connection error'" ?>, "error");
         }
     });
 }

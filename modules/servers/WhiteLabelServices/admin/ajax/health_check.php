@@ -165,6 +165,9 @@ $ch = curl_init($tunnelEndpoint);
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
 curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+if (defined('CURLPROTO_HTTPS')) { curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS); }
+
 curl_setopt($ch, CURLOPT_TIMEOUT, 6);
 $rawH = curl_exec($ch);
 $httpH = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -239,10 +242,13 @@ if ($customDomain === '') {
             'detail' => 'DNS does not resolve yet. Point CNAME ' . $customDomain . ' -> ' . $expectedHost,
         ];
     } else {
+        if (!class_exists('WlsNotifier') && is_file(__DIR__ . '/../../lib/WlsNotifier.php')) {
+            require_once __DIR__ . '/../../lib/WlsNotifier.php';
+        }
         $blockedPrivate = false;
         $pinnedIp = '';
         foreach ($resolvedIps as $ip) {
-            if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            if (!WlsNotifier::isPublicRoutableIp($ip)) {
                 $blockedPrivate = true;
                 break;
             }

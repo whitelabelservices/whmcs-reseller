@@ -57,16 +57,19 @@ try {
             exit;
         }
 
+        $isTrApi = (function_exists('wls_resolve_lang') && wls_resolve_lang(true) === 'tr');
         $saved = WlsClientUiConfig::save($decoded);
         $warnings = [];
         $textContrast = WlsClientUiConfig::contrastRatio($saved['colors']['text'], $saved['colors']['surface']);
         if ($textContrast < 4.5) {
-            $warnings[] = sprintf('Text/Surface contrast is %.1f:1 (recommended >= 4.5:1)', $textContrast);
+            $warnings[] = $isTrApi
+                ? sprintf('Metin/Yüzey kontrastı %.1f:1 (önerilen >= 4.5:1)', $textContrast)
+                : sprintf('Text/Surface contrast is %.1f:1 (recommended >= 4.5:1)', $textContrast);
         }
 
         echo json_encode([
             'status' => 'success',
-            'message' => 'Client UI appearance published.',
+            'message' => $isTrApi ? 'Müşteri arayüzü görünümü yayınlandı.' : 'Client UI appearance published.',
             'config' => $saved,
             'contrast_ratio' => $textContrast,
             'warnings' => $warnings,
@@ -75,10 +78,11 @@ try {
     }
 
     if ($action === 'reset') {
+        $isTrApi = (function_exists('wls_resolve_lang') && wls_resolve_lang(true) === 'tr');
         $def = WlsClientUiConfig::reset();
         echo json_encode([
             'status' => 'success',
-            'message' => 'Client UI appearance reset to defaults.',
+            'message' => $isTrApi ? 'Müşteri arayüzü görünümü varsayılana sıfırlandı.' : 'Client UI appearance reset to defaults.',
             'config' => $def,
         ], JSON_UNESCAPED_UNICODE);
         exit;

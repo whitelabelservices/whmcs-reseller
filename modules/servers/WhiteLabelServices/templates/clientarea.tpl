@@ -274,7 +274,7 @@
                             </button>
                             {/if}
                             {if !empty($wlsUiConfig.visibility.allow_client_theme_toggle)}
-                            <button type="button" class="wls-ca-hbtn" id="wlsClientThemeToggleBtn" onclick="toggleWlsClientTheme()" aria-label="Toggle Theme">
+                            <button type="button" class="wls-ca-hbtn" id="wlsClientThemeToggleBtn" onclick="toggleWlsClientTheme()" aria-label="{$wlsLang.toggle_theme|default:'Toggle Theme'|escape:'html'}">
                                 <i class="fas fa-moon" id="wlsClientThemeIcon"></i>
                             </button>
                             {/if}
@@ -305,10 +305,10 @@
             </header>
 
             {* -------------------- B. UNIFIED NAVIGATION (Sidebar / Topbar / Compact) -------------------- *}
-            <nav class="wls-ca-nav" role="tablist" aria-label="Server Sections">
-                <div class="wls-ca-nav-top">
+            <nav class="wls-ca-nav" role="tablist" aria-label="{$wlsLang.server_sections|default:'Server Sections'|escape:'html'}">
+                <div class="wls-ca-nav-top" role="presentation">
                     <span class="wls-ca-nav-brand-txt">{$productName|default:$wlsLang.default_server_name|escape:'html'}</span>
-                    <button type="button" class="wls-ca-copy-btn" onclick="toggleWlsSidebarRail()" title="Toggle Sidebar" style="padding:3px 7px;">
+                    <button type="button" class="wls-ca-copy-btn" onclick="toggleWlsSidebarRail()" title="{$wlsLang.toggle_sidebar|default:'Toggle Sidebar'|escape:'html'}" aria-label="{$wlsLang.toggle_sidebar|default:'Toggle Sidebar'|escape:'html'}" style="padding:3px 7px;">
                         <i class="fas fa-bars"></i>
                     </button>
                 </div>
@@ -1301,7 +1301,8 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
     var SURFACE_VARS = [
         '--wls-ca-bg', '--wls-ca-surface', '--wls-ca-surface-2', '--wls-ca-surface-3',
         '--wls-ca-text', '--wls-ca-text-2', '--wls-ca-text-muted', '--wls-ca-border',
-        '--wls-ca-accent', '--wls-ca-accent-text', '--wls-ca-accent-soft', '--wls-ca-accent-border'
+        '--wls-ca-accent', '--wls-ca-accent-2', '--wls-ca-accent-text',
+        '--wls-ca-accent-soft', '--wls-ca-accent-border', '--wls-ca-on-accent'
     ];
     var initialSurfaceVars = {};
     var resellerSurfaceTone = 'light';
@@ -1576,7 +1577,11 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         var banner = document.getElementById('vmOperationBanner');
         if (!banner) return;
         banner.classList.add('active');
-        document.querySelectorAll('.wls-power-ctl').forEach(function (el) { el.classList.add('wls-ca-disabled'); });
+        document.querySelectorAll('.wls-power-ctl').forEach(function (el) {
+            el.classList.add('wls-ca-disabled');
+            el.disabled = true;
+            el.setAttribute('aria-disabled', 'true');
+        });
         var rbBtn = document.getElementById('rebuild-btn');
         if (rbBtn) rbBtn.disabled = true;
 

@@ -62,6 +62,7 @@ try {
     // Currency map to normalize WHMCS revenue into USD (or WLS base currency)
     $currencies = [];
     $usdRate = 1.0;
+    $hasUsdCurrency = false;
     $rawCurr = Capsule::table('tblcurrencies')->get();
     $currList = is_array($rawCurr) ? $rawCurr : (is_object($rawCurr) && method_exists($rawCurr, 'all') ? $rawCurr->all() : []);
     foreach ($currList as $c) {
@@ -70,13 +71,22 @@ try {
         $currencies[(int) $c->id] = ['code' => $code, 'rate' => $rate];
         if ($code === 'USD') {
             $usdRate = $rate;
+            $hasUsdCurrency = true;
         }
     }
 
     $portalById = [];
+    $portalTruncated = false;
     for ($pg = 1; $pg <= 15; $pg++) {
         $pageUrl = $base . '/api/service' . ($pg > 1 ? ('?page=' . $pg) : '');
         $svcResp = WhiteLabelServices_ApiRequestWithTokenRefresh($pageUrl, $token, $params, 'GET', null);
+        if (!is_array($svcResp) || !empty($svcResp['_error'])) {
+            if ($pg === 1) {
+                throw new Exception('Failed to fetch wholesale service costs from WLS Portal API.');
+            }
+            $portalTruncated = true;
+            break;
+        }
         $batch = is_array($svcResp['services'] ?? null) ? $svcResp['services'] : [];
         if (empty($batch)) {
             break;
@@ -89,6 +99,9 @@ try {
             }
         }
         $totalPages = (int) ($svcResp['total_pages'] ?? $svcResp['pages'] ?? 0);
+        if ($pg === 15 && ($totalPages > 15 || ($totalPages === 0 && $added > 0))) {
+            $portalTruncated = true;
+        }
         if ($added === 0 || ($totalPages > 0 && $pg >= $totalPages)) {
             break;
         }
@@ -145,7 +158,7 @@ try {
         }
 
         $profitMonthly = $revMonthly - $costMonthly;
-        $marginPct = ($costMonthly > 0) ? (($profitMonthly / $costMonthly) * 100.0) : ($revMonthly > 0 ? 100.0 : 0.0);
+        $marginPct = ($costMonthly > 0) ? (($profitMonthly / $costMonthly) * 100.0) : 0.0;
         if ($costMonthly > 0 && $profitMonthly < 0) {
             $unprofitableCount++;
         }
@@ -192,7 +205,7 @@ try {
     $planList = array_values($byPlan);
     foreach ($planList as &$pl) {
         $pl['profit'] = round($pl['mrr'] - $pl['cost'], 2);
-        $pl['margin_pct'] = $pl['cost'] > 0 ? round((($pl['mrr'] - $pl['cost']) / $pl['cost']) * 100, 1) : ($pl['mrr'] > 0 ? 100.0 : 0.0);
+        $pl['margin_pct'] = $pl['cost'] > 0 ? round((($pl['mrr'] - $pl['cost']) / $pl['cost']) * 100, 1) : 0.0;
         $pl['mrr'] = round($pl['mrr'], 2);
         $pl['cost'] = round($pl['cost'], 2);
     }
@@ -228,6 +241,8 @@ try {
 
     echo json_encode([
         'status' => 'success',
+        'has_usd_currency' => $hasUsdCurrency,
+        'portal_truncated' => $portalTruncated,
         'summary' => [
             'active_services' => count($services),
             'total_mrr_usd' => round($totalMrr, 2),

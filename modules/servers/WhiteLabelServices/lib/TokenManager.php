@@ -24,7 +24,7 @@ class WLSTokenManager {
             '/(\[(?:password|serverpassword|rootpassword|access_token|refresh_token|refresh|token|ticket|pve_ticket|vnc_ticket|CSRFPreventionToken|telegram_bot_token|custom_webhook_secret)\]\s*=>\s*)[^\r\n]*/i' => '$1[REDACTED]',
             '/(Authorization:\s*Bearer\s+)[^\s"\'\r\n]+/i' => '$1[REDACTED]',
             '/(CSRFPreventionToken:\s*)[^\s"\'\r\n]+/i' => '$1[REDACTED]',
-            '/((?:password|serverpassword|rootpassword|access_token|refresh_token|ticket|vnc_ticket|pve_ticket|PVEAuthCookie|CSRFPreventionToken|telegram_bot_token|custom_webhook_secret)=)[^&\s"\'\r\n]+/i' => '$1[REDACTED]',
+            '/((?:password|serverpassword|rootpassword|access_token|refresh_token|refresh|token|ticket|vnc_ticket|pve_ticket|PVEAuthCookie|CSRFPreventionToken|telegram_bot_token|custom_webhook_secret)=)[^&\s"\'\r\n]+/i' => '$1[REDACTED]',
         ];
         foreach ($patterns as $regex => $replacement) {
             $res = @preg_replace($regex, $replacement, $str);
@@ -178,7 +178,7 @@ class WLSTokenManager {
                     $table->string('service_status', 50)->nullable()->index()->after('vm_powered');
                 });
                 self::debugLog("VPS - service_status column added");
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
                 self::debugLog("VPS - service_status column error: " . $e->getMessage());
             }
         }
@@ -189,7 +189,7 @@ class WLSTokenManager {
                     $table->string('pve_node', 64)->nullable();
                 });
                 self::debugLog("VPS - pve_cluster_id and pve_node columns added");
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
                 self::debugLog("VPS - cluster columns error: " . $e->getMessage());
             }
         }
@@ -200,7 +200,7 @@ class WLSTokenManager {
                     $table->timestamp('methods_synced_at')->nullable();
                 });
                 self::debugLog("VPS - service_methods and methods_synced_at columns added");
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
                 self::debugLog("VPS - methods columns error: " . $e->getMessage());
             }
         }
@@ -212,7 +212,7 @@ class WLSTokenManager {
                     $table->timestamp('timeout_notified_at')->nullable();
                 });
                 self::debugLog("VPS - provisioning backoff columns added");
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
                 self::debugLog("VPS - provisioning backoff columns error: " . $e->getMessage());
             }
         }
@@ -337,7 +337,7 @@ class WLSTokenManager {
                 'created_at' => date('Y-m-d H:i:s'),
             ]);
             return true;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("AddTicketTask Error: " . $e->getMessage());
             return false;
         }
@@ -360,7 +360,7 @@ class WLSTokenManager {
                 ->orderBy('id')
                 ->limit($limit)
                 ->get();
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("GetPendingTicketTasks Error: " . $e->getMessage());
             return [];
         }
@@ -379,7 +379,7 @@ class WLSTokenManager {
                 $data['error_message'] = $errorMessage;
             }
             return Capsule::table('mod_wls_ticket_tasks')->where('id', $id)->update($data);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("SetTicketTaskStatus Error: " . $e->getMessage());
             return false;
         }
@@ -414,7 +414,7 @@ class WLSTokenManager {
                 'created_at' => date('Y-m-d H:i:s'),
             ]);
             return true;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("AddCancelTask Error: " . $e->getMessage());
             return false;
         }
@@ -433,7 +433,7 @@ class WLSTokenManager {
                 ->orderBy('id')
                 ->limit($limit)
                 ->get();
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("GetPendingCancelTasks Error: " . $e->getMessage());
             return [];
         }
@@ -449,7 +449,7 @@ class WLSTokenManager {
                 $data['error_message'] = $errorMessage;
             }
             return Capsule::table('mod_wls_cancel_tasks')->where('id', $id)->update($data);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("SetCancelTaskStatus Error: " . $e->getMessage());
             return false;
         }
@@ -467,7 +467,7 @@ class WLSTokenManager {
                 'updated_at' => date('Y-m-d H:i:s'),
             ]);
             return true;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("AddUpdateTask Error: " . $e->getMessage());
             return false;
         }
@@ -486,7 +486,7 @@ class WLSTokenManager {
                 ->orderBy('id')
                 ->limit($limit)
                 ->get();
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("GetPendingUpdateTasks Error: " . $e->getMessage());
             return [];
         }
@@ -503,7 +503,7 @@ class WLSTokenManager {
                 $data['last_error'] = $lastError;
             }
             return Capsule::table('mod_wls_update_tasks')->where('id', $id)->update($data);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("SetUpdateTaskStatus Error: " . $e->getMessage());
             return false;
         }
@@ -522,12 +522,17 @@ class WLSTokenManager {
             $cutoff = date('Y-m-d H:i:s', time() - 600);
             $existing = Capsule::table('mod_wls_upgrade_tasks')
                 ->where('service_id', $sid)
-                ->where('status', 'Pending')
+                ->whereIn('status', ['Pending', 'Processing', 'Completed'])
                 ->where('created_at', '>=', $cutoff)
                 ->orderBy('id', 'desc')
                 ->first();
 
             if ($existing) {
+                $st = (string) ($existing->status ?? '');
+                if ($st === 'Processing' || $st === 'Completed') {
+                    // Already executing or finished for this service/order window; skip duplicate enqueue
+                    return true;
+                }
                 $existingArr = is_string($existing->data ?? null) ? (json_decode($existing->data, true) ?: []) : [];
                 $merged = array_merge($existingArr, array_filter($incomingArr, function ($v) {
                     return $v !== '' && $v !== null;
@@ -553,7 +558,7 @@ class WLSTokenManager {
                 'updated_at' => $now,
             ]);
             return true;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("AddUpgradeTask Error: " . $e->getMessage());
             return false;
         }
@@ -572,7 +577,7 @@ class WLSTokenManager {
                 ->orderBy('id')
                 ->limit($limit)
                 ->get();
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("GetPendingUpgradeTasks Error: " . $e->getMessage());
             return [];
         }
@@ -588,7 +593,7 @@ class WLSTokenManager {
                 $data['last_error'] = $lastError;
             }
             return Capsule::table('mod_wls_upgrade_tasks')->where('id', $id)->update($data);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("SetUpgradeTaskStatus Error: " . $e->getMessage());
             return false;
         }
@@ -615,7 +620,7 @@ class WLSTokenManager {
                 'data' => json_encode($data),
                 'created_at' => date('Y-m-d H:i:s')
             ]);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("Queue Data Add Error: " . $e->getMessage());
             return false;
         }
@@ -641,7 +646,7 @@ class WLSTokenManager {
             }
             
             return json_decode($record->data, true);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("Queue Data Get Error: " . $e->getMessage());
             return null;
         }
@@ -678,7 +683,7 @@ class WLSTokenManager {
                 ]);
             
             return $updated > 0 ? $lockToken : false;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("Queue Lock Error: " . $e->getMessage());
             return false;
         }
@@ -692,7 +697,7 @@ class WLSTokenManager {
             return Capsule::table('mod_wls_queue_data')
                 ->where('queue_id', $queueId)
                 ->delete();
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("Queue Data Delete Error: " . $e->getMessage());
             return false;
         }
@@ -721,11 +726,11 @@ class WLSTokenManager {
                     'expires_at' => $expiresAt
                 ]);
                 return $lockToken;
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
                  
                 return false;
             }
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("Cron Lock Error: " . $e->getMessage());
             return false;
         }
@@ -742,7 +747,7 @@ class WLSTokenManager {
             }
             
             return $query->delete();
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("Cron Lock Release Error: " . $e->getMessage());
             return false;
         }
@@ -820,7 +825,7 @@ class WLSTokenManager {
                         }
                     });
                     self::debugLog("VPS - $column kolonu eklendi");
-                } catch (Exception $e) {
+                } catch (Throwable $e) {
                     self::debugLog("VPS - $column kolonu eklenirken hata: " . $e->getMessage());
                 }
             }
@@ -874,7 +879,7 @@ class WLSTokenManager {
         self::createTablesIfNotExists();
         try {
             return Capsule::table('mod_wls_tokens')->where('server_id', (int) $serverId)->delete();
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog('clearToken Error: ' . $e->getMessage());
             return false;
         }
@@ -936,7 +941,7 @@ class WLSTokenManager {
             }
             
             return false;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("Token Refresh Error: " . $e->getMessage());
             return false;
         }
@@ -1005,7 +1010,7 @@ class WLSTokenManager {
             $bodySnippet = substr((string) $response, 0, 200);
             self::debugLog('validateClientLogin failed HTTP ' . $httpCode . ' base=' . $apiBaseUrl . ' body=' . $bodySnippet);
             return ['success' => false, 'error' => 'API login failed (HTTP ' . $httpCode . ')'];
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog('validateClientLogin: ' . $e->getMessage());
             return ['success' => false, 'error' => $e->getMessage()];
         }
@@ -1064,7 +1069,7 @@ class WLSTokenManager {
             }
             self::debugLog('loginWithPassword failed HTTP ' . $httpCode . ' base=' . $apiBaseUrl . ' body=' . substr((string) $response, 0, 200));
             return false;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog('loginWithPassword: ' . $e->getMessage());
             return false;
         }
@@ -1099,7 +1104,7 @@ class WLSTokenManager {
             }
             throw new Exception('Failed to obtain access token');
             
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("Token Error: " . $e->getMessage());
             return false;
         }
@@ -1168,7 +1173,7 @@ class WLSTokenManager {
 
             return implode(',', $options);
             
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
              
             $errorMsg = $e->getMessage();
             $tableStatus = [];
@@ -1178,7 +1183,7 @@ class WLSTokenManager {
                 $tableStatus['vps'] = Capsule::schema()->hasTable('mod_wls_vps') ? 'exists' : 'missing';
                 
                 self::debugLog("Module Error - Table Status: " . json_encode($tableStatus));
-            } catch (Exception $tableError) {
+            } catch (Throwable $tableError) {
                 self::debugLog("Module Error - Could not check table status: " . $tableError->getMessage());
             }
             
@@ -1223,7 +1228,7 @@ class WLSTokenManager {
             
             throw new Exception("API error: HTTP " . $httpCode);
             
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("Service status check error: " . $e->getMessage());
             return null;
         }
@@ -1268,7 +1273,7 @@ class WLSTokenManager {
             
             throw new Exception("API error: HTTP " . $httpCode);
             
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("VM list fetch error: " . $e->getMessage());
             return null;
         }
@@ -1430,7 +1435,7 @@ class WLSTokenManager {
             
             throw new Exception("API error: HTTP " . $httpCode . " - Response: " . $response);
             
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("VM details fetch error: " . $e->getMessage());
             return null;
         }
@@ -1650,7 +1655,7 @@ class WLSTokenManager {
                 $row->password = self::decryptSecret($row->password);
             }
             return $row;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("VPS details lookup error: " . $e->getMessage());
             return null;
         }
@@ -1662,7 +1667,7 @@ class WLSTokenManager {
             return Capsule::table('mod_wls_vps')
                 ->where('id', $whmcsServiceId)
                 ->delete();
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             self::debugLog("VPS delete error: " . $e->getMessage());
             return false;
         }

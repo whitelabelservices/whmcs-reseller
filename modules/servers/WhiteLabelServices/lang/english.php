@@ -342,4 +342,12 @@ return [
     'console_scale_native' => '1:1',
     'console_fullscreen' => 'Fullscreen',
     'console_conn_lost' => 'Console connection closed. Click Reconnect to start a fresh session.',
+    'close' => 'Close',
+    'retry' => 'Retry',
+    'toggle_theme' => 'Toggle Theme',
+    'server_sections' => 'Server Sections',
+    'toggle_sidebar' => 'Toggle Sidebar',
+    'console_unavailable_title' => 'Console temporarily unavailable',
+    'console_unavailable_msg' => 'Unable to open the console right now. Please try again in a moment or contact support.',
+    'console_tunnel_unavailable_msg' => 'Unable to establish a secure console session right now. Please retry in a few seconds.',
 ];

@@ -382,7 +382,7 @@ $extraStyles = '
         <?php wls_render_page_guide('pricing', $lang); ?>
 
         <div class="loc-grid" id="locationCards">
-            <div class="loc-card active" data-loc="all" onclick="setLocationFilter('all')">
+            <div class="loc-card active" role="button" tabindex="0" data-loc="all" onclick="setLocationFilter('all')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();setLocationFilter('all');}">
                 <div class="loc-flag"><?= wls_flag_svg('all', 'lg') ?></div>
                 <div>
                     <div class="loc-title"><?= $t['all_locations'] ?></div>
@@ -393,7 +393,7 @@ $extraStyles = '
                     </div>
                 </div>
             </div>
-            <div class="loc-card" data-loc="tr" onclick="setLocationFilter('tr')">
+            <div class="loc-card" role="button" tabindex="0" data-loc="tr" onclick="setLocationFilter('tr')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();setLocationFilter('tr');}">
                 <div class="loc-flag"><?= wls_flag_svg('tr', 'lg') ?></div>
                 <div>
                     <div class="loc-title"><?= $t['loc_tr'] ?></div>
@@ -404,7 +404,7 @@ $extraStyles = '
                     </div>
                 </div>
             </div>
-            <div class="loc-card" data-loc="de" onclick="setLocationFilter('de')">
+            <div class="loc-card" role="button" tabindex="0" data-loc="de" onclick="setLocationFilter('de')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();setLocationFilter('de');}">
                 <div class="loc-flag"><?= wls_flag_svg('de', 'lg') ?></div>
                 <div>
                     <div class="loc-title"><?= $t['loc_de'] ?></div>
@@ -415,7 +415,7 @@ $extraStyles = '
                     </div>
                 </div>
             </div>
-            <div class="loc-card" data-loc="us" onclick="setLocationFilter('us')">
+            <div class="loc-card" role="button" tabindex="0" data-loc="us" onclick="setLocationFilter('us')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();setLocationFilter('us');}">
                 <div class="loc-flag"><?= wls_flag_svg('us', 'lg') ?></div>
                 <div>
                     <div class="loc-title"><?= $t['loc_us'] ?></div>
@@ -854,13 +854,20 @@ function renderUnmatched() {
         return;
     }
 
+    var fxRate = (state.usdToDefaultRate && state.usdToDefaultRate > 0) ? state.usdToDefaultRate : 1.0;
+    var defCur = state.defaultCurrencyCode || 'USD';
     var html = '';
     list.forEach(function(p) {
         var cost = parseFloat(p.wls_price) || 0;
-        var sell = (cost * (1 + m / 100)).toFixed(2);
+        var sellUsd = cost * (1 + m / 100);
+        var sell = sellUsd.toFixed(2);
+        var sellDef = (sellUsd * fxRate).toFixed(2);
         var cyc = cycleSuffix(p.price_cycle);
         var previewName = formatPreviewName(p.wls_name);
         var checked = state.selectedIds[String(p.wls_id)] ? ' checked' : '';
+        var defNote = (defCur !== 'USD' && Math.abs(fxRate - 1.0) > 0.0001)
+            ? '<div style="font-size:0.72rem;color:var(--wls-text-muted);">&approx; ' + sellDef + ' ' + wlsEsc(defCur) + wlsEsc(cyc) + '</div>'
+            : '';
         html += '<tr id="unmatched-row-' + wlsEsc(p.wls_id) + '">';
         html += '<td><input type="checkbox" class="js-unmatched-chk" data-wls-id="' + wlsEsc(p.wls_id) + '"' + checked + '></td>';
         html += '<td><strong style="color:var(--wls-accent-text);">#' + wlsEsc(p.wls_id) + '</strong></td>';
@@ -868,7 +875,7 @@ function renderUnmatched() {
         html += '<td>' + renderLocPill(p.location_code, p.wls_location, p.location_flag) + '</td>';
         html += '<td>' + (renderSpecTags(p.specs) || '<span style="color:var(--wls-text-muted);font-size:0.78rem;">' + wlsEsc(p.series || '-') + '</span>') + '</td>';
         html += '<td><strong style="color:var(--wls-emerald);">' + cost.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small></td>';
-        html += '<td><strong style="color:var(--wls-text);">' + sell + '</strong> <small style="color:var(--wls-text-muted);">' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small></td>';
+        html += '<td><strong style="color:var(--wls-text);">' + sell + '</strong> <small style="color:var(--wls-text-muted);">' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small>' + defNote + '</td>';
         html += '<td><button type="button" class="btn-create js-create-product" data-wls-id="' + wlsEsc(p.wls_id) + '" data-wls-name="' + wlsEsc(p.wls_name) + '"><i class="fas fa-plus"></i> ' + wlsEsc(lang.create_product) + '</button></td>';
         html += '</tr>';
     });
@@ -911,7 +918,7 @@ function selectAllThreeLocVds() {
     if (count === 0) {
         showToast(lang.all_matched, "success");
     } else {
-        showToast(count + ' VDS (TR + DE + US) selected', "success");
+        showToast(count + <?= $lang === 'tr' ? "' VDS (TR + DE + US) seçildi'" : "' VDS (TR + DE + US) selected'" ?>, "success");
     }
 }
 
@@ -1045,7 +1052,7 @@ function savePrices() {
 
     $.post("ajax/pricing.php", {action: "update_price", items: updates, margin: margin}, function(d) {
         if (d.status === "success") {
-            showToast(d.message || "Completed!", "success");
+            showToast(d.message || (<?= $lang === 'tr' ? "'Tamamlandı!'" : "'Completed!'" ?>), "success");
             loadProducts();
         } else {
             showToast(d.message || lang.save_error, "error");
@@ -1060,7 +1067,7 @@ function autoLinkUpgradeLadders() {
     $.post("ajax/pricing.php", {action: "auto_link_upgrades"}, function(d) {
         $btn.prop("disabled", false);
         if (d && d.status === "success") {
-            showToast(d.message || "Upgrade ladders linked!", "success");
+            showToast(d.message || (<?= $lang === 'tr' ? "'Yükseltme zincirleri bağlandı!'" : "'Upgrade ladders linked!'" ?>), "success");
         } else {
             showToast((d && d.message) || lang.save_error, "error");
         }
@@ -1118,7 +1125,7 @@ function syncConfigOptions(whmcsId, wlsId, btn) {
     }, function(d) {
         $(btn).prop("disabled", false).html('<i class="fas fa-sync-alt"></i> ' + wlsEsc(lang.sync_options));
         if (d.status === "success") {
-            showToast(d.message || (lang.synced_badge || "Synced!"), "success");
+            showToast(d.message || (<?= $lang === 'tr' ? "'Senkronize edildi!'" : "'Synced!'" ?>), "success");
         } else {
             showToast(d.message || lang.save_error, "error");
         }
@@ -1133,8 +1140,8 @@ function syncConfigOptions(whmcsId, wlsId, btn) {
 <div class="wls-modal-backdrop" id="policyModal" role="dialog" aria-modal="true" onclick="if(event.target===this) closeProductPolicyModal();">
     <div class="wls-modal-panel" style="max-width:520px;">
         <div class="wls-modal-head">
-            <h3><i class="fas fa-user-shield" style="color:var(--wls-accent-text);"></i> <span id="policyModalTitle">Policy</span></h3>
-            <button type="button" class="wls-modal-close" onclick="closeProductPolicyModal()"><i class="fas fa-times"></i></button>
+            <h3><i class="fas fa-user-shield" style="color:var(--wls-accent-text);"></i> <span id="policyModalTitle"><?= $lang === 'tr' ? 'Yetki Politikası' : 'Policy' ?></span></h3>
+            <button type="button" class="wls-modal-close" aria-label="<?= $lang === 'tr' ? 'Kapat' : 'Close' ?>" onclick="closeProductPolicyModal()"><i class="fas fa-times"></i></button>
         </div>
         <div class="wls-modal-body">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;border-radius:11px;background:var(--wls-accent-soft);border:1px solid var(--wls-accent-border);margin-bottom:14px;">

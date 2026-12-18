@@ -338,10 +338,14 @@ class WlsCloudFirewall {
         if ($gid <= 0) {
             return ['ok' => false, 'http_code' => 422, 'error_code' => 'invalid_group', 'error' => 'Invalid group ID', 'data' => null];
         }
+        $srcType = strtolower(trim((string) ($rule['source_type'] ?? 'any')));
+        if (!in_array($srcType, ['any', 'myip', 'cidr'], true)) {
+            $srcType = 'any';
+        }
         $payload = [
             'family' => ((int) ($rule['family'] ?? 4) === 6) ? 6 : 4,
             'preset' => trim((string) ($rule['preset'] ?? '')),
-            'source_type' => trim((string) ($rule['source_type'] ?? 'any')),
+            'source_type' => $srcType,
         ];
         if (isset($rule['port']) && trim((string) $rule['port']) !== '') {
             $payload['port'] = trim((string) $rule['port']);

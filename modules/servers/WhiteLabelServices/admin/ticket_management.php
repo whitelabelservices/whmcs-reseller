@@ -234,9 +234,9 @@ $t = [
                         ?>
                         <tr>
                             <td class="wls-tabular">#<?= (int) ($r->id ?? 0) ?></td>
-                            <td class="wls-tabular"><?php if ($tid): ?><a href="<?= wls_e($ticketLink) ?>" target="_blank" style="font-weight:600;">#<?= $tid ?></a><?php else: ?>—<?php endif; ?></td>
+                            <td class="wls-tabular"><?php if ($tid): ?><a href="<?= wls_e($ticketLink) ?>" target="_blank" rel="noopener noreferrer" style="font-weight:600;">#<?= $tid ?></a><?php else: ?>—<?php endif; ?></td>
                             <td class="wls-tabular"><?php if ($ptid !== ''): ?><a href="tickets.php?id=<?= rawurlencode($ptid) ?>&lang=<?= wls_e($lang) ?>" style="font-weight:600;">#<?= wls_e($ptid) ?></a><?php else: ?>—<?php endif; ?></td>
-                            <td class="wls-tabular"><?php if ($hid): ?><?php if ($serviceLink): ?><a href="<?= wls_e($serviceLink) ?>" target="_blank">#<?= $hid ?></a><?php else: ?>#<?= $hid ?><?php endif; ?><?php else: ?>—<?php endif; ?></td>
+                            <td class="wls-tabular"><?php if ($hid): ?><?php if ($serviceLink): ?><a href="<?= wls_e($serviceLink) ?>" target="_blank" rel="noopener noreferrer">#<?= $hid ?></a><?php else: ?>#<?= $hid ?><?php endif; ?><?php else: ?>—<?php endif; ?></td>
                             <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="<?= wls_e($subj) ?>"><?= wls_e($subj) ?></td>
                             <td>
                                 <span class="wls-badge <?= $bc ?>"><?= wls_e($st) ?></span>

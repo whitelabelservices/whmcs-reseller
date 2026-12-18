@@ -139,7 +139,7 @@ $extraStyles = '
         <div class="wls-modal-panel" style="max-width:560px;">
             <div class="wls-modal-head">
                 <h3><i class="fas fa-broadcast-tower" style="color:var(--wls-accent-text);"></i> <?= $lang === 'tr' ? 'Müşteri Panelinde Duyuru Yayınla' : 'Publish White-Label Client Banner' ?></h3>
-                <button type="button" class="wls-modal-close" onclick="closeBannerModal()"><i class="fas fa-times"></i></button>
+                <button type="button" class="wls-modal-close" aria-label="<?= $lang === 'tr' ? 'Kapat' : 'Close' ?>" onclick="closeBannerModal()"><i class="fas fa-times"></i></button>
             </div>
             <div class="wls-modal-body">
                 <div class="wls-form-group">
@@ -261,7 +261,7 @@ function submitClientBanner() {
             loadClientBanners();
             if (typeof window.wlsToast === 'function') window.wlsToast(isTr ? 'Müşteri duyurusu yayınlandı!' : 'Client banner published!', 'success');
         } else {
-            if (typeof window.wlsToast === 'function') window.wlsToast((d && d.message) || 'Error', 'error');
+            if (typeof window.wlsToast === 'function') window.wlsToast((d && d.message) || (isTr ? 'Hata' : 'Error'), 'error');
         }
     }, "json").fail(function() {
         $btn.prop("disabled", false);
@@ -305,7 +305,7 @@ function buildSafeNewsSrcdoc(raw) {
         .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"');
     var isDark = document.documentElement.getAttribute('data-wls-theme') !== 'pearl';
     var themeStyle = isDark
-        ? '<style>body{margin:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.65;background:#111520;color:#e2e8f0;word-wrap:break-word;}a{color:#818cf8;}img{max-width:100%;height:auto;}</style>'
+        ? '<style>:root{color-scheme:dark;}html,body{margin:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.65;background:#111520 !important;color:#e2e8f0 !important;word-wrap:break-word;}a{color:#818cf8 !important;}img{max-width:100%;height:auto;}</style>'
         : '<style>body{margin:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.65;background:#ffffff;color:#1e293b;word-wrap:break-word;}img{max-width:100%;height:auto;}</style>';
     var baseTag = '<base target="_blank" rel="noopener noreferrer">';
     var darkOverride = isDark ? '<style>:root{color-scheme:dark;}html,body{background:#111520 !important;color:#e2e8f0 !important;}a{color:#818cf8 !important;}table,td,th,div,p,span{border-color:rgba(255,255,255,0.12);}</style>' : '';
@@ -357,7 +357,7 @@ function loadNews() {
             $("#newsList").html('<div class="empty-state"><i class="fas fa-newspaper"></i><p>' + wlsEsc(lang.no_news) + '</p></div>');
         }
     }, "json").fail(function() {
-        $("#newsList").html('<div class="empty-state"><i class="fas fa-exclamation-triangle"></i><p>Error loading news</p></div>');
+        $("#newsList").html('<div class="empty-state"><i class="fas fa-exclamation-triangle"></i><p>' + (isTr ? 'Duyurular yüklenemedi' : 'Error loading news') + '</p></div>');
     });
 }
 

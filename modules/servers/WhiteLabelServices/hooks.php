@@ -349,7 +349,7 @@ add_hook('AdminAreaClientSummaryPage', 1, function ($vars) {
         return '<div style="margin:0 0 14px;padding:10px 14px;border-radius:8px;background:linear-gradient(135deg,#eef2ff 0%,#f8fafc 100%);border:1px solid #c7d2fe;">'
             . '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;flex-wrap:wrap;gap:6px;">'
             . '<strong style="color:#3730a3;font-size:12.5px;"><i class="fas fa-server"></i> WLS Cloud Fleet (' . count($rows) . ')</strong>'
-            . '<a href="' . $e($omUrl) . '" target="_blank" class="btn btn-default btn-xs"><i class="fas fa-exchange-alt"></i> Order Manager</a>'
+            . '<a href="' . $e($omUrl) . '" target="_blank" rel="noopener noreferrer" class="btn btn-default btn-xs"><i class="fas fa-exchange-alt"></i> Order Manager</a>'
             . '</div>'
             . '<div style="display:flex;flex-wrap:wrap;gap:8px;">' . $chips . '</div>'
             . '</div>';
@@ -463,6 +463,37 @@ if (
                         $_POST['configoption'][$cid] = (string) $curQty;
                         if (isset($_REQUEST['configoption']) && is_array($_REQUEST['configoption'])) {
                             $_REQUEST['configoption'][$cid] = (string) $curQty;
+                        }
+                    }
+                } elseif (in_array((int) ($hr->optiontype ?? 0), [1, 2], true) && isset($_POST['configoption'][$cid]) && is_numeric($_POST['configoption'][$cid])) {
+                    // Block dropdown/radio numeric tier downgrades (e.g. IP Address count, Snapshot/Backup tiers)
+                    $curSubId = (int) ($hr->optionid ?? 0);
+                    $reqSubId = (int) $_POST['configoption'][$cid];
+                    if ($curSubId > 0 && $reqSubId > 0 && $reqSubId !== $curSubId) {
+                        $subRowsRaw = \WHMCS\Database\Capsule::table('tblproductconfigoptionssub')
+                            ->where('configid', $cid)
+                            ->whereIn('id', [$curSubId, $reqSubId])
+                            ->select(['id', 'optionname', 'sortorder'])
+                            ->get();
+                        $subRows = is_array($subRowsRaw) ? $subRowsRaw : (is_object($subRowsRaw) && method_exists($subRowsRaw, 'all') ? $subRowsRaw->all() : []);
+                        $curSub = null;
+                        $reqSub = null;
+                        foreach ($subRows as $sr) {
+                            if ((int) $sr->id === $curSubId) $curSub = $sr;
+                            if ((int) $sr->id === $reqSubId) $reqSub = $sr;
+                        }
+                        if ($curSub && $reqSub) {
+                            $curNum = preg_match('/(\d+)/', (string) $curSub->optionname, $cm) ? (int) $cm[1] : null;
+                            $reqNum = preg_match('/(\d+)/', (string) $reqSub->optionname, $rm) ? (int) $rm[1] : null;
+                            $isDropDowngrade = ($curNum !== null && $reqNum !== null)
+                                ? ($reqNum < $curNum)
+                                : ((int) ($reqSub->sortorder ?? 0) < (int) ($curSub->sortorder ?? 0));
+                            if ($isDropDowngrade) {
+                                $_POST['configoption'][$cid] = (string) $curSubId;
+                                if (isset($_REQUEST['configoption']) && is_array($_REQUEST['configoption'])) {
+                                    $_REQUEST['configoption'][$cid] = (string) $curSubId;
+                                }
+                            }
                         }
                     }
                 }

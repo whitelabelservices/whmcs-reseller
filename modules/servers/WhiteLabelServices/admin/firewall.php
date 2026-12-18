@@ -153,11 +153,11 @@ $extraStyles = '
     </main>
 
     <!-- Modal 1: Create / Edit Group -->
-    <div class="wls-modal-backdrop" id="fwGroupModal" onclick="if(event.target===this) closeFwModal('fwGroupModal');">
+    <div class="wls-modal-backdrop" id="fwGroupModal" role="dialog" aria-modal="true" onclick="if(event.target===this) closeFwModal('fwGroupModal');">
         <div class="wls-modal-panel" style="max-width:480px;">
             <div class="wls-modal-head">
-                <h3><i class="fas fa-shield-alt" style="color:var(--wls-accent-text);"></i> <span id="fwGroupModalTitle">New Group</span></h3>
-                <button type="button" class="wls-modal-close" onclick="closeFwModal('fwGroupModal')"><i class="fas fa-times"></i></button>
+                <h3><i class="fas fa-shield-alt" style="color:var(--wls-accent-text);"></i> <span id="fwGroupModalTitle"><?= $isTr ? 'Yeni Grup' : 'New Group' ?></span></h3>
+                <button type="button" class="wls-modal-close" aria-label="<?= $isTr ? 'Kapat' : 'Close' ?>" onclick="closeFwModal('fwGroupModal')"><i class="fas fa-times"></i></button>
             </div>
             <div class="wls-modal-body">
                 <input type="hidden" id="fwEditGroupId" value="0">
@@ -187,11 +187,11 @@ $extraStyles = '
     </div>
 
     <!-- Modal 2: Add Inbound Rule -->
-    <div class="wls-modal-backdrop" id="fwRuleModal" onclick="if(event.target===this) closeFwModal('fwRuleModal');">
+    <div class="wls-modal-backdrop" id="fwRuleModal" role="dialog" aria-modal="true" onclick="if(event.target===this) closeFwModal('fwRuleModal');">
         <div class="wls-modal-panel" style="max-width:500px;">
             <div class="wls-modal-head">
                 <h3><i class="fas fa-plus-circle" style="color:var(--wls-accent-text);"></i> <?= $isTr ? 'Gelen Kural Ekle (IN ACCEPT)' : 'Add Inbound Rule (IN ACCEPT)' ?></h3>
-                <button type="button" class="wls-modal-close" onclick="closeFwModal('fwRuleModal')"><i class="fas fa-times"></i></button>
+                <button type="button" class="wls-modal-close" aria-label="<?= $isTr ? 'Kapat' : 'Close' ?>" onclick="closeFwModal('fwRuleModal')"><i class="fas fa-times"></i></button>
             </div>
             <div class="wls-modal-body">
                 <div class="wls-grid-2" style="gap:12px;">
@@ -237,11 +237,11 @@ $extraStyles = '
     </div>
 
     <!-- Modal 3: Quick Protect Server (create-attach) -->
-    <div class="wls-modal-backdrop" id="fwQuickModal" onclick="if(event.target===this) closeFwModal('fwQuickModal');">
+    <div class="wls-modal-backdrop" id="fwQuickModal" role="dialog" aria-modal="true" onclick="if(event.target===this) closeFwModal('fwQuickModal');">
         <div class="wls-modal-panel" style="max-width:460px;">
             <div class="wls-modal-head">
                 <h3><i class="fas fa-bolt" style="color:var(--wls-accent-text);"></i> <?= $isTr ? 'Hızlı Koruma (Grup Oluştur & Bağla)' : 'Quick Protect (Create & Attach)' ?></h3>
-                <button type="button" class="wls-modal-close" onclick="closeFwModal('fwQuickModal')"><i class="fas fa-times"></i></button>
+                <button type="button" class="wls-modal-close" aria-label="<?= $isTr ? 'Kapat' : 'Close' ?>" onclick="closeFwModal('fwQuickModal')"><i class="fas fa-times"></i></button>
             </div>
             <div class="wls-modal-body">
                 <input type="hidden" id="fwQuickWlsSid" value="0">

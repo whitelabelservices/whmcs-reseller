@@ -131,7 +131,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
                 $message = $isTr ? 'Tüm ayarlar güvenle kaydedildi.' : 'All settings saved securely.';
                 $messageType = 'success';
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
                 $message = ($isTr ? 'Hata: ' : 'Error: ') . $e->getMessage();
                 $messageType = 'error';
             }
@@ -364,32 +364,32 @@ $eventLabels = [
                     </div>
 
                     <div class="wls-settings-nav" role="tablist">
-                        <button type="button" class="wls-settings-nav-btn <?= $activeTab === 'orders' ? 'active' : '' ?>" data-tab="orders" onclick="switchSettingsTab('orders')">
+                        <button type="button" role="tab" aria-selected="<?= $activeTab === 'orders' ? 'true' : 'false' ?>" class="wls-settings-nav-btn <?= $activeTab === 'orders' ? 'active' : '' ?>" data-tab="orders" onclick="switchSettingsTab('orders')">
                             <span class="wls-settings-nav-left"><i class="fas fa-shopping-bag"></i><span><?= $isTr ? 'Sipariş & Kurulum' : 'Orders & Provisioning' ?></span></span>
                             <span class="wls-settings-nav-meta wls-tabular"><?= number_format($currentMargin, 0) ?>%</span>
                         </button>
 
-                        <button type="button" class="wls-settings-nav-btn <?= $activeTab === 'finance' ? 'active' : '' ?>" data-tab="finance" onclick="switchSettingsTab('finance')">
+                        <button type="button" role="tab" aria-selected="<?= $activeTab === 'finance' ? 'true' : 'false' ?>" class="wls-settings-nav-btn <?= $activeTab === 'finance' ? 'active' : '' ?>" data-tab="finance" onclick="switchSettingsTab('finance')">
                             <span class="wls-settings-nav-left"><i class="fas fa-coins"></i><span><?= $isTr ? 'Finans & Kur Koruması' : 'Billing & FX Guard' ?></span></span>
                             <span class="wls-settings-nav-meta"><?= $currentAutoRenewOnPaid ? ($isTr ? 'Oto' : 'Auto') : ($isTr ? 'Güvenli' : 'Safe') ?></span>
                         </button>
 
-                        <button type="button" class="wls-settings-nav-btn <?= $activeTab === 'operations' ? 'active' : '' ?>" data-tab="operations" onclick="switchSettingsTab('operations')">
+                        <button type="button" role="tab" aria-selected="<?= $activeTab === 'operations' ? 'true' : 'false' ?>" class="wls-settings-nav-btn <?= $activeTab === 'operations' ? 'active' : '' ?>" data-tab="operations" onclick="switchSettingsTab('operations')">
                             <span class="wls-settings-nav-left"><i class="fas fa-route"></i><span><?= $isTr ? 'Destek & İptal Akışı' : 'Support & Cancellations' ?></span></span>
                             <span class="wls-settings-nav-meta"><?= wls_e(ucfirst($currentCancelForwardMode)) ?></span>
                         </button>
 
-                        <button type="button" class="wls-settings-nav-btn <?= $activeTab === 'permissions' ? 'active' : '' ?>" data-tab="permissions" onclick="switchSettingsTab('permissions')">
+                        <button type="button" role="tab" aria-selected="<?= $activeTab === 'permissions' ? 'true' : 'false' ?>" class="wls-settings-nav-btn <?= $activeTab === 'permissions' ? 'active' : '' ?>" data-tab="permissions" onclick="switchSettingsTab('permissions')">
                             <span class="wls-settings-nav-left"><i class="fas fa-user-shield"></i><span><?= $isTr ? 'Müşteri Yetkileri' : 'Client Permissions' ?></span></span>
                             <span class="wls-settings-nav-meta wls-tabular" id="navPermCount"><?= $enabledPermsCount ?>/<?= $totalPermsCount ?></span>
                         </button>
 
-                        <button type="button" class="wls-settings-nav-btn <?= $activeTab === 'alerts' ? 'active' : '' ?>" data-tab="alerts" onclick="switchSettingsTab('alerts')">
+                        <button type="button" role="tab" aria-selected="<?= $activeTab === 'alerts' ? 'true' : 'false' ?>" class="wls-settings-nav-btn <?= $activeTab === 'alerts' ? 'active' : '' ?>" data-tab="alerts" onclick="switchSettingsTab('alerts')">
                             <span class="wls-settings-nav-left"><i class="fas fa-bell"></i><span><?= $isTr ? 'Anlık Bildirimler' : 'Alert Channels' ?></span></span>
                             <span class="wls-settings-nav-meta" id="navAlertMeta"><?= !empty($notifierCfg['enabled']) ? ($configuredChannels . ' ' . ($isTr ? 'kanal' : 'ch')) : $lblOff ?></span>
                         </button>
 
-                        <button type="button" class="wls-settings-nav-btn <?= $activeTab === 'brand' ? 'active' : '' ?>" data-tab="brand" onclick="switchSettingsTab('brand')">
+                        <button type="button" role="tab" aria-selected="<?= $activeTab === 'brand' ? 'true' : 'false' ?>" class="wls-settings-nav-btn <?= $activeTab === 'brand' ? 'active' : '' ?>" data-tab="brand" onclick="switchSettingsTab('brand')">
                             <span class="wls-settings-nav-left"><i class="fas fa-terminal"></i><span><?= $isTr ? 'Marka & Sistem' : 'Brand & System' ?></span></span>
                             <span class="wls-settings-nav-meta"><?= $currentConsoleCustomDomain !== '' ? 'CNAME' : 'Std' ?></span>
                         </button>
@@ -1095,7 +1095,8 @@ function switchSettingsTab(tab) {
         filterSettingsRows("");
     }
     $(".wls-settings-nav-btn").each(function() {
-        $(this).toggleClass("active", $(this).attr("data-tab") === tab);
+        var isAct = $(this).attr("data-tab") === tab;
+        $(this).toggleClass("active", isAct).attr("aria-selected", isAct ? "true" : "false");
     });
     $(".wls-settings-section").each(function() {
         var match = $(this).attr("data-section") === tab;
@@ -1259,11 +1260,11 @@ function sendNotifierTest() {
     $.post("ajax/banners.php", {action: "test_notifier"}, function(d) {
         $btn.prop("disabled", false);
         if (typeof window.wlsToast === "function") {
-            window.wlsToast((d && d.message) ? d.message : "Done", (d && d.status === "success") ? "success" : "error");
+            window.wlsToast((d && d.message) ? d.message : (<?= $isTr ? '"Tamam"' : '"Done"' ?>), (d && d.status === "success") ? "success" : "error");
         }
     }, "json").fail(function() {
         $btn.prop("disabled", false);
-        if (typeof window.wlsToast === "function") window.wlsToast("Connection error", "error");
+        if (typeof window.wlsToast === "function") window.wlsToast(<?= $isTr ? '"Bağlantı hatası"' : '"Connection error"' ?>, "error");
     });
 }
 

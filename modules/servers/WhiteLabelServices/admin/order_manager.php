@@ -368,11 +368,11 @@ $extraStyles = '
     </main>
 
     <!-- Inspect / Side-by-Side Modal -->
-    <div class="wls-modal-backdrop" id="omInspectModal" onclick="if(event.target===this) closeInspectModal()">
+    <div class="wls-modal-backdrop" id="omInspectModal" role="dialog" aria-modal="true" onclick="if(event.target===this) closeInspectModal()">
         <div class="wls-modal-panel om-modal-wide">
             <div class="wls-modal-head">
                 <h3><i class="fas fa-exchange-alt" style="color:var(--wls-accent-text);"></i> <span id="omInspectTitle"><?= wls_e($t['modal_inspect']) ?></span></h3>
-                <button type="button" class="wls-modal-close" onclick="closeInspectModal()"><i class="fas fa-times"></i></button>
+                <button type="button" class="wls-modal-close" aria-label="<?= $lang === 'tr' ? 'Kapat' : 'Close' ?>" onclick="closeInspectModal()"><i class="fas fa-times"></i></button>
             </div>
             <div class="wls-modal-body" id="omInspectBody" style="max-height:70vh;overflow-y:auto;"></div>
             <div class="wls-modal-foot" id="omInspectFoot"></div>
@@ -380,11 +380,11 @@ $extraStyles = '
     </div>
 
     <!-- Unlink / Detach Confirmation Modal -->
-    <div class="wls-modal-backdrop" id="omUnlinkModal" onclick="if(event.target===this) closeUnlinkModal()">
+    <div class="wls-modal-backdrop" id="omUnlinkModal" role="dialog" aria-modal="true" onclick="if(event.target===this) closeUnlinkModal()">
         <div class="wls-modal-panel">
             <div class="wls-modal-head">
                 <h3><i class="fas fa-unlink" style="color:var(--wls-rose);"></i> <?= wls_e($t['unlink_title']) ?></h3>
-                <button type="button" class="wls-modal-close" onclick="closeUnlinkModal()"><i class="fas fa-times"></i></button>
+                <button type="button" class="wls-modal-close" aria-label="<?= $lang === 'tr' ? 'Kapat' : 'Close' ?>" onclick="closeUnlinkModal()"><i class="fas fa-times"></i></button>
             </div>
             <div class="wls-modal-body">
                 <input type="hidden" id="unlinkWhmcsId" value="">
@@ -401,11 +401,11 @@ $extraStyles = '
     </div>
 
     <!-- Link Modal -->
-    <div class="wls-modal-backdrop" id="omLinkModal" onclick="if(event.target===this) closeLinkModal()">
+    <div class="wls-modal-backdrop" id="omLinkModal" role="dialog" aria-modal="true" onclick="if(event.target===this) closeLinkModal()">
         <div class="wls-modal-panel">
             <div class="wls-modal-head">
                 <h3><i class="fas fa-link" style="color:var(--wls-accent-text);"></i> <?= wls_e($t['modal_link']) ?></h3>
-                <button type="button" class="wls-modal-close" onclick="closeLinkModal()"><i class="fas fa-times"></i></button>
+                <button type="button" class="wls-modal-close" aria-label="<?= $lang === 'tr' ? 'Kapat' : 'Close' ?>" onclick="closeLinkModal()"><i class="fas fa-times"></i></button>
             </div>
             <div class="wls-modal-body">
                 <input type="hidden" id="linkWhmcsId" value="">
@@ -431,11 +431,11 @@ $extraStyles = '
     </div>
 
     <!-- Import Orphan WLS Service Modal -->
-    <div class="wls-modal-backdrop" id="omImportOrphanModal" onclick="if(event.target===this) closeImportOrphanModal()">
+    <div class="wls-modal-backdrop" id="omImportOrphanModal" role="dialog" aria-modal="true" onclick="if(event.target===this) closeImportOrphanModal()">
         <div class="wls-modal-panel">
             <div class="wls-modal-head">
                 <h3><i class="fas fa-file-import" style="color:var(--wls-emerald);"></i> <?= wls_e($t['import_modal_title']) ?></h3>
-                <button type="button" class="wls-modal-close" onclick="closeImportOrphanModal()"><i class="fas fa-times"></i></button>
+                <button type="button" class="wls-modal-close" aria-label="<?= $lang === 'tr' ? 'Kapat' : 'Close' ?>" onclick="closeImportOrphanModal()"><i class="fas fa-times"></i></button>
             </div>
             <div class="wls-modal-body">
                 <input type="hidden" id="importOrphanWlsId" value="">
@@ -486,14 +486,14 @@ $extraStyles = '
     </div>
 
     <!-- Live VM Performance Telemetry Modal -->
-    <div class="wls-modal-backdrop" id="omMetricsModal" onclick="if(event.target===this) closeMetricsModal()">
+    <div class="wls-modal-backdrop" id="omMetricsModal" role="dialog" aria-modal="true" onclick="if(event.target===this) closeMetricsModal()">
         <div class="wls-modal-panel" style="max-width:1080px;">
             <div class="wls-modal-head">
                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
                     <h3><i class="fas fa-chart-area" style="color:var(--wls-accent-text);"></i> <span id="omMetricsTitle"><?= wls_e($t['metrics_title']) ?></span></h3>
                     <span class="wls-badge wls-badge-info wls-tabular" id="omMetricsNodeBadge" style="display:none;"></span>
                 </div>
-                <button type="button" class="wls-modal-close" onclick="closeMetricsModal()"><i class="fas fa-times"></i></button>
+                <button type="button" class="wls-modal-close" aria-label="<?= $lang === 'tr' ? 'Kapat' : 'Close' ?>" onclick="closeMetricsModal()"><i class="fas fa-times"></i></button>
             </div>
             <div class="wls-modal-body" style="max-height:78vh;overflow-y:auto;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
@@ -527,7 +527,7 @@ $extraStyles = '
     </div>
 
     <!-- Admin VM Snapshot Manager Modal -->
-    <div class="wls-modal-backdrop" id="omSnapModal" onclick="if(event.target===this) closeSnapModal()">
+    <div class="wls-modal-backdrop" id="omSnapModal" role="dialog" aria-modal="true" onclick="if(event.target===this) closeSnapModal()">
         <div class="wls-modal-panel om-modal-wide">
             <div class="wls-modal-head">
                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -535,7 +535,7 @@ $extraStyles = '
                     <span class="wls-badge wls-badge-neutral wls-tabular" id="omSnapQuotaBadge" style="display:none;"></span>
                     <span class="wls-badge wls-badge-neutral" id="omSnapPermBadge" style="display:none;"></span>
                 </div>
-                <button type="button" class="wls-modal-close" onclick="closeSnapModal()"><i class="fas fa-times"></i></button>
+                <button type="button" class="wls-modal-close" aria-label="<?= $lang === 'tr' ? 'Kapat' : 'Close' ?>" onclick="closeSnapModal()"><i class="fas fa-times"></i></button>
             </div>
             <div class="wls-modal-body" style="max-height:74vh;overflow-y:auto;">
                 <div id="omSnapPermAlert" class="wls-alert wls-alert-warning" style="display:none;margin-bottom:14px;">
@@ -580,7 +580,7 @@ $extraStyles = '
     </div>
 
     <!-- Admin VM Backup Manager Modal -->
-    <div class="wls-modal-backdrop" id="omBackupModal" onclick="if(event.target===this) closeBackupModal()">
+    <div class="wls-modal-backdrop" id="omBackupModal" role="dialog" aria-modal="true" onclick="if(event.target===this) closeBackupModal()">
         <div class="wls-modal-panel om-modal-wide">
             <div class="wls-modal-head">
                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -588,7 +588,7 @@ $extraStyles = '
                     <span class="wls-badge wls-badge-neutral wls-tabular" id="omBkpQuotaBadge" style="display:none;"></span>
                     <span class="wls-badge wls-badge-neutral" id="omBkpPermBadge" style="display:none;"></span>
                 </div>
-                <button type="button" class="wls-modal-close" onclick="closeBackupModal()"><i class="fas fa-times"></i></button>
+                <button type="button" class="wls-modal-close" aria-label="<?= $lang === 'tr' ? 'Kapat' : 'Close' ?>" onclick="closeBackupModal()"><i class="fas fa-times"></i></button>
             </div>
             <div class="wls-modal-body" style="max-height:74vh;overflow-y:auto;">
                 <div id="omBkpPermAlert" class="wls-alert wls-alert-warning" style="display:none;margin-bottom:14px;">
@@ -933,7 +933,7 @@ function openInspectModal(sid) {
 
     var foot = '';
     if (it.links.whmcs_service) {
-        foot += '<a href="' + wlsEsc(it.links.whmcs_service) + '" target="_blank" class="wls-btn wls-btn-secondary"><i class="fas fa-external-link-alt"></i> ' + wlsEsc(omLang.open_whmcs) + '</a>';
+        foot += '<a href="' + wlsEsc(it.links.whmcs_service) + '" target="_blank" rel="noopener noreferrer" class="wls-btn wls-btn-secondary"><i class="fas fa-external-link-alt"></i> ' + wlsEsc(omLang.open_whmcs) + '</a>';
     }
     if (it.wls.service_id) {
         foot += '<button type="button" class="wls-btn wls-btn-danger" onclick="closeInspectModal(); openUnlinkModal(' + it.service_id + ');"><i class="fas fa-unlink"></i> ' + wlsEsc(omLang.unlink) + '</button>';
@@ -1002,7 +1002,7 @@ function submitLinkService() {
         }
     }, 'json').fail(function() {
         $btn.prop('disabled', false);
-        if (window.wlsToast) wlsToast('Connection error', 'error');
+        if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'Bağlantı hatası'" : "'Connection error'" ?>, 'error');
     });
 }
 
@@ -1035,7 +1035,7 @@ function confirmUnlinkService() {
         }
     }, 'json').fail(function() {
         $btn.prop('disabled', false);
-        if (window.wlsToast) wlsToast('Connection error', 'error');
+        if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'Bağlantı hatası'" : "'Connection error'" ?>, 'error');
     });
 }
 
@@ -1058,7 +1058,7 @@ function runOmAction(action, sid, btnEl) {
         }
     }, 'json').fail(function() {
         if ($b) $b.prop('disabled', false);
-        if (window.wlsToast) wlsToast('Connection error', 'error');
+        if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'Bağlantı hatası'" : "'Connection error'" ?>, 'error');
     });
 }
 
@@ -1116,7 +1116,7 @@ function runBulkOmAction(action, btnEl) {
         }
     }, 'json').fail(function() {
         $b.prop('disabled', false).html(orig);
-        if (window.wlsToast) wlsToast('Connection error', 'error');
+        if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'Bağlantı hatası'" : "'Connection error'" ?>, 'error');
     });
 }
 
@@ -1148,7 +1148,7 @@ function syncServiceCycle(sid, btnEl) {
         }
     }, 'json').fail(function() {
         $b.prop('disabled', false);
-        if (window.wlsToast) wlsToast('Connection error', 'error');
+        if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'Bağlantı hatası'" : "'Connection error'" ?>, 'error');
     });
 }
 
@@ -1165,7 +1165,7 @@ function populateImportTargets(cb) {
             if (window.wlsToast) wlsToast((res && res.message) || 'Failed to load clients/products', 'error');
         }
     }, 'json').fail(function() {
-        if (window.wlsToast) wlsToast('Connection error', 'error');
+        if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'Bağlantı hatası'" : "'Connection error'" ?>, 'error');
     });
 }
 
@@ -1229,7 +1229,7 @@ function submitImportOrphan() {
         }
     }, 'json').fail(function() {
         $btn.prop('disabled', false);
-        if (window.wlsToast) wlsToast('Connection error', 'error');
+        if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'Bağlantı hatası'" : "'Connection error'" ?>, 'error');
     });
 }
 
@@ -1247,7 +1247,7 @@ function cancelOrphanService(wlsId, btnEl) {
         }
     }, 'json').fail(function() {
         $b.prop('disabled', false);
-        if (window.wlsToast) wlsToast('Connection error', 'error');
+        if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'Bağlantı hatası'" : "'Connection error'" ?>, 'error');
     });
 }
 
@@ -1465,7 +1465,7 @@ function submitOmCreateSnap() {
         }
     }, 'json').fail(function() {
         $b.prop('disabled', false);
-        if (window.wlsToast) wlsToast('Connection error', 'error');
+        if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'Bağlantı hatası'" : "'Connection error'" ?>, 'error');
     });
 }
 
@@ -1477,10 +1477,10 @@ function runOmSnapAction(act, snapName) {
             if (window.wlsToast) wlsToast(res.message || 'Started', 'success');
             pollOmSnapTask((res.data && res.data.task_id) || '');
         } else {
-            if (window.wlsToast) wlsToast((res && res.message) || 'Action failed', 'error');
+            if (window.wlsToast) wlsToast((res && res.message) || (<?= $lang === 'tr' ? "'İşlem başarısız'" : "'Action failed'" ?>), 'error');
         }
     }, 'json').fail(function() {
-        if (window.wlsToast) wlsToast('Connection error', 'error');
+        if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'Bağlantı hatası'" : "'Connection error'" ?>, 'error');
     });
 }
 
@@ -1614,10 +1614,10 @@ function runOmBackupAction(act, bkpId, label) {
             if (res.data && res.data.done) loadOmBackups(true);
             else pollOmBackupTask((res.data && res.data.task_id) || '');
         } else {
-            if (window.wlsToast) wlsToast((res && res.message) || 'Action failed', 'error');
+            if (window.wlsToast) wlsToast((res && res.message) || (<?= $lang === 'tr' ? "'İşlem başarısız'" : "'Action failed'" ?>), 'error');
         }
     }, 'json').fail(function() {
-        if (window.wlsToast) wlsToast('Connection error', 'error');
+        if (window.wlsToast) wlsToast(<?= $lang === 'tr' ? "'Bağlantı hatası'" : "'Connection error'" ?>, 'error');
     });
 }
 

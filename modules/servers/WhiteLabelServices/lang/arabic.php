@@ -342,4 +342,12 @@ return [
     'console_scale_native' => '1:1',
     'console_fullscreen' => 'ملء الشاشة',
     'console_conn_lost' => 'تم إغلاق اتصال وحدة التحكم. انقر على إعادة الاتصال لبدء جلسة جديدة.',
+    'close' => 'إغلاق',
+    'retry' => 'إعادة المحاولة',
+    'toggle_theme' => 'تبديل المظهر',
+    'server_sections' => 'أقسام الخادم',
+    'toggle_sidebar' => 'إظهار/إخفاء القائمة',
+    'console_unavailable_title' => 'وحدة التحكم غير متوفرة مؤقتًا',
+    'console_unavailable_msg' => 'تعذر فتح وحدة التحكم الآن. يرجى المحاولة مرة أخرى بعد قليل أو التواصل مع الدعم الفني.',
+    'console_tunnel_unavailable_msg' => 'تعذر إنشاء جلسة وحدة تحكم آمنة الآن. يرجى إعادة المحاولة خلال ثوانٍ.',
 ];

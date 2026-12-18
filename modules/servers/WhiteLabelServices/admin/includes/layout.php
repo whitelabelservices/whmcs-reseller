@@ -217,7 +217,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
                     <span class="wls-logo-sub"><?= $e($t['reseller_sub']) ?> v<?= $e($modVer) ?></span>
                 </div>
             </a>
-            <button type="button" class="wls-sidebar-close" onclick="toggleMobileMenu()" aria-label="Close">
+            <button type="button" class="wls-sidebar-close" onclick="toggleMobileMenu()" aria-label="<?= $lang === 'tr' ? 'Menüyü Kapat' : 'Close Menu' ?>">
                 <i class="fas fa-times"></i>
             </button>
         </div>
@@ -266,10 +266,10 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
 
     <header class="wls-topbar">
         <div class="wls-topbar-left">
-            <button type="button" class="wls-mobile-toggle" onclick="toggleMobileMenu()" aria-label="Menu">
+            <button type="button" class="wls-mobile-toggle" onclick="toggleMobileMenu()" aria-label="<?= $lang === 'tr' ? 'Menü' : 'Menu' ?>">
                 <i class="fas fa-bars"></i>
             </button>
-            <button type="button" class="wls-cmd-trigger" onclick="wlsOpenCmd()" aria-label="Quick Jump">
+            <button type="button" class="wls-cmd-trigger" onclick="wlsOpenCmd()" aria-label="<?= $lang === 'tr' ? 'Hızlı Arama' : 'Quick Jump' ?>">
                 <span style="display:inline-flex;align-items:center;gap:8px;">
                     <i class="fas fa-search"></i>
                     <span class="wls-cmd-text"><?= $e($t['cmd_placeholder']) ?></span>

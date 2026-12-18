@@ -94,11 +94,21 @@ try {
     $lowBalanceAlert = $balanceFetched && ($lowBalanceThreshold > 0) && ($creditRaw < $lowBalanceThreshold);
 
     try {
-        $servicesData = wls_api_call($apiBaseUrl . '/api/service', $token);
-        if (isset($servicesData['services']) && is_array($servicesData['services'])) {
-            foreach ($servicesData['services'] as $svc) {
+        $seenSids = [];
+        for ($pg = 1; $pg <= 15; $pg++) {
+            $servicesData = wls_api_call($apiBaseUrl . '/api/service' . ($pg > 1 ? ('?page=' . $pg) : ''), $token);
+            $batch = (isset($servicesData['services']) && is_array($servicesData['services'])) ? $servicesData['services'] : [];
+            if (empty($batch)) break;
+            $added = 0;
+            foreach ($batch as $svc) {
+                $sidKey = (string) ($svc['id'] ?? '');
+                if ($sidKey !== '' && isset($seenSids[$sidKey])) continue;
+                if ($sidKey !== '') $seenSids[$sidKey] = true;
+                $added++;
                 if (isset($svc['status']) && $svc['status'] == 'Active') $wlsActive++;
             }
+            $tp = (int) ($servicesData['total_pages'] ?? $servicesData['pages'] ?? 0);
+            if ($added === 0 || ($tp > 0 && $pg >= $tp)) break;
         }
     } catch (Throwable $e) {
     }
@@ -143,6 +153,9 @@ function wls_api_call($url, $token) {
     ], 'admin_stats');
     curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
     curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+    if (defined('CURLPROTO_HTTPS')) { curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS); }
+
     curl_setopt($ch, CURLOPT_TIMEOUT, 30);
     curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
 

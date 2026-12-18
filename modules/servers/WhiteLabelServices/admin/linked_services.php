@@ -60,7 +60,7 @@ try {
         $rawRows = $q->get();
         $rows = is_array($rawRows) ? $rawRows : (is_object($rawRows) && method_exists($rawRows, 'all') ? $rawRows->all() : []);
     }
-} catch (Exception $e) {
+} catch (Throwable $e) {
     $rows = [];
 }
 
@@ -151,7 +151,7 @@ $t = [
                         <tr data-sid="<?= $sid ?>">
                             <td class="wls-tabular">
                                 <?php if ($serviceLink): ?>
-                                    <a href="<?= wls_e($serviceLink) ?>" target="_blank" rel="noopener" style="font-weight:600;">#<?= $sid ?></a>
+                                    <a href="<?= wls_e($serviceLink) ?>" target="_blank" rel="noopener noreferrer" style="font-weight:600;">#<?= $sid ?></a>
                                 <?php else: ?>
                                     <strong>#<?= $sid ?></strong>
                                 <?php endif; ?>

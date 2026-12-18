@@ -43,7 +43,7 @@ add_hook('ProductDelete', 1, function ($vars) {
                 }
             }
         }
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
         if (function_exists('WLS_debugLog')) {
             WLS_debugLog('Error in ProductDelete hook: ' . $e->getMessage());
         }
@@ -181,7 +181,7 @@ add_hook('ShoppingCartValidateCheckout', 1, function ($vars) {
             }
         }
         return [];
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
         if (function_exists('WLS_debugLog')) {
             WLS_debugLog('Checkout Validation Hook Error: ' . $e->getMessage());
         }
@@ -216,7 +216,7 @@ add_hook('ShoppingCartValidateProductUpdate', 1, function ($vars) {
             }
         }
         return [];
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
         if (function_exists('WLS_debugLog')) {
             WLS_debugLog('Product Update Hook Error: ' . $e->getMessage());
         }

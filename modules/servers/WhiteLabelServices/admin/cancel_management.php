@@ -210,7 +210,7 @@ $t = [
                         ?>
                         <tr>
                             <td class="wls-tabular">#<?= (int) ($r->id ?? 0) ?></td>
-                            <td class="wls-tabular"><?php if ($sid): ?><?php if ($serviceLink): ?><a href="<?= wls_e($serviceLink) ?>" target="_blank" style="font-weight:600;">#<?= $sid ?></a><?php else: ?>#<?= $sid ?><?php endif; ?><?php else: ?>—<?php endif; ?></td>
+                            <td class="wls-tabular"><?php if ($sid): ?><?php if ($serviceLink): ?><a href="<?= wls_e($serviceLink) ?>" target="_blank" rel="noopener noreferrer" style="font-weight:600;">#<?= $sid ?></a><?php else: ?>#<?= $sid ?><?php endif; ?><?php else: ?>—<?php endif; ?></td>
                             <td class="wls-tabular"><code>#<?= (int) ($r->wls_service_id ?? 0) ?></code></td>
                             <td><span class="wls-badge <?= !empty($r->immediate) ? 'wls-badge-danger' : 'wls-badge-neutral' ?>"><?= !empty($r->immediate) ? wls_e($t['immediate']) : wls_e($t['end_of_period']) ?></span></td>
                             <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="<?= wls_e($reason) ?>"><?= wls_e($reason ?: '—') ?></td>

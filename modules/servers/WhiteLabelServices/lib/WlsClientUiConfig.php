@@ -346,9 +346,9 @@ class WlsClientUiConfig {
         $cardPad = $c['density'] === 'compact' ? '15px' : '22px';
         $gap = $c['density'] === 'compact' ? '12px' : '18px';
 
-        // Secondary muted text derived safely from text/surface contrast (WCAG AA >= 4.5:1)
-        $text2 = $isDarkCustom ? '#a8b3cf' : '#475569';
-        $textMuted = $isDarkCustom ? '#94a3b8' : '#64748b';
+        // Secondary muted text derived safely from text/surface contrast (WCAG AA >= 4.5:1 even on surface-2)
+        $text2 = $isDarkCustom ? '#a8b3cf' : '#334155';
+        $textMuted = $isDarkCustom ? '#94a3b8' : '#475569';
         $surface2 = $isDarkCustom ? '#181f30' : '#f1f5f9';
         $surface3 = $isDarkCustom ? '#202940' : '#e7edf6';
 
@@ -357,14 +357,27 @@ class WlsClientUiConfig {
         $accentDark = ($primaryLum < 0.08)
             ? self::lightenHex($colors['primary'], 0.55)
             : (($primaryLum < 0.16) ? self::lightenHex($colors['primary'], 0.08) : $colors['primary']);
+        $secLum = self::relativeLuminance($colors['secondary']);
+        $accent2Dark = ($secLum < 0.08)
+            ? self::lightenHex($colors['secondary'], 0.48)
+            : (($secLum < 0.16) ? self::lightenHex($colors['secondary'], 0.10) : $colors['secondary']);
+        // Keep dark gradient endpoints on the same contrast polarity as accentDark
+        $cDarkWhite = self::contrastRatio($accentDark, '#ffffff');
+        $cDarkDark = self::contrastRatio($accentDark, '#0f172a');
+        $onAccentDark = ($cDarkWhite >= 4.5 || $cDarkWhite >= $cDarkDark) ? '#ffffff' : '#0f172a';
+        if (self::contrastRatio($accent2Dark, $onAccentDark) < 4.5) {
+            $accent2Dark = $accentDark;
+        }
         $accentDarkRgb = self::hexToRgbTuple($accentDark);
         $accentTextDark = self::lightenHex($colors['primary'], $primaryLum < 0.08 ? 0.62 : 0.42);
         $accentLight = $colors['primary'];
+        $accent2Light = $colors['secondary'];
         $accentTextLight = $colors['primary'];
-        if (self::contrastRatio($accentTextLight, '#ffffff') < 4.5) {
-            foreach ([0.15, 0.28, 0.42, 0.55, 0.68] as $r) {
+        // Require >= 5.3:1 on #ffffff so accent text stays >= 4.5:1 over 10% tinted --wls-ca-accent-soft surfaces
+        if (self::contrastRatio($accentTextLight, '#ffffff') < 5.3) {
+            foreach ([0.15, 0.25, 0.36, 0.48, 0.60, 0.72] as $r) {
                 $cand = self::darkenHex($colors['primary'], $r);
-                if (self::contrastRatio($cand, '#ffffff') >= 4.5) {
+                if (self::contrastRatio($cand, '#ffffff') >= 5.3) {
                     $accentTextLight = $cand;
                     break;
                 }
@@ -374,18 +387,17 @@ class WlsClientUiConfig {
         $cLightWhite = self::contrastRatio($accentLight, '#ffffff');
         $cLightDark = self::contrastRatio($accentLight, '#0f172a');
         $onAccentLight = ($cLightWhite >= 4.5 || $cLightWhite >= $cLightDark) ? '#ffffff' : '#0f172a';
-        $cDarkWhite = self::contrastRatio($accentDark, '#ffffff');
-        $cDarkDark = self::contrastRatio($accentDark, '#0f172a');
-        $onAccentDark = ($cDarkWhite >= 4.5 || $cDarkWhite >= $cDarkDark) ? '#ffffff' : '#0f172a';
         $onAccent = $isDarkCustom ? $onAccentDark : $onAccentLight;
 
         return [
             '--wls-ca-accent' => $colors['primary'],
             '--wls-ca-accent-2' => $colors['secondary'],
             '--wls-ca-accent-light' => $accentLight,
+            '--wls-ca-accent-2-light' => $accent2Light,
             '--wls-ca-accent-text-light' => $accentTextLight,
             '--wls-ca-on-accent-light' => $onAccentLight,
             '--wls-ca-accent-dark' => $accentDark,
+            '--wls-ca-accent-2-dark' => $accent2Dark,
             '--wls-ca-accent-dark-rgb' => $accentDarkRgb,
             '--wls-ca-accent-text-dark' => $accentTextDark,
             '--wls-ca-on-accent-dark' => $onAccentDark,

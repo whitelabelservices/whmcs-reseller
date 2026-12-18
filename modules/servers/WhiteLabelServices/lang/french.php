@@ -342,4 +342,12 @@ return [
     'console_scale_native' => '1:1',
     'console_fullscreen' => 'Plein écran',
     'console_conn_lost' => 'Connexion console fermée. Cliquez sur Reconnecter pour démarrer une nouvelle session.',
+    'close' => 'Fermer',
+    'retry' => 'Réessayer',
+    'toggle_theme' => 'Changer de thème',
+    'server_sections' => 'Sections du serveur',
+    'toggle_sidebar' => 'Afficher/Masquer le menu',
+    'console_unavailable_title' => 'Console temporairement indisponible',
+    'console_unavailable_msg' => 'Impossible d\'ouvrir la console pour le moment. Veuillez réessayer dans un instant ou contacter le support.',
+    'console_tunnel_unavailable_msg' => 'Impossible d\'établir une session console sécurisée pour le moment. Veuillez réessayer dans quelques secondes.',
 ];

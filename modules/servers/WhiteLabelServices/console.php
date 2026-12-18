@@ -58,6 +58,11 @@ try {
     while (ob_get_level()) {
         ob_end_clean();
     }
+    header('Cache-Control: no-store, no-cache, must-revalidate, private');
+    header('Referrer-Policy: no-referrer');
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: SAMEORIGIN');
+    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'");
     header('Content-Type: text/html; charset=utf-8');
     if (http_response_code() === 200) {
         http_response_code(403);

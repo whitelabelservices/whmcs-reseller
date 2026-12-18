@@ -78,6 +78,7 @@ class WlsClusterConsole {
             'content_type' => 'application/x-www-form-urlencoded',
             'cookie' => $pveTicket,
             'csrf' => $pveCsrf,
+            'resolve_ip' => (string) ($session['pinned_ip'] ?? ''),
             'timeout' => 12,
             'connect_timeout' => 5,
         ]);
@@ -107,6 +108,10 @@ class WlsClusterConsole {
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        if (defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
         curl_setopt($ch, CURLOPT_TIMEOUT, 10);
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
         WlsTelemetry::applyCurlHeaders($ch, [
@@ -187,6 +192,10 @@ class WlsClusterConsole {
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        if (defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
         curl_setopt($ch, CURLOPT_TIMEOUT, 6);
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 4);
         WlsTelemetry::applyCurlHeaders($ch, ['Accept: application/json'], 'clusters_registry');
@@ -225,6 +234,10 @@ class WlsClusterConsole {
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        if (defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
         curl_setopt($ch, CURLOPT_TIMEOUT, 5);
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
         WlsTelemetry::applyCurlHeaders($ch, [
@@ -513,6 +526,8 @@ class WlsClusterConsole {
 
         $lastError = 'Could not authenticate to any Proxmox console cluster';
         $matchedCluster = null;
+        $matchedPort = 443;
+        $matchedPinnedIp = '';
         $ticket = null;
         $csrf = '';
         $node = null;
@@ -612,6 +627,7 @@ class WlsClusterConsole {
                 $resources = WhiteLabelServices_pveApiRequest($apiHost, $apiPort, 'GET', '/api2/json/cluster/resources?type=vm', [
                     'cookie' => $candidateTicket,
                     'csrf' => $candidateCsrf,
+                    'resolve_ip' => $pinnedIp,
                     'timeout' => 8,
                     'connect_timeout' => 4,
                 ]);
@@ -635,6 +651,8 @@ class WlsClusterConsole {
 
                 if ($foundNode !== null && $foundNode !== '') {
                     $matchedCluster = $cluster;
+                    $matchedPort = $apiPort;
+                    $matchedPinnedIp = (string) ($pinnedIp ?? '');
                     $ticket = $candidateTicket;
                     $csrf = $candidateCsrf;
                     $node = $foundNode;
@@ -663,8 +681,8 @@ class WlsClusterConsole {
         } catch (Throwable $e) {
         }
 
-        $apiHost = trim((string) $matchedCluster['api_host']);
-        $apiPort = (int) ($matchedCluster['api_port'] ?? 443);
+        $apiHost = strtolower(trim((string) $matchedCluster['api_host']));
+        $apiPort = in_array((int) $matchedPort, [443, 8006], true) ? (int) $matchedPort : 443;
         // Never emit ticket-bearing redirect URLs to end-user browsers
         $redirectUrl = '';
 
@@ -677,6 +695,7 @@ class WlsClusterConsole {
             'cluster_name' => (string) ($matchedCluster['name'] ?? ''),
             'pve_host' => $apiHost,
             'pve_port' => $apiPort,
+            'pinned_ip' => $matchedPinnedIp,
             'node' => $node,
             'vmid' => $vmid,
             'vm_type' => $vmType,
