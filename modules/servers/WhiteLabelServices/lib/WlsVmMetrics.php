@@ -161,7 +161,9 @@ class WlsVmMetrics {
             self::storeCachedPveSession($serviceId, $sess);
             $pair = self::queryPvePair($sess, $tf, $cfClean);
             if (!$pair['ok']) {
-                self::clearCachedPveSession($serviceId);
+                if (in_array((int) ($pair['http_code'] ?? 0), [401, 404, 500], true)) {
+                    self::clearCachedPveSession($serviceId);
+                }
                 return [
                     'ok' => false,
                     'error' => $includeAdminMeta

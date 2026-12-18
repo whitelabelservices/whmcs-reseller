@@ -506,12 +506,12 @@
         }
 
         var palette = resolvePalette(theme);
-        var netInColor = palette.dark ? '#38bdf8' : '#0284c7';
-        var netOutColor = palette.dark ? '#f59e0b' : '#d97706';
+        var netInColor = palette.dark ? '#38bdf8' : '#0369a1';
+        var netOutColor = palette.dark ? '#f59e0b' : '#b45309';
         var cpuBaseColor = palette.dark ? '#6366f1' : '#4f46e5';
-        var memBaseColor = palette.dark ? '#10b981' : '#059669';
-        var diskReadColor = palette.dark ? '#8b5cf6' : '#7c3aed';
-        var diskWriteColor = palette.dark ? '#f43f5e' : '#e11d48';
+        var memBaseColor = palette.dark ? '#10b981' : '#047857';
+        var diskReadColor = palette.dark ? '#8b5cf6' : '#6d28d9';
+        var diskWriteColor = palette.dark ? '#f43f5e' : '#be123c';
         var readShort = labels.readShort || (L.read ? L.read.charAt(0).toUpperCase() : 'R');
         var writeShort = labels.writeShort || (L.write ? L.write.charAt(0).toUpperCase() : 'W');
         var netModeLabel = (String(data.cf || 'AVERAGE').toUpperCase() === 'MAX') ? L.peak : L.current;

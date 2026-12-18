@@ -129,6 +129,49 @@ class WlsNotifier {
         return true;
     }
 
+    public static function isPublicRoutableIp($ip) {
+        $ip = trim((string) $ip, " \t\n\r\0\x0B[]");
+        if ($ip === '' || !filter_var($ip, FILTER_VALIDATE_IP)) {
+            return false;
+        }
+        $bin = @inet_pton($ip);
+        if ($bin === false) {
+            return false;
+        }
+        $len = strlen($bin);
+        if ($len === 4) {
+            if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                return false;
+            }
+            $u = unpack('N', $bin);
+            $long = $u ? (int) $u[1] : 0;
+            // Block CGNAT 100.64.0.0/10, 0.0.0.0/8, 127.0.0.0/8, 169.254.0.0/16, 198.18.0.0/15, 224.0.0.0/3
+            if (($long & 0xFFC00000) === 0x64400000) return false;
+            if (($long & 0xFF000000) === 0x00000000) return false;
+            if (($long & 0xFF000000) === 0x7F000000) return false;
+            if (($long & 0xFFFF0000) === 0xA9FE0000) return false;
+            if (($long & 0xFFFE0000) === 0xC6120000) return false;
+            if (($long & 0xE0000000) === 0xE0000000) return false;
+            return true;
+        }
+        if ($len === 16) {
+            // Unconditionally reject IPv4-mapped (::ffff:0:0/96), IPv4-compatible (::/96), and NAT64 (64:ff9b::/96)
+            $prefix12 = substr($bin, 0, 12);
+            if ($prefix12 === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff") return false;
+            if ($prefix12 === "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00") return false;
+            if ($prefix12 === "\x00\x64\xff\x9b\x00\x00\x00\x00\x00\x00\x00\x00") return false;
+            // Reject ULA fc00::/7, link-local fe80::/10, multicast ff00::/8, docs 2001:db8::/32
+            $b0 = ord($bin[0]);
+            $b1 = ord($bin[1]);
+            if (($b0 & 0xFE) === 0xFC) return false;
+            if ($b0 === 0xFE && ($b1 & 0xC0) === 0x80) return false;
+            if ($b0 === 0xFF) return false;
+            if (substr($bin, 0, 4) === "\x20\x01\x0d\xb8") return false;
+            return (bool) filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+        }
+        return false;
+    }
+
     public static function isSafeWebhookUrl($url) {
         $url = trim((string) $url);
         if ($url === '' || !filter_var($url, FILTER_VALIDATE_URL)) {
@@ -150,17 +193,7 @@ class WlsNotifier {
             return false;
         }
         if (filter_var($host, FILTER_VALIDATE_IP)) {
-            if (!filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-                return false;
-            }
-            if (stripos($host, '::ffff:') === 0) {
-                return false;
-            }
-            $long = ip2long($host);
-            if ($long !== false && (($long & 0xFFC00000) === 0x64400000)) {
-                return false;
-            }
-            return true;
+            return self::isPublicRoutableIp($host);
         }
         return true;
     }
@@ -310,7 +343,7 @@ class WlsNotifier {
         }
         $pinnedIp = null;
         foreach ($resolvedIps as $ip) {
-            if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            if (!self::isPublicRoutableIp($ip)) {
                 return false;
             }
             if ($pinnedIp === null && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {

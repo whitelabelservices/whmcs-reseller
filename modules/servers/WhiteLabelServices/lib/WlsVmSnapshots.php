@@ -288,7 +288,7 @@ class WlsVmSnapshots {
                             if ($optType === 4) {
                                 // Quantity slider
                                 $q = max(0, (int) ($row->qty ?? 0));
-                                if ($isAdditional || (int) ($row->qtyminimum ?? 0) === 0) {
+                                if ($isAdditional) {
                                     $whmcsExtra += $q;
                                 } else {
                                     $whmcsExplicitTotal = max($whmcsExplicitTotal, $q);
@@ -717,6 +717,15 @@ class WlsVmSnapshots {
             if (empty($state['ok'])) {
                 return ['ok' => false, 'error' => (string) ($state['error'] ?? 'Hypervisor unavailable')];
             }
+            if (empty($state['permissions']['checked'])) {
+                return [
+                    'ok' => false,
+                    'code' => 'transient_error',
+                    'error' => $isAdmin
+                        ? 'Could not verify Proxmox permissions right now (transient hypervisor error). Please retry.'
+                        : 'Unable to verify server permissions right now. Please try again in a moment.',
+                ];
+            }
             if (empty($state['permissions']['can_rollback'])) {
                 return [
                     'ok' => false,
@@ -798,6 +807,15 @@ class WlsVmSnapshots {
             $state = self::listSnapshots($params, $isAdmin, false);
             if (empty($state['ok'])) {
                 return ['ok' => false, 'error' => (string) ($state['error'] ?? 'Hypervisor unavailable')];
+            }
+            if (empty($state['permissions']['checked'])) {
+                return [
+                    'ok' => false,
+                    'code' => 'transient_error',
+                    'error' => $isAdmin
+                        ? 'Could not verify Proxmox permissions right now (transient hypervisor error). Please retry.'
+                        : 'Unable to verify server permissions right now. Please try again in a moment.',
+                ];
             }
             if (empty($state['permissions']['can_delete'])) {
                 return [
@@ -882,6 +900,24 @@ class WlsVmSnapshots {
             'connect_timeout' => 4,
         ]);
 
+        // Refresh PVE ticket transparently on 401 expiry during long snapshot ops
+        if (empty($resp['ok']) && (int) ($resp['http_code'] ?? 0) === 401 && function_exists('WhiteLabelServices_getPveSessionForService')) {
+            if (function_exists('WhiteLabelServices_clearPveSessionCache')) {
+                WhiteLabelServices_clearPveSessionCache((int) $serviceId);
+            }
+            $fresh = WhiteLabelServices_getPveSessionForService(['serviceid' => (int) $serviceId], true);
+            if (!empty($fresh['ok']) && !empty($fresh['pve_ticket'])) {
+                $_SESSION['wls_snap_tasks'][$taskId]['pve_ticket'] = (string) $fresh['pve_ticket'];
+                $_SESSION['wls_snap_tasks'][$taskId]['pve_csrf'] = (string) ($fresh['pve_csrf'] ?? '');
+                $resp = WhiteLabelServices_pveApiRequest($meta['pve_host'], (int) $meta['pve_port'], 'GET', $path, [
+                    'cookie' => (string) $fresh['pve_ticket'],
+                    'csrf' => (string) ($fresh['pve_csrf'] ?? ''),
+                    'timeout' => 8,
+                    'connect_timeout' => 4,
+                ]);
+            }
+        }
+
         if (empty($resp['ok']) || !is_array($resp['body']['data'] ?? null)) {
             $fails = (int) ($_SESSION['wls_snap_tasks'][$taskId]['poll_fails'] ?? 0) + 1;
             $_SESSION['wls_snap_tasks'][$taskId]['poll_fails'] = $fails;
@@ -901,9 +937,9 @@ class WlsVmSnapshots {
 
         $d = $resp['body']['data'];
         $status = strtolower((string) ($d['status'] ?? 'running'));
-        $exitStatus = (string) ($d['exitstatus'] ?? '');
+        $exitStatus = trim((string) ($d['exitstatus'] ?? ''));
         $done = ($status === 'stopped');
-        $succeeded = $done && ($exitStatus === 'OK' || $exitStatus === '');
+        $succeeded = $done && ($exitStatus === 'OK');
 
         if ($done) {
             unset($_SESSION['wls_snap_tasks'][$taskId]);

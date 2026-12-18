@@ -233,26 +233,26 @@
                     <div class="wls-ca-power-group" id="wlsPowerControlsGroup">
                         {if $vmInfo.vm_status == 'running'}
                             {if !isset($wlsCapabilities.can_console) || !empty($wlsCapabilities.can_console)}
-                            <button type="button" id="wlsConsoleBtn" class="wls-ca-hbtn hbtn-console wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" onclick="openConsole()">
+                            <button type="button" id="wlsConsoleBtn" class="wls-ca-hbtn hbtn-console wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" {if !empty($isVMLocked)}disabled aria-disabled="true"{/if} onclick="openConsole()">
                                 <i class="fas fa-terminal"></i> {$wlsLang.console|default:'Console'|escape:'html'}
                             </button>
                             {/if}
-                            <button type="button" class="wls-ca-hbtn wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" onclick="vmAction('reboot')">
+                            <button type="button" class="wls-ca-hbtn wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" {if !empty($isVMLocked)}disabled aria-disabled="true"{/if} onclick="vmAction('reboot')">
                                 <i class="fas fa-redo"></i> {$wlsLang.reboot|default:'Reboot'|escape:'html'}
                             </button>
-                            <button type="button" class="wls-ca-hbtn wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" onclick="vmAction('shutdown')">
+                            <button type="button" class="wls-ca-hbtn wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" {if !empty($isVMLocked)}disabled aria-disabled="true"{/if} onclick="vmAction('shutdown')">
                                 <i class="fas fa-power-off"></i> {$wlsLang.shutdown|default:'Shutdown'|escape:'html'}
                             </button>
-                            <button type="button" class="wls-ca-hbtn hbtn-danger wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" onclick="vmAction('stop')">
+                            <button type="button" class="wls-ca-hbtn hbtn-danger wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" {if !empty($isVMLocked)}disabled aria-disabled="true"{/if} onclick="vmAction('stop')">
                                 <i class="fas fa-stop"></i> {$wlsLang.power_off|default:'Force Stop'|escape:'html'}
                             </button>
                             {if !isset($wlsCapabilities.can_reset) || !empty($wlsCapabilities.can_reset)}
-                            <button type="button" class="wls-ca-hbtn hbtn-danger wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" onclick="vmAction('reset')">
+                            <button type="button" class="wls-ca-hbtn hbtn-danger wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" {if !empty($isVMLocked)}disabled aria-disabled="true"{/if} onclick="vmAction('reset')">
                                 <i class="fas fa-bolt"></i> {$wlsLang.hard_reset|default:'Hard Reset'|escape:'html'}
                             </button>
                             {/if}
                         {else}
-                            <button type="button" class="wls-ca-hbtn hbtn-start wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" onclick="vmAction('start')">
+                            <button type="button" class="wls-ca-hbtn hbtn-start wls-power-ctl {if !empty($isVMLocked)}wls-ca-disabled{/if}" {if !empty($isVMLocked)}disabled aria-disabled="true"{/if} onclick="vmAction('start')">
                                 <i class="fas fa-play"></i> {$wlsLang.power_on|default:'Power On'|escape:'html'}
                             </button>
                             {if !isset($wlsCapabilities.can_console) || !empty($wlsCapabilities.can_console)}
@@ -431,13 +431,13 @@
                                 <div class="wls-ca-stat-tile">
                                     <div>
                                         <div class="wls-ca-stat-k">{$wlsLang.status|default:'Status'|escape:'html'}</div>
-                                        <div class="wls-ca-stat-v" style="color:{if $vmInfo.vm_status == 'running'}var(--wls-ca-success){elseif $vmInfo.vm_status == 'stopped'}var(--wls-ca-danger){else}var(--wls-ca-warning){/if};">
+                                        <div id="wlsOverviewStatusVal" class="wls-ca-stat-v" style="color:{if $vmInfo.vm_status == 'running'}var(--wls-ca-success){elseif $vmInfo.vm_status == 'stopped'}var(--wls-ca-danger){else}var(--wls-ca-warning){/if};">
                                             {if $vmInfo.vm_status == 'running'}{$wlsLang.online_label|default:'Online'|escape:'html'}
                                             {elseif $vmInfo.vm_status == 'stopped'}{$wlsLang.offline_label|default:'Offline'|escape:'html'}
                                             {else}{$vmInfo.vm_status|default:'—'|escape:'html'}{/if}
                                         </div>
                                     </div>
-                                    <i class="fas {if $vmInfo.vm_status == 'running'}fa-check-circle{else}fa-power-off{/if}" style="font-size:1.25rem;color:{if $vmInfo.vm_status == 'running'}var(--wls-ca-success){else}var(--wls-ca-text-muted){/if};"></i>
+                                    <i id="wlsOverviewStatusIcon" class="fas {if $vmInfo.vm_status == 'running'}fa-check-circle{else}fa-power-off{/if}" style="font-size:1.25rem;color:{if $vmInfo.vm_status == 'running'}var(--wls-ca-success){elseif $vmInfo.vm_status == 'stopped'}var(--wls-ca-danger){else}var(--wls-ca-text-muted){/if};"></i>
                                 </div>
                             </div>
 
@@ -546,7 +546,7 @@
 
                 {* ========== TAB 2: PERFORMANCE GRAPHS ========== *}
                 {if !isset($wlsCapabilities.can_metrics) || !empty($wlsCapabilities.can_metrics)}
-                <section class="wls-ca-pane" id="tab-performance">
+                <section class="wls-ca-pane" id="tab-performance" role="tabpanel">
                     <div class="wls-ca-card" style="margin-bottom:var(--wls-ca-gap);">
                         <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
                             <div class="wls-ca-card-title-wrap">
@@ -588,7 +588,7 @@
 
                 {* ========== TAB 3: SNAPSHOTS ========== *}
                 {if !isset($wlsCapabilities.can_snapshots) || !empty($wlsCapabilities.can_snapshots)}
-                <section class="wls-ca-pane" id="tab-snapshots">
+                <section class="wls-ca-pane" id="tab-snapshots" role="tabpanel">
                     <div class="wls-ca-card">
                         <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
                             <div class="wls-ca-card-title-wrap">
@@ -652,7 +652,7 @@
 
                 {* ========== TAB 3A-2: BACKUPS ========== *}
                 {if !isset($wlsCapabilities.can_backups) || !empty($wlsCapabilities.can_backups)}
-                <section class="wls-ca-pane" id="tab-backups">
+                <section class="wls-ca-pane" id="tab-backups" role="tabpanel">
                     <div class="wls-ca-card" style="margin-bottom:var(--wls-ca-gap);">
                         <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
                             <div class="wls-ca-card-title-wrap">
@@ -720,7 +720,7 @@
 
                 {* ========== TAB 3B: CLOUD FIREWALL ========== *}
                 {if !isset($wlsCapabilities.can_firewall) || !empty($wlsCapabilities.can_firewall)}
-                <section class="wls-ca-pane" id="tab-firewall">
+                <section class="wls-ca-pane" id="tab-firewall" role="tabpanel">
                     <div class="wls-ca-card" style="margin-bottom:var(--wls-ca-gap);">
                         <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
                             <div class="wls-ca-card-title-wrap">
@@ -756,7 +756,7 @@
                 {/if}
 
                 {* ========== TAB 4: NETWORK & rDNS ========== *}
-                <section class="wls-ca-pane" id="tab-network">
+                <section class="wls-ca-pane" id="tab-network" role="tabpanel">
                     <div class="wls-ca-card">
                         <div class="wls-ca-card-head">
                             <div class="wls-ca-card-title-wrap">
@@ -869,7 +869,7 @@
                 </section>
 
                 {* ========== TAB 5: STORAGE ========== *}
-                <section class="wls-ca-pane" id="tab-storage">
+                <section class="wls-ca-pane" id="tab-storage" role="tabpanel">
                     <div class="wls-ca-card">
                         <div class="wls-ca-card-head">
                             <div class="wls-ca-card-title-wrap">
@@ -916,7 +916,7 @@
 
                 {* ========== TAB 6: REINSTALL OS (REBUILD) ========== *}
                 {if !isset($wlsCapabilities.can_rebuild) || !empty($wlsCapabilities.can_rebuild)}
-                <section class="wls-ca-pane" id="tab-rebuild">
+                <section class="wls-ca-pane" id="tab-rebuild" role="tabpanel">
                     <div class="wls-ca-banner sev-warning" style="margin-bottom:var(--wls-ca-gap);">
                         <i class="fas fa-exclamation-triangle" style="margin-top:2px;"></i>
                         <div>
@@ -953,7 +953,7 @@
                 {/if}
 
                 {* ========== TAB 7: SETTINGS ========== *}
-                <section class="wls-ca-pane" id="tab-settings">
+                <section class="wls-ca-pane" id="tab-settings" role="tabpanel">
                     <div class="wls-ca-card">
                         <div class="wls-ca-card-head">
                             <div class="wls-ca-card-title-wrap">
@@ -1007,7 +1007,7 @@
             <div class="wls-ca-modal">
                 <div class="wls-ca-modal-head">
                     <h4><i class="fas fa-exclamation-triangle" style="color:var(--wls-ca-warning);"></i> <span id="power-confirm-title">Confirm</span></h4>
-                    <button type="button" class="wls-ca-copy-btn" onclick="closeWlsConfirmModal()"><i class="fas fa-times"></i></button>
+                    <button type="button" class="wls-ca-copy-btn" onclick="closeWlsConfirmModal()" aria-label="{$wlsLang.close|default:'Close'|escape:'html'}"><i class="fas fa-times"></i></button>
                 </div>
                 <div class="wls-ca-modal-body">
                     <p id="power-confirm-message" style="margin:0;font-size:0.88rem;color:var(--wls-ca-text-2);line-height:1.55;"></p>
@@ -1024,7 +1024,7 @@
             <div class="wls-ca-modal">
                 <div class="wls-ca-modal-head">
                     <h4><i class="fas fa-pen" style="color:var(--wls-ca-accent);"></i> {$wlsLang.edit_hostname|default:'Edit Hostname'|escape:'html'}</h4>
-                    <button type="button" class="wls-ca-copy-btn" onclick="closeHostnameModal()"><i class="fas fa-times"></i></button>
+                    <button type="button" class="wls-ca-copy-btn" onclick="closeHostnameModal()" aria-label="{$wlsLang.close|default:'Close'|escape:'html'}"><i class="fas fa-times"></i></button>
                 </div>
                 <div class="wls-ca-modal-body">
                     <label for="hostname-input" style="display:block;font-size:0.82rem;font-weight:600;margin-bottom:6px;">{$wlsLang.server_label|default:'Hostname'|escape:'html'}</label>
@@ -1042,7 +1042,7 @@
             <div class="wls-ca-modal">
                 <div class="wls-ca-modal-head">
                     <h4><i class="fas fa-camera" style="color:var(--wls-ca-accent);"></i> {$wlsLang.snap_modal_title|default:'Create New Snapshot'|escape:'html'}</h4>
-                    <button type="button" class="wls-ca-copy-btn" onclick="closeCreateSnapModal()"><i class="fas fa-times"></i></button>
+                    <button type="button" class="wls-ca-copy-btn" onclick="closeCreateSnapModal()" aria-label="{$wlsLang.close|default:'Close'|escape:'html'}"><i class="fas fa-times"></i></button>
                 </div>
                 <div class="wls-ca-modal-body" style="display:flex;flex-direction:column;gap:14px;">
                     <div>
@@ -1078,7 +1078,7 @@
             <div class="wls-ca-modal">
                 <div class="wls-ca-modal-head">
                     <h4><i class="fas fa-network-wired" style="color:var(--wls-ca-accent);"></i> {$wlsLang.add_interface|default:'Add Network Interface'|escape:'html'}</h4>
-                    <button type="button" class="wls-ca-copy-btn" onclick="closeAddNetworkModal()"><i class="fas fa-times"></i></button>
+                    <button type="button" class="wls-ca-copy-btn" onclick="closeAddNetworkModal()" aria-label="{$wlsLang.close|default:'Close'|escape:'html'}"><i class="fas fa-times"></i></button>
                 </div>
                 <div class="wls-ca-modal-body">
                     <p style="margin:0;font-size:0.86rem;color:var(--wls-ca-text-2);line-height:1.55;">
@@ -1099,7 +1099,7 @@
             <div class="wls-ca-modal">
                 <div class="wls-ca-modal-head">
                     <h4><i class="fas fa-shield-alt" style="color:var(--wls-ca-accent);"></i> {$wlsLang.fw_add_rule_title|default:'Add Inbound Allow Rule'|escape:'html'}</h4>
-                    <button type="button" class="wls-ca-copy-btn" onclick="closeClientFwRuleModal()"><i class="fas fa-times"></i></button>
+                    <button type="button" class="wls-ca-copy-btn" onclick="closeClientFwRuleModal()" aria-label="{$wlsLang.close|default:'Close'|escape:'html'}"><i class="fas fa-times"></i></button>
                 </div>
                 <div class="wls-ca-modal-body" style="display:flex;flex-direction:column;gap:12px;">
                     <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:10px;">
@@ -1151,7 +1151,7 @@
             <div class="wls-ca-modal">
                 <div class="wls-ca-modal-head">
                     <h4><i class="fas fa-archive" style="color:var(--wls-ca-accent);"></i> {$wlsLang.bkp_modal_title|default:'Create New Backup'|escape:'html'}</h4>
-                    <button type="button" class="wls-ca-copy-btn" onclick="closeCreateBackupModal()"><i class="fas fa-times"></i></button>
+                    <button type="button" class="wls-ca-copy-btn" onclick="closeCreateBackupModal()" aria-label="{$wlsLang.close|default:'Close'|escape:'html'}"><i class="fas fa-times"></i></button>
                 </div>
                 <div class="wls-ca-modal-body" style="display:flex;flex-direction:column;gap:14px;">
                     <div>
@@ -1204,7 +1204,8 @@ window.WLS_CA_BOOT = {
     allowThemeToggle: {if !empty($wlsUiConfig.visibility.allow_client_theme_toggle)}true{else}false{/if},
     hideWhmcsSidebar: {if !isset($wlsUiConfig.integration.hide_whmcs_sidebar) || !empty($wlsUiConfig.integration.hide_whmcs_sidebar)}true{else}false{/if},
     defaultTab: '{$wlsUiConfig.default_tab|default:"overview"|escape:"javascript"}',
-    themeMode: '{$wlsUiConfig.theme_mode|default:"light"|escape:"javascript"}'
+    themeMode: '{$wlsUiConfig.theme_mode|default:"light"|escape:"javascript"}',
+    canConsole: {if !isset($wlsCapabilities.can_console) || !empty($wlsCapabilities.can_console)}true{else}false{/if}
 };
 window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
 </script>
@@ -1827,11 +1828,35 @@ window.WLS_STRINGS = {$wlsLangJson|default:'{}' nofilter};
         }
         var lbl = document.getElementById('wlsStatusLabel');
         if (lbl) lbl.textContent = t('status_stopped', 'Stopped');
-        var cBtn = document.getElementById('wlsConsoleBtn');
-        if (cBtn) {
-            cBtn.disabled = true;
-            cBtn.setAttribute('aria-disabled', 'true');
-            cBtn.classList.add('wls-ca-disabled');
+        var ovVal = document.getElementById('wlsOverviewStatusVal');
+        if (ovVal) {
+            ovVal.textContent = t('offline_label', 'Offline');
+            ovVal.style.color = 'var(--wls-ca-danger)';
+        }
+        var ovIcon = document.getElementById('wlsOverviewStatusIcon');
+        if (ovIcon) {
+            ovIcon.className = 'fas fa-power-off';
+            ovIcon.style.color = 'var(--wls-ca-danger)';
+        }
+        var pGroup = document.getElementById('wlsPowerControlsGroup');
+        if (pGroup) {
+            var html = '<button type="button" class="wls-ca-hbtn hbtn-start wls-power-ctl" onclick="vmAction(\'start\')">'
+                + '<i class="fas fa-play"></i> ' + esc(t('power_on', 'Power On'))
+                + '</button>';
+            if (B.canConsole !== false) {
+                html += '<span class="wls-ca-disabled-wrap" title="' + esc(t('console_requires_running', 'Please power on the server before opening the console.')) + '" onclick="notifyConsoleNeedsStart()" style="display:inline-flex;cursor:not-allowed;">'
+                    + '<button type="button" id="wlsConsoleBtn" class="wls-ca-hbtn hbtn-console wls-power-ctl wls-ca-disabled" disabled aria-disabled="true">'
+                    + '<i class="fas fa-terminal"></i> ' + esc(t('console', 'Console'))
+                    + '</button></span>';
+            }
+            pGroup.innerHTML = html;
+        } else {
+            var cBtn = document.getElementById('wlsConsoleBtn');
+            if (cBtn) {
+                cBtn.disabled = true;
+                cBtn.setAttribute('aria-disabled', 'true');
+                cBtn.classList.add('wls-ca-disabled');
+            }
         }
     }
 

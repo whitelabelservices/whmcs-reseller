@@ -647,7 +647,10 @@ class WlsCloudFirewall {
         $gid = $own['group_id'];
 
         $family = ((int) ($input['family'] ?? 4) === 6) ? 6 : 4;
-        $sourceType = trim((string) ($input['source_type'] ?? 'any'));
+        $sourceType = strtolower(trim((string) ($input['source_type'] ?? 'any')));
+        if (!in_array($sourceType, ['any', 'myip', 'cidr'], true)) {
+            $sourceType = 'any';
+        }
         $source = trim((string) ($input['source'] ?? ''));
 
         // Critical: translate "myip" using the END-USER'S real browser IP (never the WHMCS server IP!)

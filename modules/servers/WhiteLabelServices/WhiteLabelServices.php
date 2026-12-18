@@ -71,12 +71,16 @@ define('WLS_RESULT_FAILED', 'wls_failed');
 
 
 function WLS_redactLogSecrets($message) {
+    if (class_exists('WLSTokenManager') && method_exists('WLSTokenManager', 'redactSecrets')) {
+        return WLSTokenManager::redactSecrets($message);
+    }
     $str = (string) $message;
     $patterns = [
-        '/("(?:password|serverpassword|rootpassword|access_token|refresh_token|token|ticket|pve_ticket|PVEAuthCookie)"\s*:\s*")[^"]*("|$)/i' => '$1[REDACTED]$2',
-        '/(\[(?:password|serverpassword|rootpassword|access_token|refresh_token|token|ticket)\]\s*=>\s*)[^\r\n]*/i' => '$1[REDACTED]',
+        '/("(?:password|serverpassword|rootpassword|access_token|refresh_token|refresh|token|ticket|pve_ticket|vnc_ticket|PVEAuthCookie|CSRFPreventionToken|telegram_bot_token|custom_webhook_secret)"\s*:\s*")((?:[^"\\\\]|\\\\.)*)("|$)/i' => '$1[REDACTED]$3',
+        '/(\[(?:password|serverpassword|rootpassword|access_token|refresh_token|refresh|token|ticket|pve_ticket|vnc_ticket|CSRFPreventionToken)\]\s*=>\s*)[^\r\n]*/i' => '$1[REDACTED]',
         '/(Authorization:\s*Bearer\s+)[^\s"\'\r\n]+/i' => '$1[REDACTED]',
-        '/((?:access_token|ticket|PVEAuthCookie)=)[^&\s"\'\r\n]+/i' => '$1[REDACTED]',
+        '/(CSRFPreventionToken:\s*)[^\s"\'\r\n]+/i' => '$1[REDACTED]',
+        '/((?:password|serverpassword|rootpassword|access_token|refresh_token|ticket|vnc_ticket|pve_ticket|PVEAuthCookie|CSRFPreventionToken|telegram_bot_token|custom_webhook_secret)=)[^&\s"\'\r\n]+/i' => '$1[REDACTED]',
     ];
     foreach ($patterns as $regex => $replacement) {
         $res = @preg_replace($regex, $replacement, $str);
@@ -728,10 +732,10 @@ function WhiteLabelServices_ConfigOptions() {
     } catch (Exception $e) {
         WLS_debugLog("ConfigOptions Error: " . $e->getMessage());
         return [
-            'ÃƒÆ’Ã†â€™Ãƒâ€¦Ã¢â‚¬Å“rÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¼n SeÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â§imi' => [
+            'Product Selection' => [
                 'Type' => 'dropdown',
-                'Options' => ['' => 'Hata: ' . $e->getMessage()],
-                'Description' => 'WLS API\'den gelen ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¼rÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¼n seÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â§imi',
+                'Options' => ['' => 'Error: ' . $e->getMessage()],
+                'Description' => 'Product selection loaded from WLS API',
             ],
         ];
     }
@@ -750,6 +754,11 @@ function WhiteLabelServices_FetchOrderProductConfig($apiBaseUrl, $token, $wlsPro
     ], 'portal_api');
     curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
     curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+    if (defined('CURLPROTO_HTTPS')) {
+        curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+    }
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
     curl_setopt($ch, CURLOPT_TIMEOUT, 30);
     $configResponse = curl_exec($ch);
     $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -2012,7 +2021,8 @@ function WhiteLabelServices_IsApiAuthErrorResponse($decoded) {
         return false;
     }
     foreach ($err as $code) {
-        if ($code === 'unauthorized' || $code === 'token_expired') {
+        $c = strtolower((string) $code);
+        if ($c === 'unauthorized' || $c === 'token_expired') {
             return true;
         }
     }
@@ -2066,6 +2076,12 @@ function WhiteLabelServices_APIRequest($url, $token, $method = 'GET', $data = nu
     curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
     if (defined('CURLPROTO_HTTPS')) {
         curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+    }
+    if (!empty($options['resolve_ip']) && defined('CURLOPT_RESOLVE') && !filter_var($host, FILTER_VALIDATE_IP)) {
+        $pinIp = (string) $options['resolve_ip'];
+        $pinPort = ((int) $port > 0) ? (int) $port : 443;
+        $pinFmt = (strpos($pinIp, ':') !== false) ? ('[' . $pinIp . ']') : $pinIp;
+        curl_setopt($ch, CURLOPT_RESOLVE, [trim((string) $host) . ':' . $pinPort . ':' . $pinFmt]);
     }
     curl_setopt($ch, CURLOPT_TIMEOUT, 30);
     curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
@@ -2126,6 +2142,12 @@ function WhiteLabelServices_ApiCall($url, $token, $method = 'GET', $data = null,
     curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
     if (defined('CURLPROTO_HTTPS')) {
         curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+    }
+    if (!empty($options['resolve_ip']) && defined('CURLOPT_RESOLVE') && !filter_var($host, FILTER_VALIDATE_IP)) {
+        $pinIp = (string) $options['resolve_ip'];
+        $pinPort = ((int) $port > 0) ? (int) $port : 443;
+        $pinFmt = (strpos($pinIp, ':') !== false) ? ('[' . $pinIp . ']') : $pinIp;
+        curl_setopt($ch, CURLOPT_RESOLVE, [trim((string) $host) . ':' . $pinPort . ':' . $pinFmt]);
     }
     curl_setopt($ch, CURLOPT_TIMEOUT, 30);
     curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
@@ -2205,6 +2227,12 @@ function WhiteLabelServices_pveApiRequest($host, $port, $method, $path, $options
     curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
     if (defined('CURLPROTO_HTTPS')) {
         curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+    }
+    if (!empty($options['resolve_ip']) && defined('CURLOPT_RESOLVE') && !filter_var($host, FILTER_VALIDATE_IP)) {
+        $pinIp = (string) $options['resolve_ip'];
+        $pinPort = ((int) $port > 0) ? (int) $port : 443;
+        $pinFmt = (strpos($pinIp, ':') !== false) ? ('[' . $pinIp . ']') : $pinIp;
+        curl_setopt($ch, CURLOPT_RESOLVE, [trim((string) $host) . ':' . $pinPort . ':' . $pinFmt]);
     }
     $timeout = isset($options['timeout']) ? (int) $options['timeout'] : 15;
     $connectTimeout = isset($options['connect_timeout']) ? (int) $options['connect_timeout'] : 8;
@@ -2350,7 +2378,35 @@ function WhiteLabelServices_renderConsolePage(array $params) {
     header('Referrer-Policy: no-referrer');
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: SAMEORIGIN');
-    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss:; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'self'");
+
+    $langBundle = class_exists('WlsLang') ? WlsLang::loadClientStrings($params) : ['language' => 'english', 'strings' => []];
+    $activeLang = (string) ($langBundle['language'] ?? 'english');
+    $L = is_array($langBundle['strings'] ?? null) ? $langBundle['strings'] : [];
+    $langCodes = [
+        'turkish' => 'tr', 'english' => 'en', 'azerbaijani' => 'az', 'german' => 'de',
+        'french' => 'fr', 'spanish' => 'es', 'russian' => 'ru', 'arabic' => 'ar',
+    ];
+    $htmlLang = $langCodes[$activeLang] ?? 'en';
+    $isRtl = ($htmlLang === 'ar');
+    $e = function ($s) {
+        return htmlspecialchars((string) $s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    };
+    $cspNonce = base64_encode(random_bytes(16));
+
+    $renderConsoleError = function ($detailText) use ($htmlLang, $isRtl, $L, $e) {
+        header("Content-Security-Policy: default-src 'self'; script-src 'none'; style-src 'unsafe-inline'; object-src 'none'; frame-ancestors 'self'");
+        http_response_code(503);
+        header('Content-Type: text/html; charset=utf-8');
+        $title = $L['console'] ?? 'Console';
+        $heading = $L['console_unavailable_title'] ?? 'Console temporarily unavailable';
+        $retry = $L['retry'] ?? 'Retry';
+        echo '<!DOCTYPE html><html lang="' . $htmlLang . '"' . ($isRtl ? ' dir="rtl"' : '') . '><head><meta charset="utf-8"><title>' . $e($title) . '</title></head>'
+            . '<body style="font-family:sans-serif;padding:2rem;background:#0f172a;color:#e2e8f0;">'
+            . '<h2>' . $e($heading) . '</h2><p>' . $e($detailText) . '</p>'
+            . '<p><a href="" style="display:inline-block;padding:8px 16px;border-radius:6px;background:#2563eb;color:#fff;text-decoration:none;font-weight:600;">' . $e($retry) . '</a></p>'
+            . '</body></html>';
+        exit;
+    };
 
     $session = WhiteLabelServices_prepareVmConsole($params);
 
@@ -2358,13 +2414,7 @@ function WhiteLabelServices_renderConsolePage(array $params) {
         if (function_exists('WLS_debugLog')) {
             WLS_debugLog('Console prepare error (service #' . (int) ($params['serviceid'] ?? 0) . '): ' . (string) $session['error']);
         }
-        http_response_code(503);
-        header('Content-Type: text/html; charset=utf-8');
-        echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Console</title></head><body style="font-family:sans-serif;padding:2rem;background:#0f172a;color:#e2e8f0;">'
-            . '<h2>Console temporarily unavailable</h2><p>Unable to open the console right now. Please try again in a moment or contact support.</p>'
-            . '<p><button onclick="location.reload()" style="padding:8px 16px;border-radius:6px;border:0;background:#3b82f6;color:#fff;cursor:pointer;">Retry</button></p>'
-            . '</body></html>';
-        exit;
+        $renderConsoleError($L['console_unavailable_msg'] ?? 'Unable to open the console right now. Please try again in a moment or contact support.');
     }
 
     // White-label local noVNC + WebSocket tunnel only (never redirect customer to upstream host or put tickets in URL)
@@ -2377,14 +2427,25 @@ function WhiteLabelServices_renderConsolePage(array $params) {
             WLS_debugLog('Console WS tunnel failed (service #' . (int) ($params['serviceid'] ?? 0) . '): ' . (string) ($tunnel['error'] ?? 'unknown'));
         }
         WlsAuditLog::record((int) ($params['serviceid'] ?? 0), 'console_open', 'error', 'Console tunnel unavailable');
-        http_response_code(503);
-        header('Content-Type: text/html; charset=utf-8');
-        echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Console</title></head><body style="font-family:sans-serif;padding:2rem;background:#0f172a;color:#e2e8f0;">'
-            . '<h2>Console temporarily unavailable</h2><p>Unable to establish a secure console session right now. Please retry in a few seconds.</p>'
-            . '<p><button onclick="location.reload()" style="padding:8px 16px;border-radius:6px;border:0;background:#3b82f6;color:#fff;cursor:pointer;">Retry</button></p>'
-            . '</body></html>';
-        exit;
+        $renderConsoleError($L['console_tunnel_unavailable_msg'] ?? 'Unable to establish a secure console session right now. Please retry in a few seconds.');
     }
+
+    // Build strict nonce + host-pinned connect-src CSP
+    $connectSources = ["'self'"];
+    foreach ([(string) $tunnel['ws_url'], (string) ($tunnel['fallback_ws_url'] ?? '')] as $wsCandidate) {
+        if ($wsCandidate !== '') {
+            $wp = @parse_url($wsCandidate);
+            $wScheme = strtolower((string) ($wp['scheme'] ?? ''));
+            $wHost = strtolower((string) ($wp['host'] ?? ''));
+            if ($wScheme === 'wss' && $wHost !== '' && preg_match('/^[a-z0-9.-]+$/', $wHost)) {
+                $wOrigin = 'wss://' . $wHost . (!empty($wp['port']) ? (':' . (int) $wp['port']) : '');
+                if (!in_array($wOrigin, $connectSources, true)) {
+                    $connectSources[] = $wOrigin;
+                }
+            }
+        }
+    }
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-" . $cspNonce . "'; style-src 'self' 'unsafe-inline'; connect-src " . implode(' ', $connectSources) . "; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'self'");
 
     // Resolve WHMCS base path so noVNC assets work in root or subfolder WHMCS installs
     $basePath = '';
@@ -2396,19 +2457,9 @@ function WhiteLabelServices_renderConsolePage(array $params) {
                 $basePath = rtrim($parsedPath, '/');
             }
         }
-    } catch (Throwable $e) {
+    } catch (Throwable $ex) {
     }
     $novncRfbUrl = $basePath . '/modules/servers/WhiteLabelServices/assets/novnc/core/rfb.js';
-
-    $langBundle = class_exists('WlsLang') ? WlsLang::loadClientStrings($params) : ['language' => 'english', 'strings' => []];
-    $activeLang = (string) ($langBundle['language'] ?? 'english');
-    $L = is_array($langBundle['strings'] ?? null) ? $langBundle['strings'] : [];
-    $langCodes = [
-        'turkish' => 'tr', 'english' => 'en', 'azerbaijani' => 'az', 'german' => 'de',
-        'french' => 'fr', 'spanish' => 'es', 'russian' => 'ru', 'arabic' => 'ar',
-    ];
-    $htmlLang = $langCodes[$activeLang] ?? 'en';
-    $isRtl = ($htmlLang === 'ar');
 
     $serverLabel = trim((string) ($params['domain'] ?? ''));
     if ($serverLabel === '') {
@@ -2437,10 +2488,6 @@ function WhiteLabelServices_renderConsolePage(array $params) {
         'rfbModuleUrl' => $novncRfbUrl,
         'ui' => $ui,
     ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
-
-    $e = function ($s) {
-        return htmlspecialchars((string) $s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-    };
 
     header('Content-Type: text/html; charset=utf-8');
     echo '<!DOCTYPE html>
@@ -2534,7 +2581,7 @@ function WhiteLabelServices_renderConsolePage(array $params) {
       <button type="button" class="wls-cbtn wls-cbtn-primary" id="btnOverlayReconnect" style="display:none;">' . $e($ui['reconnect']) . '</button>
     </div>
   </div>
-  <script type="module">
+  <script type="module" nonce="' . $e($cspNonce) . '">
     const cfg = ' . $bootConfig . ';
     const statusBadge = document.getElementById("cStatus");
     const statusText = document.getElementById("cStatusText");
@@ -3645,6 +3692,11 @@ function WhiteLabelServices_APIRequestTicket($url, $token, $data) {
     ], 'portal_api');
     curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
     curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+    if (defined('CURLPROTO_HTTPS')) {
+        curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+    }
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
     curl_setopt($ch, CURLOPT_TIMEOUT, 30);
 
     $response = curl_exec($ch);
@@ -3733,6 +3785,10 @@ function WhiteLabelServices_ExecuteCancelTaskById($taskId) {
             ], 'portal_api');
             curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
             curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+            if (defined('CURLPROTO_HTTPS')) {
+                curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+            }
             curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
             curl_setopt($ch, CURLOPT_TIMEOUT, 30);
             $resp = curl_exec($ch);
@@ -7298,7 +7354,7 @@ function WhiteLabelServices_MapCustomFieldToItemId($formConfig, $fieldName, $fie
             foreach ($targetForm['items'] as $item) {
                 $normalizedItemTitle = preg_replace('/[,\s]+/', ' ', trim($item['title']));
                 if ($normalizedItemTitle === $normalizedValue) {
-                    WLS_debugLog("Debug - Mapped field: " . $fieldName . " = " . $fieldValue . " ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€Â¢ Form:" . $targetForm['id'] . ", Item:" . $item['id']);
+                    WLS_debugLog("Debug - Mapped field: " . $fieldName . " = " . $fieldValue . " -> Form:" . $targetForm['id'] . ", Item:" . $item['id']);
         return [
                         'form_id' => $targetForm['id'],
                         'item_id' => $item['id']
@@ -7504,7 +7560,7 @@ function WhiteLabelServices_BuildOrderPayload($params) {
                     $payload['custom'][$mapping['form_id']] = [
                         $mapping['item_id'] => 1
                     ];
-                    WLS_debugLog("Debug - Mapped custom field: " . $fieldName . " = " . $fieldValue . " ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€Â¢ Form:" . $mapping['form_id'] . ", Item:" . $mapping['item_id']);
+                    WLS_debugLog("Debug - Mapped custom field: " . $fieldName . " = " . $fieldValue . " -> Form:" . $mapping['form_id'] . ", Item:" . $mapping['item_id']);
                 }
             }
         }
@@ -7529,7 +7585,7 @@ function WhiteLabelServices_BuildOrderPayload($params) {
                     $payload['custom'][$mapping['form_id']] = [
                         $mapping['item_id'] => $mapping['quantity']
                     ];
-                    WLS_debugLog("Debug - Mapped configurable option: " . $optionName . " = " . $selectedValue . " ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€Â¢ Form:" . $mapping['form_id'] . ", Item:" . $mapping['item_id'] . ", Qty:" . $mapping['quantity']);
+                    WLS_debugLog("Debug - Mapped configurable option: " . $optionName . " = " . $selectedValue . " -> Form:" . $mapping['form_id'] . ", Item:" . $mapping['item_id'] . ", Qty:" . $mapping['quantity']);
                 }
             }
         }
@@ -7633,12 +7689,12 @@ function WhiteLabelServices_getVMDetails($whmcsServiceId, $vmId, $token) {
          
         $vpsDetails = WLSTokenManager::getVPSDetails($whmcsServiceId);
         if (!$vpsDetails) {
-            throw new Exception("VPS kaydÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â± bulunamadÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â± (WHMCS Service ID: " . $whmcsServiceId . ")");
+            throw new Exception("VPS record not found (WHMCS Service ID: " . $whmcsServiceId . ")");
         }
 
          
         if (!$vpsDetails->wls_service_id) {
-            throw new Exception("WLS Service ID bulunamadÃƒÆ’Ã¢â‚¬ÂÃƒâ€šÃ‚Â± (WHMCS Service ID: " . $whmcsServiceId . ")");
+            throw new Exception("WLS Service ID not found (WHMCS Service ID: " . $whmcsServiceId . ")");
         }
 
         $apiBaseUrl = WhiteLabelServices_getApiBaseUrl();
@@ -8123,7 +8179,7 @@ function WhiteLabelServices_ProcessQueue() {
                                 'updated_at' => date('Y-m-d H:i:s')
                             ]);
                         WLSTokenManager::deleteQueueData($task->id);
-                        break;
+                        continue 2;
                 }
                 
                  
@@ -9001,8 +9057,11 @@ function WhiteLabelServices_powerAction(array $params, string $action, bool $isR
             CURLOPT_CONNECTTIMEOUT => 30,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_FOLLOWLOCATION => true
+            CURLOPT_FOLLOWLOCATION => false
         ]);
+        if (defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
         
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -9411,6 +9470,10 @@ function WhiteLabelServices_handleVMAction($params, $action) {
         ], 'portal_api');
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        if (defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
         curl_setopt($ch, CURLOPT_TIMEOUT, 30);
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
         
@@ -9419,9 +9482,9 @@ function WhiteLabelServices_handleVMAction($params, $action) {
         
         if (curl_errno($ch)) {
             $error = curl_error($ch);
-        curl_close($ch);
+            curl_close($ch);
             WLS_debugLog("VM Action Error - CURL error: " . $error);
-            return ['error' => 'Connection error: ' . $error];
+            return ['error' => 'Temporary connection error. Please try again shortly.'];
         }
         
         curl_close($ch);
@@ -9465,7 +9528,7 @@ function WhiteLabelServices_handleVMAction($params, $action) {
         
     } catch (Exception $e) {
         WLS_debugLog("VM Action Error: " . $e->getMessage());
-        return ['error' => $e->getMessage()];
+        return ['error' => 'Unable to complete server power action right now. Please try again shortly.'];
     }
 }
 
@@ -9528,6 +9591,10 @@ function WhiteLabelServices_addNetworkInterface($params) {
         ], 'portal_api');
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        if (defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
         curl_setopt($ch, CURLOPT_TIMEOUT, 30);
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
         
@@ -9538,7 +9605,7 @@ function WhiteLabelServices_addNetworkInterface($params) {
             $error = curl_error($ch);
             curl_close($ch);
             WLS_debugLog("Network - cURL Error: " . $error);
-            return ['error' => 'Network error: ' . $error];
+            return ['error' => 'Temporary connection error. Please try again shortly.'];
         }
         
         curl_close($ch);
@@ -9563,7 +9630,7 @@ function WhiteLabelServices_addNetworkInterface($params) {
         
     } catch (Exception $e) {
         WLS_debugLog("Network Error: " . $e->getMessage());
-        return ['error' => $e->getMessage()];
+        return ['error' => 'Unable to add network interface right now. Please try again shortly.'];
     }
 }
 
@@ -9642,6 +9709,10 @@ function WhiteLabelServices_deleteNetworkInterface($params, $interfaceId) {
         ], 'portal_api');
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        if (defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
         curl_setopt($ch, CURLOPT_TIMEOUT, 30);
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
         
@@ -9652,7 +9723,7 @@ function WhiteLabelServices_deleteNetworkInterface($params, $interfaceId) {
             $error = curl_error($ch);
             curl_close($ch);
             WLS_debugLog("Network - cURL Error: " . $error);
-            return ['error' => 'Network error: ' . $error];
+            return ['error' => 'Temporary connection error. Please try again shortly.'];
         }
         
         curl_close($ch);
@@ -9677,7 +9748,7 @@ function WhiteLabelServices_deleteNetworkInterface($params, $interfaceId) {
 
     } catch (Exception $e) {
         WLS_debugLog("Network Error: " . $e->getMessage());
-        return ['error' => $e->getMessage()];
+        return ['error' => 'Unable to delete network interface right now. Please try again shortly.'];
     }
 }
 
@@ -10020,9 +10091,10 @@ function WhiteLabelServices_updateLabel($params, $label) {
             if ($attempt['api_error']) {
                 $lastError = $attempt['api_error'];
             } elseif ($attempt['curl_error']) {
-                $lastError = $attempt['curl_error'];
+                WLS_debugLog('Label Update cURL error: ' . $attempt['curl_error']);
+                $lastError = 'Temporary connection error. Please try again shortly.';
             } elseif ($attempt['http_code']) {
-                $lastError = 'API error: HTTP ' . $attempt['http_code'];
+                $lastError = 'Hostname update failed (HTTP ' . $attempt['http_code'] . ')';
             }
         }
 
@@ -10048,7 +10120,7 @@ function WhiteLabelServices_updateLabel($params, $label) {
         
     } catch (Exception $e) {
         WLS_debugLog("Label Update Error: " . $e->getMessage());
-        return ['error' => $e->getMessage()];
+        return ['error' => 'Unable to update hostname right now. Please try again shortly.'];
     }
 }
 
@@ -10338,7 +10410,7 @@ function WhiteLabelServices_rebuildVM($params, $templateId) {
         
     } catch (Exception $e) {
         WLS_debugLog("Error rebuilding VM: " . $e->getMessage());
-        return ['error' => 'Rebuild failed: ' . $e->getMessage()];
+        return ['error' => 'Unable to start OS reinstallation right now. Please try again shortly.'];
     }
 }
 
@@ -10443,7 +10515,8 @@ function WhiteLabelServices_getRDNS($params) {
         return ['error' => $error['message'] ?? 'Failed to get rDNS'];
         
     } catch (Exception $e) {
-        return ['error' => $e->getMessage()];
+        WLS_debugLog("rDNS Fetch Error: " . $e->getMessage());
+        return ['error' => 'Unable to fetch rDNS records right now.'];
     }
 }
 
@@ -10591,7 +10664,7 @@ function WhiteLabelServices_updateRDNS($params, $rdns, $specificIp = '') {
         
     } catch (Exception $e) {
         WLS_debugLog("rDNS Update Error: " . $e->getMessage());
-        return ['error' => $e->getMessage()];
+        return ['error' => 'Unable to update rDNS right now. Please try again shortly.'];
     }
 }
 
@@ -10711,7 +10784,7 @@ function WhiteLabelServices_performRebuild($params, $templateId) {
         
     } catch (Exception $e) {
         WLS_debugLog("- Rebuild exception for service " . $params['serviceid'] . ": " . $e->getMessage());
-        return ['error' => $e->getMessage()];
+        return ['error' => 'Unable to start OS reinstallation right now. Please try again shortly.'];
     }
 }
 
@@ -10897,7 +10970,7 @@ function WhiteLabelServices_RunFxDriftGuard() {
             $cycleCols = ['monthly', 'quarterly', 'semiannually', 'annually', 'biennially', 'triennially'];
 
             // Reprice WLS products AND their linked configurable option sub-items from the USD anchor
-            $repriceTarget = function ($type, $relId) use ($usdId, $drifts, $cycleCols, $floorMargin, &$repricedCount) {
+            $repriceTarget = function ($type, $relId) use ($usdId, $drifts, $cycleCols, &$repricedCount) {
                 $basePricing = Capsule::table('tblpricing')->where('type', $type)->where('relid', (int) $relId)->where('currency', $usdId)->first();
                 if (!$basePricing) return;
                 foreach ($drifts as $code => $dr) {

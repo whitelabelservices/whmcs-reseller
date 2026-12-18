@@ -109,7 +109,7 @@ add_hook('InvoicePaid', 1, function ($vars) {
                         $q->where('created_at', '>=', date('Y-m-d H:i:s', time() - 300));
                     }
                 })
-                ->whereIn('status', ['Pending', 'Completed'])
+                ->whereIn('status', ['Pending', 'Processing', 'Completed'])
                 ->exists();
 
             if ($alreadyQueued) {

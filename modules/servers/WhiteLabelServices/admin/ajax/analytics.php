@@ -88,7 +88,7 @@ try {
                 $added++;
             }
         }
-        $totalPages = (int) ($svcResp['total_pages'] ?? $svcResp['pages'] ?? 1);
+        $totalPages = (int) ($svcResp['total_pages'] ?? $svcResp['pages'] ?? 0);
         if ($added === 0 || ($totalPages > 0 && $pg >= $totalPages)) {
             break;
         }
@@ -192,7 +192,7 @@ try {
     $planList = array_values($byPlan);
     foreach ($planList as &$pl) {
         $pl['profit'] = round($pl['mrr'] - $pl['cost'], 2);
-        $pl['margin_pct'] = $pl['cost'] > 0 ? round((($pl['mrr'] - $pl['cost']) / $pl['cost']) * 100, 1) : 100.0;
+        $pl['margin_pct'] = $pl['cost'] > 0 ? round((($pl['mrr'] - $pl['cost']) / $pl['cost']) * 100, 1) : ($pl['mrr'] > 0 ? 100.0 : 0.0);
         $pl['mrr'] = round($pl['mrr'], 2);
         $pl['cost'] = round($pl['cost'], 2);
     }

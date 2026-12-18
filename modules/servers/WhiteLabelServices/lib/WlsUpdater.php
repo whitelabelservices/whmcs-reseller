@@ -91,6 +91,19 @@ class WlsUpdater {
         return $fallback !== false ? rtrim($fallback, '/\\') : rtrim(dirname(__DIR__, 4), '/\\');
     }
 
+    private static function isOwnedNonSymlinkDir($path) {
+        if (!is_dir($path) || is_link($path) || !is_writable($path)) {
+            return false;
+        }
+        if (function_exists('posix_geteuid')) {
+            $owner = @fileowner($path);
+            if ($owner !== false && (int) $owner !== (int) @posix_geteuid()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static function getStorageBaseDir($whmcsRoot = null) {
         $root = self::getWhmcsRoot($whmcsRoot);
         $rootHash = substr(hash('sha256', $root), 0, 12);
@@ -99,22 +112,26 @@ class WlsUpdater {
         $parentDir = dirname($root);
         if ($parentDir !== '' && $parentDir !== $root && $parentDir !== '/' && is_dir($parentDir)) {
             $outsideVault = $parentDir . '/.wls_updater_vault_' . $rootHash;
-            if (is_dir($outsideVault) && is_writable($outsideVault)) {
+            if (self::isOwnedNonSymlinkDir($outsideVault)) {
                 return $outsideVault;
             }
-            if (!file_exists($outsideVault) && is_writable($parentDir)) {
-                if (@mkdir($outsideVault, 0700, true) || is_dir($outsideVault)) {
+            if (!file_exists($outsideVault) && !is_link($outsideVault) && is_writable($parentDir)) {
+                if (@mkdir($outsideVault, 0700, true) && self::isOwnedNonSymlinkDir($outsideVault)) {
                     @chmod($outsideVault, 0700);
                     return $outsideVault;
                 }
             }
         }
 
-        // 2. Second choice: OS temp directory outside webroot (mode 0700)
+        // 2. Second choice: OS temp directory outside webroot (mode 0700, strictly non-symlink & owned by current UID)
         $sysTmp = rtrim((string) sys_get_temp_dir(), '/\\');
         if ($sysTmp !== '' && is_dir($sysTmp) && is_writable($sysTmp)) {
-            $tmpVault = $sysTmp . '/wls_updater_vault_' . $rootHash;
-            if ((is_dir($tmpVault) && is_writable($tmpVault)) || @mkdir($tmpVault, 0700, true)) {
+            $uidTag = function_exists('posix_geteuid') ? ('_' . (int) @posix_geteuid()) : '';
+            $tmpVault = $sysTmp . '/wls_updater_vault_' . $rootHash . $uidTag;
+            if (self::isOwnedNonSymlinkDir($tmpVault)) {
+                return $tmpVault;
+            }
+            if (!file_exists($tmpVault) && !is_link($tmpVault) && @mkdir($tmpVault, 0700, true) && self::isOwnedNonSymlinkDir($tmpVault)) {
                 @chmod($tmpVault, 0700);
                 return $tmpVault;
             }
@@ -1492,6 +1509,7 @@ class WlsUpdater {
                     }
                 }
                 self::setSetting(self::SETTING_INSTALLED_FILES, json_encode(array_values($stageRes['files'])));
+                self::flushCaches();
             }
 
             // Success! Prune backups beyond retention limit
@@ -1523,11 +1541,13 @@ class WlsUpdater {
             return $resultObj;
         } catch (Throwable $e) {
             $rbMsg = '';
+            $didRollback = false;
             if ($writesStarted && $backupZipPath !== null && is_file($backupZipPath)) {
                 $rb = self::restoreFromBackupZip($backupZipPath, $root, $newlyCreated);
-                $rbMsg = !empty($rb['ok']) ? ' (Automatically rolled back to v' . $currentVer . ')' : ' (Auto-rollback failed)';
+                $didRollback = !empty($rb['ok']);
+                $rbMsg = $didRollback ? ' (Automatically rolled back to v' . $currentVer . ')' : ' (Auto-rollback failed)';
             }
-            return ['ok' => false, 'rolled_back' => ($writesStarted && $backupZipPath !== null), 'error' => 'Updater exception: ' . $e->getMessage() . $rbMsg];
+            return ['ok' => false, 'rolled_back' => $didRollback, 'error' => 'Updater exception: ' . $e->getMessage() . $rbMsg];
         } finally {
             if ($stagingDir !== null && is_dir($stagingDir)) {
                 self::removeDirRecursive($stagingDir);
@@ -1644,6 +1664,9 @@ class WlsUpdater {
                 'message' => 'Successfully rolled back to v' . $targetVer . ' from verified backup ' . $bid . ' (' . (int) ($rb['restored_files'] ?? 0) . ' files restored).',
             ];
             if ($recordPersistence) {
+                if (!empty($meta['files']) && is_array($meta['files'])) {
+                    self::setSetting(self::SETTING_INSTALLED_FILES, json_encode(array_values($meta['files'])));
+                }
                 self::setSetting(self::SETTING_LAST_RESULT, json_encode($resObj, JSON_UNESCAPED_UNICODE));
                 if (class_exists('WlsAuditLog')) {
                     WlsAuditLog::record(0, 'module_rollback', 'ok', $resObj['message']);

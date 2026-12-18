@@ -91,8 +91,8 @@ class WlsClientUiConfig {
                 'radius' => 'rounded',
                 'density' => 'comfortable',
                 'colors' => [
-                    'primary' => '#6366f1',
-                    'secondary' => '#8b5cf6',
+                    'primary' => '#4f46e5',
+                    'secondary' => '#7c3aed',
                     'surface' => '#111520',
                     'canvas_bg' => '#090b10',
                     'text' => '#f4f6fb',
@@ -111,8 +111,8 @@ class WlsClientUiConfig {
                 'radius' => 'rounded',
                 'density' => 'comfortable',
                 'colors' => [
-                    'primary' => '#059669',
-                    'secondary' => '#047857',
+                    'primary' => '#047857',
+                    'secondary' => '#065f46',
                     'surface' => '#ffffff',
                     'canvas_bg' => '#f3f7f5',
                     'text' => '#0f172a',
@@ -131,8 +131,8 @@ class WlsClientUiConfig {
                 'radius' => 'sharp',
                 'density' => 'compact',
                 'colors' => [
-                    'primary' => '#0284c7',
-                    'secondary' => '#1d4ed8',
+                    'primary' => '#0369a1',
+                    'secondary' => '#1e40af',
                     'surface' => '#ffffff',
                     'canvas_bg' => '#f1f5f9',
                     'text' => '#0f172a',
@@ -352,25 +352,48 @@ class WlsClientUiConfig {
         $surface2 = $isDarkCustom ? '#181f30' : '#f1f5f9';
         $surface3 = $isDarkCustom ? '#202940' : '#e7edf6';
 
-        // Derive dark-mode readable accent & ink colors preserving reseller brand hue
+        // Derive light & dark readable accent/ink colors preserving reseller brand hue (WCAG AA >= 4.5:1)
         $primaryLum = self::relativeLuminance($colors['primary']);
         $accentDark = ($primaryLum < 0.08)
-            ? self::lightenHex($colors['primary'], 0.52)
-            : (($primaryLum < 0.16) ? self::lightenHex($colors['primary'], 0.22) : $colors['primary']);
+            ? self::lightenHex($colors['primary'], 0.55)
+            : (($primaryLum < 0.16) ? self::lightenHex($colors['primary'], 0.08) : $colors['primary']);
+        $accentDarkRgb = self::hexToRgbTuple($accentDark);
         $accentTextDark = self::lightenHex($colors['primary'], $primaryLum < 0.08 ? 0.62 : 0.42);
-        $accentText = $isDarkCustom ? $accentTextDark : $colors['primary'];
-        $onAccent = self::contrastRatio($colors['primary'], '#ffffff') >= 4.2 ? '#ffffff' : '#0f172a';
+        $accentLight = $colors['primary'];
+        $accentTextLight = $colors['primary'];
+        if (self::contrastRatio($accentTextLight, '#ffffff') < 4.5) {
+            foreach ([0.15, 0.28, 0.42, 0.55, 0.68] as $r) {
+                $cand = self::darkenHex($colors['primary'], $r);
+                if (self::contrastRatio($cand, '#ffffff') >= 4.5) {
+                    $accentTextLight = $cand;
+                    break;
+                }
+            }
+        }
+        $accentText = $isDarkCustom ? $accentTextDark : $accentTextLight;
+        $cLightWhite = self::contrastRatio($accentLight, '#ffffff');
+        $cLightDark = self::contrastRatio($accentLight, '#0f172a');
+        $onAccentLight = ($cLightWhite >= 4.5 || $cLightWhite >= $cLightDark) ? '#ffffff' : '#0f172a';
+        $cDarkWhite = self::contrastRatio($accentDark, '#ffffff');
+        $cDarkDark = self::contrastRatio($accentDark, '#0f172a');
+        $onAccentDark = ($cDarkWhite >= 4.5 || $cDarkWhite >= $cDarkDark) ? '#ffffff' : '#0f172a';
+        $onAccent = $isDarkCustom ? $onAccentDark : $onAccentLight;
 
         return [
             '--wls-ca-accent' => $colors['primary'],
             '--wls-ca-accent-2' => $colors['secondary'],
+            '--wls-ca-accent-light' => $accentLight,
+            '--wls-ca-accent-text-light' => $accentTextLight,
+            '--wls-ca-on-accent-light' => $onAccentLight,
             '--wls-ca-accent-dark' => $accentDark,
+            '--wls-ca-accent-dark-rgb' => $accentDarkRgb,
             '--wls-ca-accent-text-dark' => $accentTextDark,
+            '--wls-ca-on-accent-dark' => $onAccentDark,
             '--wls-ca-on-accent' => $onAccent,
             '--wls-ca-accent-rgb' => $rgb,
             '--wls-ca-accent2-rgb' => $rgb2,
-            '--wls-ca-accent-soft' => 'rgba(' . $rgb . ', ' . ($isDarkCustom ? '0.16' : '0.10') . ')',
-            '--wls-ca-accent-border' => 'rgba(' . $rgb . ', ' . ($isDarkCustom ? '0.36' : '0.26') . ')',
+            '--wls-ca-accent-soft' => 'rgba(' . ($isDarkCustom ? $accentDarkRgb : $rgb) . ', ' . ($isDarkCustom ? '0.18' : '0.10') . ')',
+            '--wls-ca-accent-border' => 'rgba(' . ($isDarkCustom ? $accentDarkRgb : $rgb) . ', ' . ($isDarkCustom ? '0.40' : '0.26') . ')',
             '--wls-ca-accent-text' => $accentText,
             '--wls-ca-surface' => $colors['surface'],
             '--wls-ca-surface-2' => $surface2,
@@ -393,6 +416,15 @@ class WlsClientUiConfig {
         $r = min(255, (int) round(hexdec(substr($h, 0, 2)) + (255 - hexdec(substr($h, 0, 2))) * $ratio));
         $g = min(255, (int) round(hexdec(substr($h, 2, 2)) + (255 - hexdec(substr($h, 2, 2))) * $ratio));
         $b = min(255, (int) round(hexdec(substr($h, 4, 2)) + (255 - hexdec(substr($h, 4, 2))) * $ratio));
+        return sprintf('#%02x%02x%02x', $r, $g, $b);
+    }
+
+    private static function darkenHex($hex, $ratio) {
+        $h = ltrim(self::sanitizeHex($hex, '#4f46e5'), '#');
+        $f = max(0.0, min(1.0, 1.0 - (float) $ratio));
+        $r = max(0, (int) round(hexdec(substr($h, 0, 2)) * $f));
+        $g = max(0, (int) round(hexdec(substr($h, 2, 2)) * $f));
+        $b = max(0, (int) round(hexdec(substr($h, 4, 2)) * $f));
         return sprintf('#%02x%02x%02x', $r, $g, $b);
     }
 

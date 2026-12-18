@@ -84,15 +84,15 @@ try {
         $cancelStats['Pending'] = (int) Capsule::table('mod_wls_cancel_tasks')->where('status', 'Pending')->count();
         $cancelStats['Completed'] = (int) Capsule::table('mod_wls_cancel_tasks')->where('status', 'Completed')->count();
         $cancelStats['Failed'] = (int) Capsule::table('mod_wls_cancel_tasks')->where('status', 'Failed')->count();
-        $cancelStats['rows'] = Capsule::table('mod_wls_cancel_tasks')
+        $rawCancelRows = Capsule::table('mod_wls_cancel_tasks')
             ->leftJoin('tblhosting', 'tblhosting.id', '=', 'mod_wls_cancel_tasks.service_id')
             ->select('mod_wls_cancel_tasks.*', 'tblhosting.userid')
             ->orderBy('mod_wls_cancel_tasks.id', 'desc')
             ->limit(50)
-            ->get()
-            ->all();
+            ->get();
+        $cancelStats['rows'] = is_array($rawCancelRows) ? $rawCancelRows : (is_object($rawCancelRows) && method_exists($rawCancelRows, 'all') ? $rawCancelRows->all() : []);
     }
-} catch (Exception $e) {}
+} catch (Throwable $e) {}
 
 $t = [
     'kicker' => $lang === 'tr' ? 'Operasyon Kuyruğu' : 'Operations Queue',

@@ -68,38 +68,54 @@ function wls_om_fetch_portal_services(&$apiMeta) {
     }
 
     $apiBase = WhiteLabelServices_getApiBaseUrl($serverParams);
-    $res = WhiteLabelServices_APIRequest($apiBase . '/api/service', $token, 'GET', null, false, 'order_manager');
-    if (!is_array($res) || !empty($res['_error'])) {
-        $apiMeta['error'] = is_array($res) && !empty($res['message'])
-            ? (string) $res['message']
-            : 'Failed to load services from WLS Portal API.';
-        return [];
-    }
-
-    $rawList = [];
-    if (isset($res['services']) && is_array($res['services'])) {
-        $rawList = $res['services'];
-    } elseif (isset($res['service']) && is_array($res['service'])) {
-        $rawList = $res['service'];
-    }
-
     $byId = [];
-    foreach ($rawList as $item) {
-        if (!is_array($item) || empty($item['id'])) {
-            continue;
+    for ($pg = 1; $pg <= 15; $pg++) {
+        $pageUrl = $apiBase . '/api/service' . ($pg > 1 ? ('?page=' . $pg) : '');
+        $res = WhiteLabelServices_APIRequest($pageUrl, $token, 'GET', null, false, 'order_manager');
+        if (!is_array($res) || !empty($res['_error'])) {
+            if ($pg === 1) {
+                $apiMeta['error'] = is_array($res) && !empty($res['message'])
+                    ? (string) $res['message']
+                    : 'Failed to load services from WLS Portal API.';
+                return [];
+            }
+            break;
         }
-        $pid = (string) $item['id'];
-        $byId[$pid] = [
-            'id' => $pid,
-            'domain' => (string) ($item['domain'] ?? ''),
-            'name' => (string) ($item['name'] ?? ''),
-            'category' => (string) ($item['category'] ?? ''),
-            'status' => (string) ($item['status'] ?? ''),
-            'billingcycle' => (string) ($item['billingcycle'] ?? ''),
-            'next_due' => (string) ($item['next_due'] ?? ''),
-            'total' => (string) ($item['total'] ?? ''),
-            'cancellation_request' => !empty($item['cancellation_request']),
-        ];
+        $rawList = [];
+        if (isset($res['services']) && is_array($res['services'])) {
+            $rawList = $res['services'];
+        } elseif (isset($res['service']) && is_array($res['service'])) {
+            $rawList = $res['service'];
+        }
+        if (empty($rawList)) {
+            break;
+        }
+        $added = 0;
+        foreach ($rawList as $item) {
+            if (!is_array($item) || empty($item['id'])) {
+                continue;
+            }
+            $pid = (string) $item['id'];
+            if (isset($byId[$pid])) {
+                continue;
+            }
+            $byId[$pid] = [
+                'id' => $pid,
+                'domain' => (string) ($item['domain'] ?? ''),
+                'name' => (string) ($item['name'] ?? ''),
+                'category' => (string) ($item['category'] ?? ''),
+                'status' => (string) ($item['status'] ?? ''),
+                'billingcycle' => (string) ($item['billingcycle'] ?? ''),
+                'next_due' => (string) ($item['next_due'] ?? ''),
+                'total' => (string) ($item['total'] ?? ''),
+                'cancellation_request' => !empty($item['cancellation_request']),
+            ];
+            $added++;
+        }
+        $totalPages = (int) ($res['total_pages'] ?? $res['pages'] ?? 0);
+        if ($added === 0 || ($totalPages > 0 && $pg >= $totalPages)) {
+            break;
+        }
     }
 
     $apiMeta['connected'] = true;
@@ -245,8 +261,8 @@ try {
             ->selectRaw("COALESCE(c.email, '') as client_email")
             ->orderBy('h.id', 'desc')
             ->limit(300)
-            ->get()
-            ->all();
+            ->get();
+        $hostingRows = is_array($hostingRows) ? $hostingRows : (is_object($hostingRows) && method_exists($hostingRows, 'all') ? $hostingRows->all() : []);
 
         $linkedPortalIds = [];
         // Load ALL linked WLS IDs across the entire mod_wls_vps table (not just the paginated 300 rows)

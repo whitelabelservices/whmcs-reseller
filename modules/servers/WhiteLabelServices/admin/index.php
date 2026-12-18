@@ -374,7 +374,7 @@ $extraStyles = '
     </main>
 
     <!-- System Health Check Modal -->
-    <div class="wls-modal-backdrop" id="healthModal" onclick="if(event.target===this) closeHealthModal();">
+    <div class="wls-modal-backdrop" id="healthModal" role="dialog" aria-modal="true" onclick="if(event.target===this) closeHealthModal();">
         <div class="wls-modal-panel" style="max-width:600px;">
             <div class="wls-modal-head">
                 <h3><i class="fas fa-stethoscope" style="color:var(--wls-accent-text);"></i> <?= wls_e($t['health_check']) ?></h3>
@@ -395,7 +395,7 @@ $extraStyles = '
     </div>
 
     <!-- Luxury Add Funds Modal -->
-    <div class="wls-modal-backdrop" id="addFundsModal" onclick="if(event.target===this) closeAddFundsModal();">
+    <div class="wls-modal-backdrop" id="addFundsModal" role="dialog" aria-modal="true" onclick="if(event.target===this) closeAddFundsModal();">
         <div class="wls-modal-panel">
             <div class="wls-modal-head">
                 <h3><i class="fas fa-wallet" style="color:var(--wls-emerald);"></i> <?= wls_e($t['add_funds']) ?></h3>
@@ -431,6 +431,7 @@ $extraStyles = '
 
 <script>
 var dashLang = <?= json_encode($t, JSON_UNESCAPED_UNICODE) ?>;
+var isTrDash = <?= $lang === 'tr' ? 'true' : 'false' ?>;
 var addFundsConfig = { min: 1, max: 1000, loaded: false };
 
 function openAddFundsModal() {
@@ -451,10 +452,10 @@ function openAddFundsModal() {
                 });
                 $("#addFundsGateway").html(opts || '<option value="">-</option>');
             } else {
-                $("#addFundsStatus").html('<div class="wls-alert wls-alert-error" style="margin-bottom:0;">' + wlsEsc((d && d.message) || 'Error') + '</div>');
+                $("#addFundsStatus").html('<div class="wls-alert wls-alert-error" style="margin-bottom:0;">' + wlsEsc((d && d.message) || (isTrDash ? 'Hata' : 'Error')) + '</div>');
             }
         }, "json").fail(function() {
-            $("#addFundsStatus").html('<div class="wls-alert wls-alert-error" style="margin-bottom:0;">Connection error</div>');
+            $("#addFundsStatus").html('<div class="wls-alert wls-alert-error" style="margin-bottom:0;">' + (isTrDash ? 'Bağlantı hatası' : 'Connection error') + '</div>');
         });
     }
 }
@@ -488,11 +489,11 @@ function submitAddFunds() {
             $("#addFundsStatus").html(msg);
             if (window.wlsToast) wlsToast(dashLang.add_funds_created, 'success');
         } else {
-            $("#addFundsStatus").html('<div class="wls-alert wls-alert-error" style="margin-bottom:0;">' + wlsEsc((d && d.message) || 'Error') + '</div>');
+            $("#addFundsStatus").html('<div class="wls-alert wls-alert-error" style="margin-bottom:0;">' + wlsEsc((d && d.message) || (isTrDash ? 'Hata' : 'Error')) + '</div>');
         }
     }, "json").fail(function() {
         $btn.prop("disabled", false).html('<i class="fas fa-check"></i> ' + wlsEsc(dashLang.create_invoice));
-        $("#addFundsStatus").html('<div class="wls-alert wls-alert-error" style="margin-bottom:0;">Connection error</div>');
+        $("#addFundsStatus").html('<div class="wls-alert wls-alert-error" style="margin-bottom:0;">' + (isTrDash ? 'Bağlantı hatası' : 'Connection error') + '</div>');
     });
 }
 
@@ -511,13 +512,13 @@ function runHealthCheck() {
     $.post("ajax/health_check.php", {}, function(d) {
         $btn.prop("disabled", false);
         if (!d || d.status !== "success") {
-            $("#healthModalBody").html('<div class="wls-alert wls-alert-error">Health check failed</div>');
+            $("#healthModalBody").html('<div class="wls-alert wls-alert-error">' + (isTrDash ? 'Sistem sağlık taraması başarısız' : 'Health check failed') + '</div>');
             return;
         }
         var html = '<div style="display:flex;flex-direction:column;gap:10px;">';
         (d.checks || []).forEach(function(c) {
             var bc = c.status === 'ok' ? 'wls-badge-success' : (c.status === 'warn' ? 'wls-badge-warning' : 'wls-badge-danger');
-            var lbl = c.status === 'ok' ? 'OK' : (c.status === 'warn' ? 'WARN' : 'ERROR');
+            var lbl = c.status === 'ok' ? (isTrDash ? 'TAMAM' : 'OK') : (c.status === 'warn' ? (isTrDash ? 'UYARI' : 'WARN') : (isTrDash ? 'HATA' : 'ERROR'));
             html += '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:12px 14px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);">'
                 + '<div style="min-width:0;"><div style="font-weight:600;font-size:0.86rem;color:var(--wls-text);">' + wlsEsc(c.label) + '</div>'
                 + '<div style="font-size:0.78rem;color:var(--wls-text-muted);margin-top:3px;">' + wlsEsc(c.detail) + '</div></div>'
@@ -528,15 +529,15 @@ function runHealthCheck() {
 
         var badge = $("#infraHealthBadge");
         if (d.overall === 'error') {
-            badge.attr('class', 'wls-badge wls-badge-danger').html('<span class="wls-dot"></span> Error');
+            badge.attr('class', 'wls-badge wls-badge-danger').html('<span class="wls-dot"></span> ' + (isTrDash ? 'Hata' : 'Error'));
         } else if (d.overall === 'warn') {
-            badge.attr('class', 'wls-badge wls-badge-warning').html('<span class="wls-dot"></span> Warn');
+            badge.attr('class', 'wls-badge wls-badge-warning').html('<span class="wls-dot"></span> ' + (isTrDash ? 'Uyarı' : 'Warn'));
         } else {
             badge.attr('class', 'wls-badge wls-badge-success').html('<span class="wls-dot"></span> ' + wlsEsc(dashLang.stable));
         }
     }, "json").fail(function() {
         $btn.prop("disabled", false);
-        $("#healthModalBody").html('<div class="wls-alert wls-alert-error">Connection error</div>');
+        $("#healthModalBody").html('<div class="wls-alert wls-alert-error">' + (isTrDash ? 'Bağlantı hatası' : 'Connection error') + '</div>');
     });
 }
 
@@ -566,7 +567,6 @@ $(document).ready(function() {
     }, "json").fail(function() { $("[id^=stats-]").text("!"); });
 
     var wlsShortfallAmount = 0;
-    var isTrDash = <?= $lang === 'tr' ? 'true' : 'false' ?>;
 
     window.openTopupShortfall = function() {
         openAddFundsModal();
@@ -580,16 +580,16 @@ $(document).ready(function() {
         var $b = $(btn).prop("disabled", true);
         $.post("ajax/billing_actions.php", {action: "pay_with_credit", invoice_id: invId}, function(d) {
             if (d && d.status === "success") {
-                if (typeof window.wlsToast === "function") window.wlsToast(d.message || "Paid!", "success");
+                if (typeof window.wlsToast === "function") window.wlsToast(d.message || (isTrDash ? "Ödendi!" : "Paid!"), "success");
                 loadDashboardInvoices();
                 loadRunwayForecast();
             } else {
                 $b.prop("disabled", false);
-                if (typeof window.wlsToast === "function") window.wlsToast((d && d.message) || "Payment failed", "error");
+                if (typeof window.wlsToast === "function") window.wlsToast((d && d.message) || (isTrDash ? "Ödeme başarısız" : "Payment failed"), "error");
             }
         }, "json").fail(function() {
             $b.prop("disabled", false);
-            if (typeof window.wlsToast === "function") window.wlsToast("Connection error", "error");
+            if (typeof window.wlsToast === "function") window.wlsToast(isTrDash ? "Bağlantı hatası" : "Connection error", "error");
         });
     };
 
@@ -604,10 +604,10 @@ $(document).ready(function() {
                 if (typeof window.wlsToast === "function") {
                     window.wlsToast((isTrDash ? '24 saatlik ödeme linki kopyalandı: ' : '24h Pay-Link copied: ') + d.pay_url, "success");
                 } else {
-                    prompt("Pay Link (24h):", d.pay_url);
+                    prompt(isTrDash ? "Ödeme Linki (24 saat):" : "Pay Link (24h):", d.pay_url);
                 }
             } else {
-                if (typeof window.wlsToast === "function") window.wlsToast((d && d.message) || "Could not create pay link", "error");
+                if (typeof window.wlsToast === "function") window.wlsToast((d && d.message) || (isTrDash ? "Ödeme linki oluşturulamadı" : "Could not create pay link"), "error");
             }
         }, "json").fail(function() {
             $b.prop("disabled", false);

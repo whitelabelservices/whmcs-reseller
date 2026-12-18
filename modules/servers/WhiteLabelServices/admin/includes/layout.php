@@ -299,7 +299,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
         </div>
     </header>
 
-    <div class="wls-modal-backdrop wls-cmd-backdrop" id="wlsCmdModal" onclick="if(event.target===this) wlsCloseCmd()">
+    <div class="wls-modal-backdrop wls-cmd-backdrop" id="wlsCmdModal" role="dialog" aria-modal="true" onclick="if(event.target===this) wlsCloseCmd()">
         <div class="wls-modal-panel wls-cmd-box">
             <div class="wls-cmd-search">
                 <i class="fas fa-search"></i>
@@ -310,7 +310,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
         </div>
     </div>
 
-    <div class="wls-toast-stack" id="wlsToastStack"></div>
+    <div class="wls-toast-stack" id="wlsToastStack" aria-live="polite" role="status"></div>
 
     <script>
     (function() {

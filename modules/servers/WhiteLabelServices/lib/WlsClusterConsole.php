@@ -519,40 +519,64 @@ class WlsClusterConsole {
         $vmType = 'qemu';
         $pveUser = '';
 
+        if (!class_exists('WlsNotifier') && is_file(__DIR__ . '/WlsNotifier.php')) {
+            require_once __DIR__ . '/WlsNotifier.php';
+        }
         foreach ($clusters as $cluster) {
             $apiHost = strtolower(trim((string) ($cluster['api_host'] ?? '')));
             $apiPort = (int) ($cluster['api_port'] ?? 443);
             if ($apiHost === '' || !preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i', $apiHost)) {
                 continue;
             }
-            // SSRF guard: reject loopback, private, link-local, or CGNAT targets before sending credentials
+            // Restrict PVE cluster ports to standard HTTPS / Proxmox API ports
+            if (!in_array($apiPort, [443, 8006], true)) {
+                $apiPort = 443;
+            }
+            // SSRF guard: validate both literal IPs and ALL A + AAAA records via binary inet_pton() check and pin IP
+            $pinnedIp = null;
             if (filter_var($apiHost, FILTER_VALIDATE_IP)) {
-                if (!filter_var($apiHost, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                if (!WlsNotifier::isPublicRoutableIp($apiHost)) {
                     continue;
                 }
+                $pinnedIp = $apiHost;
             } else {
-                $ips = @gethostbynamel($apiHost);
-                if (!is_array($ips) || empty($ips)) {
+                $resolved = [];
+                $v4 = @gethostbynamel($apiHost);
+                if (is_array($v4)) {
+                    foreach ($v4 as $ip) {
+                        $resolved[] = $ip;
+                    }
+                }
+                if (function_exists('dns_get_record') && defined('DNS_AAAA')) {
+                    $aaaa = @dns_get_record($apiHost, DNS_AAAA);
+                    if (is_array($aaaa)) {
+                        foreach ($aaaa as $rec) {
+                            if (!empty($rec['ipv6'])) {
+                                $resolved[] = (string) $rec['ipv6'];
+                            }
+                        }
+                    }
+                }
+                $resolved = array_values(array_unique($resolved));
+                if (empty($resolved)) {
                     continue;
                 }
                 $safeHost = true;
-                foreach ($ips as $ip) {
-                    if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                foreach ($resolved as $ip) {
+                    if (!WlsNotifier::isPublicRoutableIp($ip)) {
                         $safeHost = false;
                         break;
                     }
-                    $long = ip2long($ip);
-                    if ($long !== false && (($long & 0xFFC00000) === 0x64400000)) { // 100.64.0.0/10 CGNAT
-                        $safeHost = false;
-                        break;
+                    if ($pinnedIp === null && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                        $pinnedIp = $ip;
                     }
                 }
                 if (!$safeHost) {
                     continue;
                 }
-            }
-            if ($apiPort <= 0 || $apiPort > 65535) {
-                $apiPort = 443;
+                if ($pinnedIp === null) {
+                    $pinnedIp = $resolved[0];
+                }
             }
 
             foreach ($credList as $creds) {
@@ -562,6 +586,7 @@ class WlsClusterConsole {
                         'password' => $creds['password'],
                     ]),
                     'content_type' => 'application/x-www-form-urlencoded',
+                    'resolve_ip' => $pinnedIp,
                     'timeout' => 8,
                     'connect_timeout' => 4,
                 ]);

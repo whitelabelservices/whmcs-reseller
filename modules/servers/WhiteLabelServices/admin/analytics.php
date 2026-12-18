@@ -329,7 +329,7 @@ function exportPnlCsv() {
     if (!pnlData || !pnlData.services || !pnlData.services.length) return;
     var safeCell = function(v) {
         var s = String(v === null || v === undefined ? '' : v);
-        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+        if (/^[\s]*[=+\-@]|^[\t\r]/.test(s)) s = "'" + s;
         return '"' + s.replace(/"/g, '""') + '"';
     };
     var lines = ['ServiceID,Domain,Client,Plan,Location,WLS_ID,Cycle,Billed,Currency,MRR_USD,Cost_USD,Profit_USD,Margin_Pct'];

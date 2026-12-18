@@ -581,7 +581,7 @@ $extraStyles = '
                             $visMeta = [
                                 'show_header_banner' => [$isTr ? 'Üst Sunucu Başlık Kartı' : 'Executive Server Header', $isTr ? 'Sunucu adı, durum rozeti ve hızlı eylem başlığı' : 'Hostname, status badge, and quick toolbar'],
                                 'show_power_bar' => [$isTr ? 'Hızlı Güç & Konsol Butonları' : 'Power & Console Toolbar', $isTr ? 'Başlat, Durdur, Yeniden Başlat ve Konsol butonları' : 'Start, Stop, Reboot, and Console actions'],
-                                'show_resource_rings' => [$isTr ? 'CPU / RAM / Disk Halka Göstergeleri' : 'CPU / RAM / Disk Resource Rings', $isTr ? 'Genel Bakış üstündeki 3\'lü kaynak kartları' : '3-column circular spec gauges on Overview'],
+                                'show_resource_rings' => [$isTr ? 'CPU / RAM / Disk Kaynak Kartları' : 'CPU / RAM / Disk Resource Spec Cards', $isTr ? 'Genel Bakış üstündeki 3\'lü donanım özellik kartları' : '3-column allocated hardware spec cards on Overview'],
                                 'show_bandwidth_stats' => [$isTr ? 'Trafik & Bant Genişliği Satırı' : 'Bandwidth Transfer Row', $isTr ? 'Gelen, Giden ve Toplam trafik kartları' : 'Inbound, Outbound, and Total traffic counters'],
                                 'show_os_banner' => [$isTr ? 'İşletim Sistemi (OS) Kartı' : 'Operating System Banner', $isTr ? 'Kurulu OS bilgisi ve hızlı Yeniden Kur kısayolu' : 'Installed OS card with quick Reinstall link'],
                                 'show_access_card' => [$isTr ? 'SSH / RDP Erişim Bilgileri Kartı' : 'SSH / RDP Access Credentials Card', $isTr ? 'Kullanıcı adı, şifre göster/gizle ve hızlı komut' : 'Username, password reveal, and 1-click SSH/RDP'],
@@ -666,8 +666,8 @@ $extraStyles = '
                         <div id="wlsPreviewRoot" data-layout="<?= wls_e($cfg['layout']) ?>" data-header="<?= wls_e($cfg['header_style']) ?>">
                             <div class="pv-shell">
                                 <!-- Preview Header -->
-                                <div class="pv-head" data-pv-vis="show_header_banner">
-                                    <div>
+                                <div class="pv-head" id="pvHeadCard">
+                                    <div data-pv-vis="show_header_banner">
                                         <div style="display:flex;align-items:center;gap:7px;font-weight:800;font-size:13.5px;">
                                             <span id="pvStatusDot" style="width:8px;height:8px;border-radius:50%;background:#10b981;display:inline-block;"></span>
                                             <span>srv-ist-01.cloud.net</span>
@@ -680,7 +680,7 @@ $extraStyles = '
                                         </div>
                                     </div>
                                     <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-                                        <span class="pv-btn-chip pv-primary-btn" data-pv-vis="show_power_bar" id="pvPowerPrimary"><i class="fas fa-terminal"></i> Console</span>
+                                        <span class="pv-btn-chip pv-primary-btn" data-pv-vis="show_power_bar" id="pvPowerPrimary"><i class="fas fa-terminal"></i> <?= $isTr ? 'Konsol' : 'Console' ?></span>
                                         <span class="pv-btn-chip" data-pv-vis="show_power_bar" id="pvPowerSecondary"><i class="fas fa-redo"></i></span>
                                         <span class="pv-btn-chip" data-pv-vis="show_sync_button"><i class="fas fa-sync"></i></span>
                                         <span class="pv-btn-chip" data-pv-vis="show_upgrade_buttons"><i class="fas fa-arrow-up"></i></span>
@@ -719,7 +719,7 @@ $extraStyles = '
                                         <span class="pv-btn-chip pv-primary-btn"><?= $isTr ? 'OS Yeniden Kur' : 'Reinstall OS' ?></span>
                                     </div>
                                     <div class="pv-term" data-pv-vis="show_access_card">
-                                        <div style="color:#94a3b8;margin-bottom:4px;">SSH Quick Connect</div>
+                                        <div style="color:#94a3b8;margin-bottom:4px;"><?= $isTr ? 'Hızlı SSH Bağlantısı' : 'SSH Quick Connect' ?></div>
                                         <div style="color:#34d399;">$ ssh root@203.0.113.10</div>
                                     </div>
                                 </div>

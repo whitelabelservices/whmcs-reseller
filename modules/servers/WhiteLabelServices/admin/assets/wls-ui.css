@@ -14,8 +14,8 @@
     --wls-border-strong: rgba(255, 255, 255, 0.14);
 
     --wls-text: #f4f6fb;
-    --wls-text-secondary: #98a2b8;
-    --wls-text-muted: #647089;
+    --wls-text-secondary: #a8b3cf;
+    --wls-text-muted: #94a3b8;
 
     --wls-accent: #6366f1;
     --wls-accent-2: #8b5cf6;
@@ -1062,7 +1062,7 @@ html[data-wls-theme="pearl"] .wls-badge-terminated { background: rgba(100, 116, 
 
 .wls-modal-close:hover { color: var(--wls-text); border-color: var(--wls-border-strong); }
 
-.wls-modal-body { padding: 20px; }
+.wls-modal-body { padding: 20px; max-height: 75vh; overflow-y: auto; }
 .wls-modal-foot {
     padding: 14px 20px;
     border-top: 1px solid var(--wls-border);

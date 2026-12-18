@@ -135,7 +135,7 @@ $extraStyles = '
     </main>
 
     <!-- Publish White-Label Client Banner Modal -->
-    <div class="wls-modal-backdrop" id="bannerModal" onclick="if(event.target===this) closeBannerModal();">
+    <div class="wls-modal-backdrop" id="bannerModal" role="dialog" aria-modal="true" onclick="if(event.target===this) closeBannerModal();">
         <div class="wls-modal-panel" style="max-width:560px;">
             <div class="wls-modal-head">
                 <h3><i class="fas fa-broadcast-tower" style="color:var(--wls-accent-text);"></i> <?= $lang === 'tr' ? 'Müşteri Panelinde Duyuru Yayınla' : 'Publish White-Label Client Banner' ?></h3>
@@ -308,8 +308,13 @@ function buildSafeNewsSrcdoc(raw) {
         ? '<style>body{margin:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.65;background:#111520;color:#e2e8f0;word-wrap:break-word;}a{color:#818cf8;}img{max-width:100%;height:auto;}</style>'
         : '<style>body{margin:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.65;background:#ffffff;color:#1e293b;word-wrap:break-word;}img{max-width:100%;height:auto;}</style>';
     var baseTag = '<base target="_blank" rel="noopener noreferrer">';
+    var darkOverride = isDark ? '<style>:root{color-scheme:dark;}html,body{background:#111520 !important;color:#e2e8f0 !important;}a{color:#818cf8 !important;}table,td,th,div,p,span{border-color:rgba(255,255,255,0.12);}</style>' : '';
+    if (/<\/head>/i.test(cleaned)) {
+        cleaned = cleaned.replace(/<head\b[^>]*>/i, '$&' + baseTag);
+        return cleaned.replace(/<\/head>/i, darkOverride + '</head>');
+    }
     if (/<head\b[^>]*>/i.test(cleaned)) {
-        return cleaned.replace(/<head\b[^>]*>/i, '$&' + baseTag + (isDark ? '<style>html,body{background:#111520;color:#e2e8f0;}a{color:#818cf8;}</style>' : ''));
+        return cleaned.replace(/<head\b[^>]*>/i, '$&' + baseTag + darkOverride);
     }
     return '<!DOCTYPE html><html><head><meta charset="utf-8">' + baseTag + themeStyle + '</head><body>' + cleaned + '</body></html>';
 }

@@ -323,7 +323,13 @@ class WlsVmBackups {
             }
         }
 
-        $hasStorAudit = !empty($result['storages']);
+        $hasStorAudit = false;
+        foreach ($result['storages'] as $stEntry) {
+            if (!empty($stEntry['can_audit'])) {
+                $hasStorAudit = true;
+                break;
+            }
+        }
         $hasStorAlloc = ($bestWritable !== null);
 
         $result['writable_storage'] = $bestWritable;
@@ -702,9 +708,9 @@ class WlsVmBackups {
             return ['ok' => false, 'error' => $isAdmin ? $sess['error'] : 'Backups temporarily unavailable.'];
         }
 
-        // Check VM current status/lock
+        // Check VM current status/lock (fail-closed if status/current probe fails)
         $stCall = self::pveCallWithRetry($params, 'GET', '/api2/json/nodes/{node}/{vm_type}/{vmid}/status/current', ['timeout' => 8]);
-        $vmLock = '';
+        $vmLock = 'status_unavailable';
         $vmStatus = 'unknown';
         if (!empty($stCall['ok']) && is_array($stCall['body']['data'] ?? null)) {
             $vmLock = (string) ($stCall['body']['data']['lock'] ?? '');
@@ -948,8 +954,12 @@ class WlsVmBackups {
                 ];
                 $cfgCall = self::pveCallWithRetry($params, 'GET', '/api2/json/nodes/{node}/qemu/{vmid}/config', ['timeout' => 8]);
                 if (!empty($cfgCall['ok']) && is_array($cfgCall['body']['data'] ?? null)) {
-                    foreach (['scsi0', 'virtio0', 'sata0', 'ide0'] as $diskKey) {
-                        if (!empty($cfgCall['body']['data'][$diskKey]) && preg_match('/^([^:,]+):/', (string) $cfgCall['body']['data'][$diskKey], $dm)) {
+                    foreach (['scsi0', 'virtio0', 'sata0', 'nvme0', 'ide0', 'scsi1'] as $diskKey) {
+                        $diskVal = (string) ($cfgCall['body']['data'][$diskKey] ?? '');
+                        if ($diskVal === '' || stripos($diskVal, 'media=cdrom') !== false) {
+                            continue;
+                        }
+                        if (preg_match('/^([^:,]+):/', $diskVal, $dm) && strtolower($dm[1]) !== 'none') {
                             $postFields['storage'] = $dm[1];
                             break;
                         }

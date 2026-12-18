@@ -48,11 +48,13 @@ try {
         $defaultCurrency = Capsule::table('tblcurrencies')->orderBy('id', 'asc')->first();
     }
     $defaultCurrencyId = $defaultCurrency ? (int) $defaultCurrency->id : 1;
+    $defaultCurrencyCode = $defaultCurrency ? strtoupper(trim((string) ($defaultCurrency->code ?? 'USD'))) : 'USD';
     $defaultCurrencyRate = ($defaultCurrency && (float) $defaultCurrency->rate > 0) ? (float) $defaultCurrency->rate : 1.0;
 
     // WLS wholesale prices are denominated in USD; anchor currency conversion to USD rate
     $usdCurrency = Capsule::table('tblcurrencies')->where('code', 'USD')->first();
     $usdRate = ($usdCurrency && (float) ($usdCurrency->rate ?? 0) > 0) ? (float) $usdCurrency->rate : $defaultCurrencyRate;
+    $usdToDefaultRate = $defaultCurrencyRate / max(0.000001, $usdRate);
 
     $params = [
         'serverhostname' => $server->hostname,
@@ -270,6 +272,8 @@ try {
             'status' => 'success',
             'selected_category_id' => $categoryId,
             'selected_category_slug' => $selectedCategorySlug,
+            'default_currency_code' => $defaultCurrencyCode,
+            'usd_to_default_rate' => round($usdToDefaultRate, 6),
             'locations' => WlsCatalogHelper::getLocations(),
             'location_counts' => [
                 'matched' => $matchedCounts,

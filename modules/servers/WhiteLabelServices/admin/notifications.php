@@ -185,7 +185,7 @@ $extraStyles = '
     </main>
 
  
-<div class="modal-overlay" id="notifModal" onclick="closeModal(event)">
+<div class="modal-overlay" id="notifModal" role="dialog" aria-modal="true" onclick="closeModal(event)">
     <div class="modal-content" onclick="event.stopPropagation()">
         <div class="modal-header">
             <h3><i class="fas fa-bell"></i> <?= $t['notification_details'] ?></h3>
@@ -290,8 +290,11 @@ function buildSafeHtmlSrcdoc(raw) {
         .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"');
     var isDark = document.documentElement.getAttribute('data-wls-theme') !== 'pearl';
     var baseTag = '<base target="_blank" rel="noopener noreferrer">';
-    var darkOverride = isDark ? '<style>html,body{background:#111520;color:#e2e8f0;}a{color:#818cf8;}</style>' : '';
-    if (/<head\b[^>]*>/i.test(cleaned)) {
+    var darkOverride = isDark ? '<style>:root{color-scheme:dark;}html,body{background:#111520 !important;color:#e2e8f0 !important;}a{color:#818cf8 !important;}table,td,th,div,p,span{border-color:rgba(255,255,255,0.12);}</style>' : '';
+    if (/<\/head>/i.test(cleaned)) {
+        cleaned = cleaned.replace(/<head\b[^>]*>/i, '$&' + baseTag);
+        cleaned = cleaned.replace(/<\/head>/i, darkOverride + '</head>');
+    } else if (/<head\b[^>]*>/i.test(cleaned)) {
         cleaned = cleaned.replace(/<head\b[^>]*>/i, '$&' + baseTag + darkOverride);
     } else if (/<html\b[^>]*>/i.test(cleaned)) {
         cleaned = cleaned.replace(/<html\b[^>]*>/i, '$&<head><meta charset="utf-8">' + baseTag + darkOverride + '</head>');

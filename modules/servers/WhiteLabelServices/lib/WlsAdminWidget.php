@@ -117,10 +117,10 @@ if (class_exists('\WHMCS\Module\AbstractWidget') && !class_exists('WlsAdminDashb
                 . ($data['cache_age_min'] !== null ? ('<span>Balance synced ' . (int) $data['cache_age_min'] . 'm ago</span>') : '')
                 . '</div>'
                 . '<div style="display:flex;gap:6px;flex-wrap:wrap;">'
-                . '<a href="' . $e($data['panel_url']) . '" target="_blank" class="btn btn-primary btn-xs"><i class="fas fa-th-large"></i> WLS Panel</a>'
-                . '<a href="' . $e($base . '/order_manager.php') . '" target="_blank" class="btn btn-default btn-xs"><i class="fas fa-exchange-alt"></i> Order Manager</a>'
-                . '<a href="' . $e($base . '/analytics.php') . '" target="_blank" class="btn btn-default btn-xs"><i class="fas fa-chart-pie"></i> P&amp;L / MRR</a>'
-                . '<a href="' . $e($base . '/pricing.php') . '" target="_blank" class="btn btn-default btn-xs"><i class="fas fa-cubes"></i> Products</a>'
+                . '<a href="' . $e($data['panel_url']) . '" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-xs"><i class="fas fa-th-large"></i> WLS Panel</a>'
+                . '<a href="' . $e($base . '/order_manager.php') . '" target="_blank" rel="noopener noreferrer" class="btn btn-default btn-xs"><i class="fas fa-exchange-alt"></i> Order Manager</a>'
+                . '<a href="' . $e($base . '/analytics.php') . '" target="_blank" rel="noopener noreferrer" class="btn btn-default btn-xs"><i class="fas fa-chart-pie"></i> P&amp;L / MRR</a>'
+                . '<a href="' . $e($base . '/pricing.php') . '" target="_blank" rel="noopener noreferrer" class="btn btn-default btn-xs"><i class="fas fa-cubes"></i> Products</a>'
                 . '</div></div>';
         }
     }

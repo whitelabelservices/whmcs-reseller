@@ -588,6 +588,10 @@ $(document).ready(function() {
 });
 
 function showToast(msg, type) {
+    if (typeof window.wlsToast === "function") {
+        window.wlsToast(msg, type === "error" ? "error" : "success");
+        return;
+    }
     $(".wls-toast").remove();
     var bg = type === "error" ? "linear-gradient(135deg,#ef4444,#dc2626)" : "linear-gradient(135deg,#10b981,#059669)";
     var icon = type === "error" ? "fa-exclamation-circle" : "fa-check-circle";
@@ -697,16 +701,18 @@ function loadProducts() {
             state.matched = d.matched || [];
             state.unmatched = d.unmatched || [];
             state.whmcsGroups = d.whmcs_groups || [];
+            state.usdToDefaultRate = parseFloat(d.usd_to_default_rate) > 0 ? parseFloat(d.usd_to_default_rate) : 1.0;
+            state.defaultCurrencyCode = d.default_currency_code || 'USD';
             state.selectedIds = {};
             populateGroupModeSelect(state.whmcsGroups);
             updateLocationCounters(d.location_counts || {});
             renderAll();
             updateSelectedCounter();
         } else {
-            $("#matchedTable tbody, #unmatchedTable tbody").html('<tr><td colspan="8" style="color:#f87171;">' + wlsEsc(d.message || 'Error') + '</td></tr>');
+            $("#matchedTable tbody, #unmatchedTable tbody").html('<tr><td colspan="8" style="color:#f87171;">' + wlsEsc(d.message || lang.save_error) + '</td></tr>');
         }
     }, "json").fail(function() {
-        $("#matchedTable tbody, #unmatchedTable tbody").html('<tr><td colspan="8" style="color:#f87171;">Error loading products</td></tr>');
+        $("#matchedTable tbody, #unmatchedTable tbody").html('<tr><td colspan="8" style="color:#f87171;">' + wlsEsc(lang.save_error) + '</td></tr>');
     });
 }
 
@@ -781,14 +787,17 @@ function renderMatched() {
     }
     var html = '';
     var belowCostCount = 0;
+    var fxRate = (state.usdToDefaultRate && state.usdToDefaultRate > 0) ? state.usdToDefaultRate : 1.0;
+    var defCurr = state.defaultCurrencyCode || 'USD';
     list.forEach(function(p) {
-        var cost = parseFloat(p.wls_price) || 0;
+        var costUsd = parseFloat(p.wls_price) || 0;
+        var costDef = costUsd * fxRate;
         var curr = parseFloat(p.current_price) || 0;
         var cyc = cycleSuffix(p.price_cycle);
         var marginBadge = '';
-        if (cost > 0) {
-            var pct = ((curr - cost) / cost) * 100;
-            if (curr < cost) {
+        if (costDef > 0) {
+            var pct = ((curr - costDef) / costDef) * 100;
+            if (curr < costDef) {
                 belowCostCount++;
                 marginBadge = ' <span class="wls-badge wls-badge-danger wls-tabular">' + wlsEsc(lang.below_cost) + ' (' + pct.toFixed(0) + '%)</span>';
             } else if (pct < 5) {
@@ -797,13 +806,14 @@ function renderMatched() {
                 marginBadge = ' <span class="wls-badge wls-badge-success wls-tabular">+' + pct.toFixed(0) + '%</span>';
             }
         }
-        html += '<tr data-id="' + wlsEsc(p.whmcs_id) + '" data-wls-id="' + wlsEsc(p.wls_id) + '" data-cost="' + wlsEsc(cost) + '" data-cycle="' + wlsEsc(p.price_cycle || 'm') + '">';
-        html += '<td><div class="product-name">' + wlsEsc(p.whmcs_name) + (p.whmcs_hidden ? ' <small style="color:var(--wls-amber);">(Hidden)</small>' : '') + '</div><div class="product-sub">WHMCS #' + wlsEsc(p.whmcs_id) + '</div></td>';
+        html += '<tr data-id="' + wlsEsc(p.whmcs_id) + '" data-wls-id="' + wlsEsc(p.wls_id) + '" data-cost="' + wlsEsc(costUsd) + '" data-cost-default="' + wlsEsc(costDef.toFixed(4)) + '" data-cycle="' + wlsEsc(p.price_cycle || 'm') + '">';
+        html += '<td><div class="product-name">' + wlsEsc(p.whmcs_name) + (p.whmcs_hidden ? ' <small style="color:var(--wls-amber);">(' + (<?= $lang === 'tr' ? "'Gizli'" : "'Hidden'" ?>) + ')</small>' : '') + '</div><div class="product-sub">WHMCS #' + wlsEsc(p.whmcs_id) + '</div></td>';
         html += '<td>' + renderLocPill(p.location_code, p.wls_location, p.location_flag) + '</td>';
         html += '<td><span class="grp-badge">' + wlsEsc(p.whmcs_group_name || '-') + '</span></td>';
         html += '<td><div>' + wlsEsc(p.wls_name) + ' <small style="color:var(--wls-text-muted);">(#' + wlsEsc(p.wls_id) + ')</small></div>' + renderSpecTags(p.specs) + '</td>';
-        html += '<td class="wls-tabular"><strong style="color:var(--wls-emerald);">' + cost.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small></td>';
-        html += '<td class="wls-tabular">' + curr.toFixed(2) + '<small style="color:var(--wls-text-muted);">' + wlsEsc(cyc) + '</small><div style="margin-top:4px;">' + marginBadge + '</div></td>';
+        var costSub = (defCurr !== 'USD' && costDef > 0) ? ('<div style="font-size:0.72rem;color:var(--wls-text-muted);">&asymp; ' + costDef.toFixed(2) + ' ' + wlsEsc(defCurr) + '</div>') : '';
+        html += '<td class="wls-tabular"><strong style="color:var(--wls-emerald);">' + costUsd.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small>' + costSub + '</td>';
+        html += '<td class="wls-tabular">' + curr.toFixed(2) + ' <small style="color:var(--wls-text-muted);">' + wlsEsc(defCurr) + wlsEsc(cyc) + '</small><div style="margin-top:4px;">' + marginBadge + '</div></td>';
         html += '<td><input type="number" class="price-input newp" value="' + curr.toFixed(2) + '" step="0.01" min="0"></td>';
         html += '<td><div style="display:inline-flex;gap:5px;flex-wrap:wrap;"><button type="button" class="btn-sync-opt js-sync-opt" data-whmcs-id="' + wlsEsc(p.whmcs_id) + '" data-wls-id="' + wlsEsc(p.wls_id) + '"><i class="fas fa-sync-alt"></i> ' + wlsEsc(lang.sync_options) + '</button><button type="button" class="wls-btn wls-btn-secondary wls-btn-sm js-prod-policy" data-whmcs-id="' + wlsEsc(p.whmcs_id) + '" data-name="' + wlsEsc(p.whmcs_name) + '" title="' + (<?= $lang === 'tr' ? "'Müşteri İzin Politikası'" : "'Client Feature Policy'" ?>) + '"><i class="fas fa-user-shield"></i></button></div></td>';
         html += '</tr>';
@@ -996,7 +1006,7 @@ function bulkImportSelected() {
             failCount++;
             $rowBtn.prop("disabled", false).html('<i class="fas fa-plus"></i> ' + wlsEsc(lang.create_product));
             $("#bulkProgressBar").css("width", Math.round((done / total) * 100) + "%");
-            $("#bulkProgressLog").append('<div style="color:var(--wls-rose);">&#10007; #' + wlsEsc(item.wls_id) + ': Network error</div>');
+            $("#bulkProgressLog").append('<div style="color:var(--wls-rose);">&#10007; #' + wlsEsc(item.wls_id) + ': ' + wlsEsc(lang.save_error || 'Network error') + '</div>');
             runNext();
         });
     }
@@ -1006,10 +1016,14 @@ function bulkImportSelected() {
 
 function applyMargin() {
     var m = getMarginValue();
+    var fxRate = (state.usdToDefaultRate && state.usdToDefaultRate > 0) ? state.usdToDefaultRate : 1.0;
     $("#matchedTable tbody tr").each(function() {
-        var c = parseFloat($(this).data("cost"));
-        if (c > 0) {
-            $(this).find(".newp").val((c * (1 + m / 100)).toFixed(2)).addClass("updated");
+        var cDef = parseFloat($(this).attr("data-cost-default"));
+        if (!isFinite(cDef) || cDef <= 0) {
+            cDef = (parseFloat($(this).data("cost")) || 0) * fxRate;
+        }
+        if (cDef > 0) {
+            $(this).find(".newp").val((cDef * (1 + m / 100)).toFixed(2)).addClass("updated");
         }
     });
 }
@@ -1104,7 +1118,7 @@ function syncConfigOptions(whmcsId, wlsId, btn) {
     }, function(d) {
         $(btn).prop("disabled", false).html('<i class="fas fa-sync-alt"></i> ' + wlsEsc(lang.sync_options));
         if (d.status === "success") {
-            showToast(d.message || "Synced!", "success");
+            showToast(d.message || (lang.synced_badge || "Synced!"), "success");
         } else {
             showToast(d.message || lang.save_error, "error");
         }
@@ -1116,7 +1130,7 @@ function syncConfigOptions(whmcsId, wlsId, btn) {
 </script>
 
 <!-- Per-Product Client Feature Policy Modal -->
-<div class="wls-modal-backdrop" id="policyModal" onclick="if(event.target===this) closeProductPolicyModal();">
+<div class="wls-modal-backdrop" id="policyModal" role="dialog" aria-modal="true" onclick="if(event.target===this) closeProductPolicyModal();">
     <div class="wls-modal-panel" style="max-width:520px;">
         <div class="wls-modal-head">
             <h3><i class="fas fa-user-shield" style="color:var(--wls-accent-text);"></i> <span id="policyModalTitle">Policy</span></h3>

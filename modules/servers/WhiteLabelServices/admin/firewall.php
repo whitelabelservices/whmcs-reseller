@@ -415,7 +415,7 @@ function renderGroupDetail(g) {
         + '<div>'
         + '  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
         + '    <h2 style="margin:0;font-size:1.12rem;">' + fwEsc(g.name) + '</h2>'
-        + '    <span class="wls-badge wls-badge-neutral">#' + g.id + ' • rev ' + (g.revision || 1) + '</span>'
+        + '    <span class="wls-badge wls-badge-neutral">#' + Number(g.id || 0) + ' • rev ' + Number(g.revision || 1) + '</span>'
         + '  </div>'
         + (g.description ? ('<div style="font-size:0.8rem;color:var(--wls-text-muted);margin-top:3px;">' + fwEsc(g.description) + '</div>') : '')
         + '</div>'
@@ -450,7 +450,7 @@ function renderGroupDetail(g) {
             + '<select class="wls-input" id="fwAttachCandSelect" style="padding:6px 10px;font-size:0.78rem;min-width:210px;width:auto;">';
         cands.forEach(function(cd) {
             var lbl = (cd.whmcs ? ('WHMCS #' + cd.whmcs.whmcs_service_id + ' — ' + (cd.whmcs.whmcs_domain || cd.domain)) : (cd.domain || ('WLS #' + cd.service_id))) + (cd.ip ? (' (' + cd.ip + ')') : '');
-            html += '<option value="' + cd.service_id + '">' + fwEsc(lbl) + '</option>';
+            html += '<option value="' + Number(cd.service_id || 0) + '">' + fwEsc(lbl) + '</option>';
         });
         html += '</select><button type="button" class="wls-btn wls-btn-primary wls-btn-sm" onclick="attachCandidateServer()"><i class="fas fa-link"></i> ' + (fwIsTr ? 'Bağla' : 'Attach') + '</button></div>';
     }
@@ -462,7 +462,7 @@ function renderGroupDetail(g) {
         html += '<table class="fw-rule-table"><thead><tr><th>' + (fwIsTr ? 'Sunucu' : 'Server') + '</th><th>IP</th><th>' + (fwIsTr ? 'Durum' : 'State') + '</th><th style="text-align:right;">' + (fwIsTr ? 'İşlem' : 'Actions') + '</th></tr></thead><tbody>';
         links.forEach(function(lk) {
             var stCls = lk.state === 'active' ? 'wls-badge-success' : (lk.state === 'error' ? 'wls-badge-danger' : 'wls-badge-warning');
-            var whInfo = lk.whmcs ? ('<strong>WHMCS #' + lk.whmcs.whmcs_service_id + '</strong> • ' + fwEsc(lk.whmcs.whmcs_domain || lk.domain) + '<div style="font-size:0.73rem;color:var(--wls-text-muted);">' + fwEsc(lk.whmcs.client_name) + '</div>') : ('<strong>WLS #' + lk.service_id + '</strong> • ' + fwEsc(lk.domain || lk.title));
+            var whInfo = lk.whmcs ? ('<strong>WHMCS #' + Number(lk.whmcs.whmcs_service_id || 0) + '</strong> • ' + fwEsc(lk.whmcs.whmcs_domain || lk.domain) + '<div style="font-size:0.73rem;color:var(--wls-text-muted);">' + fwEsc(lk.whmcs.client_name) + '</div>') : ('<strong>WLS #' + Number(lk.service_id || 0) + '</strong> • ' + fwEsc(lk.domain || lk.title));
             html += '<tr>'
                 + '<td>' + whInfo + '</td>'
                 + '<td style="font-family:monospace;">' + fwEsc(lk.ip || '—') + '</td>'
@@ -486,7 +486,7 @@ function renderRulesTableHtml(rules) {
     var html = '<div style="overflow-x:auto;"><table class="fw-rule-table"><thead><tr><th>IP</th><th>' + (fwIsTr ? 'Servis' : 'Service') + '</th><th>' + (fwIsTr ? 'Protokol / Port' : 'Proto / Port') + '</th><th>' + (fwIsTr ? 'Kaynak' : 'Source') + '</th><th>' + (fwIsTr ? 'Not' : 'Note') + '</th><th style="text-align:right;"></th></tr></thead><tbody>';
     rules.forEach(function(r) {
         html += '<tr>'
-            + '<td><span class="wls-badge ' + (Number(r.family) === 6 ? 'wls-badge-info' : 'wls-badge-neutral') + '">IPv' + r.family + '</span></td>'
+            + '<td><span class="wls-badge ' + (Number(r.family) === 6 ? 'wls-badge-info' : 'wls-badge-neutral') + '">IPv' + (Number(r.family) === 6 ? 6 : 4) + '</span></td>'
             + '<td><strong>' + fwEsc(r.label || r.preset) + '</strong></td>'
             + '<td style="font-family:monospace;">' + fwEsc(String(r.proto || '').toUpperCase()) + (r.port_display ? (' / ' + fwEsc(r.port_display)) : '') + '</td>'
             + '<td style="font-family:monospace;">' + fwEsc(r.source_display || r.source || 'Any') + '</td>'
@@ -513,8 +513,8 @@ function renderServersTable() {
     srvs.forEach(function(s) {
         var wh = s.whmcs;
         var srvCell = wh
-            ? ('<strong>WHMCS #' + wh.whmcs_service_id + '</strong> • ' + fwEsc(wh.whmcs_domain || s.domain) + '<div style="font-size:0.73rem;color:var(--wls-text-muted);">WLS #' + s.service_id + ' • ' + fwEsc(s.product || '') + '</div>')
-            : ('<strong>WLS #' + s.service_id + '</strong> • ' + fwEsc(s.domain || s.title) + '<div style="font-size:0.73rem;color:var(--wls-text-muted);">' + fwEsc(s.product || '') + '</div>');
+            ? ('<strong>WHMCS #' + Number(wh.whmcs_service_id || 0) + '</strong> • ' + fwEsc(wh.whmcs_domain || s.domain) + '<div style="font-size:0.73rem;color:var(--wls-text-muted);">WLS #' + Number(s.service_id || 0) + ' • ' + fwEsc(s.product || '') + '</div>')
+            : ('<strong>WLS #' + Number(s.service_id || 0) + '</strong> • ' + fwEsc(s.domain || s.title) + '<div style="font-size:0.73rem;color:var(--wls-text-muted);">' + fwEsc(s.product || '') + '</div>');
         var cliCell = wh ? fwEsc(wh.client_name || ('Client #' + wh.whmcs_userid)) : '<span style="color:var(--wls-text-muted);">—</span>';
         var protBadge = s.linked_group_id
             ? ('<span class="wls-badge ' + (s.link_state === 'active' ? 'wls-badge-success' : 'wls-badge-warning') + '"><i class="fas fa-shield-alt"></i> ' + fwEsc(s.link_state || 'active') + '</span>')

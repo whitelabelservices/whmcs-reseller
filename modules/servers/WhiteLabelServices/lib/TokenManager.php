@@ -21,10 +21,10 @@ class WLSTokenManager {
         $str = (string) $message;
         $patterns = [
             '/("(?:password|serverpassword|rootpassword|access_token|refresh_token|refresh|token|ticket|pve_ticket|vnc_ticket|PVEAuthCookie|CSRFPreventionToken|telegram_bot_token|custom_webhook_secret)"\s*:\s*")((?:[^"\\\\]|\\\\.)*)("|$)/i' => '$1[REDACTED]$3',
-            '/(\[(?:password|serverpassword|rootpassword|access_token|refresh_token|refresh|token|ticket|pve_ticket|vnc_ticket)\]\s*=>\s*)[^\r\n]*/i' => '$1[REDACTED]',
+            '/(\[(?:password|serverpassword|rootpassword|access_token|refresh_token|refresh|token|ticket|pve_ticket|vnc_ticket|CSRFPreventionToken|telegram_bot_token|custom_webhook_secret)\]\s*=>\s*)[^\r\n]*/i' => '$1[REDACTED]',
             '/(Authorization:\s*Bearer\s+)[^\s"\'\r\n]+/i' => '$1[REDACTED]',
             '/(CSRFPreventionToken:\s*)[^\s"\'\r\n]+/i' => '$1[REDACTED]',
-            '/((?:password|access_token|refresh_token|ticket|PVEAuthCookie)=)[^&\s"\'\r\n]+/i' => '$1[REDACTED]',
+            '/((?:password|serverpassword|rootpassword|access_token|refresh_token|ticket|vnc_ticket|pve_ticket|PVEAuthCookie|CSRFPreventionToken|telegram_bot_token|custom_webhook_secret)=)[^&\s"\'\r\n]+/i' => '$1[REDACTED]',
         ];
         foreach ($patterns as $regex => $replacement) {
             $res = @preg_replace($regex, $replacement, $str);
@@ -346,6 +346,15 @@ class WLSTokenManager {
     public static function getPendingTicketTasks($limit = 50) {
         try {
             self::createTablesIfNotExists();
+            // Recover tasks left stuck in Processing after a PHP crash/timeout (>15 min)
+            $staleCutoff = date('Y-m-d H:i:s', time() - 900);
+            Capsule::table('mod_wls_ticket_tasks')
+                ->where('status', 'Processing')
+                ->where(function ($q) use ($staleCutoff) {
+                    $q->whereNull('processed_at')->orWhere('processed_at', '<', $staleCutoff);
+                })
+                ->where('created_at', '<', $staleCutoff)
+                ->update(['status' => 'Pending']);
             return Capsule::table('mod_wls_ticket_tasks')
                 ->where('status', 'Pending')
                 ->orderBy('id')
@@ -414,6 +423,11 @@ class WLSTokenManager {
     public static function getPendingCancelTasks($limit = 50) {
         try {
             self::createTablesIfNotExists();
+            $staleCutoff = date('Y-m-d H:i:s', time() - 900);
+            Capsule::table('mod_wls_cancel_tasks')
+                ->where('status', 'Processing')
+                ->where('processed_at', '<', $staleCutoff)
+                ->update(['status' => 'Pending']);
             return Capsule::table('mod_wls_cancel_tasks')
                 ->where('status', 'Pending')
                 ->orderBy('id')
@@ -462,6 +476,11 @@ class WLSTokenManager {
     public static function getPendingUpdateTasks($limit = 50) {
         try {
             self::createTablesIfNotExists();
+            $staleCutoff = date('Y-m-d H:i:s', time() - 900);
+            Capsule::table('mod_wls_update_tasks')
+                ->where('status', 'processing')
+                ->where('updated_at', '<', $staleCutoff)
+                ->update(['status' => 'paid']);
             return Capsule::table('mod_wls_update_tasks')
                 ->where('status', 'paid')
                 ->orderBy('id')
@@ -543,6 +562,11 @@ class WLSTokenManager {
     public static function getPendingUpgradeTasks($limit = 50) {
         try {
             self::createTablesIfNotExists();
+            $staleCutoff = date('Y-m-d H:i:s', time() - 900);
+            Capsule::table('mod_wls_upgrade_tasks')
+                ->where('status', 'Processing')
+                ->where('updated_at', '<', $staleCutoff)
+                ->update(['status' => 'Pending']);
             return Capsule::table('mod_wls_upgrade_tasks')
                 ->where('status', 'Pending')
                 ->orderBy('id')
@@ -835,7 +859,12 @@ class WLSTokenManager {
         }
         $payload['server_id'] = $sid;
         $payload['created_at'] = $now;
-        return Capsule::table('mod_wls_tokens')->insert($payload);
+        try {
+            return Capsule::table('mod_wls_tokens')->insert($payload);
+        } catch (Throwable $dup) {
+            unset($payload['server_id'], $payload['created_at']);
+            return Capsule::table('mod_wls_tokens')->where('server_id', $sid)->update($payload);
+        }
     }
 
      
@@ -944,6 +973,10 @@ class WLSTokenManager {
             ], 'auth_login');
             curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
             curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+            if (defined('CURLPROTO_HTTPS')) {
+                curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+            }
             curl_setopt($ch, CURLOPT_TIMEOUT, 30);
             curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
 
@@ -1630,7 +1663,7 @@ class WLSTokenManager {
                 ->where('id', $whmcsServiceId)
                 ->delete();
         } catch (Exception $e) {
-            self::debugLog("VPS Silme HatasÄ±: " . $e->getMessage());
+            self::debugLog("VPS delete error: " . $e->getMessage());
             return false;
         }
     }
