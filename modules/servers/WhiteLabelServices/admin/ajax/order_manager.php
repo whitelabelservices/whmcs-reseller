@@ -473,13 +473,24 @@ try {
         }
 
         // Collect Orphan WLS Portal services (present on WLS API, not linked in WHMCS)
-        $orphanPortal = [];
+        $closedStatuses = ['cancelled', 'canceled', 'terminated', 'fraud'];
+        $orphanOpen = [];
+        $orphanClosed = [];
         foreach ($portalById as $pid => $pSvc) {
             if (!isset($linkedPortalIds[$pid])) {
-                $orphanPortal[] = $pSvc;
+                $stNorm = wls_om_normalize_status($pSvc['status'] ?? '');
+                $pSvc['is_closed'] = in_array($stNorm, $closedStatuses, true);
+                if ($pSvc['is_closed']) {
+                    $orphanClosed[] = $pSvc;
+                } else {
+                    $orphanOpen[] = $pSvc;
+                }
             }
         }
+        $orphanPortal = array_merge($orphanOpen, $orphanClosed);
         $summary['orphan_portal'] = count($orphanPortal);
+        $summary['orphan_open'] = count($orphanOpen);
+        $summary['orphan_closed'] = count($orphanClosed);
 
         echo json_encode([
             'status' => 'success',
@@ -925,6 +936,29 @@ try {
         $serverParams = wls_om_get_server_params();
         $serverId = $serverParams ? (int) $serverParams['serverid'] : 0;
 
+        // Guard: never import an already Cancelled / Terminated / Fraud WLS service as Active in WHMCS
+        if ($serverParams) {
+            $chkTok = WLSTokenManager::getToken($serverParams);
+            if ($chkTok) {
+                $chkApi = WhiteLabelServices_getApiBaseUrl($serverParams);
+                $chkRes = WhiteLabelServices_ApiRequestWithTokenRefresh(
+                    $chkApi . '/api/service/' . rawurlencode($wlsServiceId),
+                    $chkTok,
+                    $serverParams,
+                    'GET',
+                    null
+                );
+                $liveStatus = '';
+                if (is_array($chkRes)) {
+                    $liveStatus = (string) ($chkRes['service']['status'] ?? $chkRes['status'] ?? '');
+                }
+                if (in_array(wls_om_normalize_status($liveStatus), ['cancelled', 'terminated', 'fraud'], true)) {
+                    echo json_encode(['status' => 'error', 'message' => 'WLS #' . $wlsServiceId . ' is already ' . $liveStatus . ' and cannot be imported as an Active WHMCS service.']);
+                    exit;
+                }
+            }
+        }
+
         $paymentMethod = Capsule::table('tblpaymentgateways')->where('setting', 'visible')->where('value', 'on')->value('gateway');
         if (!$paymentMethod) {
             $paymentMethod = Capsule::table('tblpaymentgateways')->value('gateway') ?: 'banktransfer';
@@ -999,25 +1033,47 @@ try {
             exit;
         }
         $apiBase = WhiteLabelServices_getApiBaseUrl($serverParams);
+
+        // Guard: check live portal status first — never send cancellation for already Cancelled/Terminated/Fraud services
+        $chkRes = WhiteLabelServices_ApiRequestWithTokenRefresh(
+            $apiBase . '/api/service/' . rawurlencode($wlsServiceId),
+            $token,
+            $serverParams,
+            'GET',
+            null
+        );
+        if (is_array($chkRes)) {
+            $svcObj = is_array($chkRes['service'] ?? null) ? $chkRes['service'] : $chkRes;
+            $liveStatus = (string) ($svcObj['status'] ?? '');
+            $liveNorm = wls_om_normalize_status($liveStatus);
+            if (in_array($liveNorm, ['cancelled', 'terminated', 'fraud'], true)) {
+                echo json_encode(['status' => 'error', 'message' => 'WLS #' . $wlsServiceId . ' is already ' . ($liveStatus ?: 'closed') . '. No cancellation request is needed.']);
+                exit;
+            }
+            if (!empty($svcObj['cancellation_request'])) {
+                echo json_encode(['status' => 'error', 'message' => 'A cancellation request already exists for WLS #' . $wlsServiceId . '.']);
+                exit;
+            }
+        }
+
         $payload = [
             'id' => (int) $wlsServiceId,
             'immediate' => $immediate ? 1 : 0,
             'reason' => 'Orphan service cancelled by reseller admin via WLS Order Manager',
         ];
-        $res = WhiteLabelServices_ApiRequestWithTokenRefresh(
-            $apiBase . '/api/service/' . rawurlencode($wlsServiceId) . '/cancel',
-            $token,
-            $serverParams,
-            'POST',
-            $payload
-        );
-        if (!is_array($res) || !empty($res['_error']) || !empty($res['error'])) {
-            $errMsg = 'Failed to cancel WLS #' . $wlsServiceId;
-            if (is_array($res) && !empty($res['error'])) {
-                $errMsg = is_array($res['error']) ? implode('; ', $res['error']) : (string) $res['error'];
-            } elseif (is_array($res) && !empty($res['message'])) {
-                $errMsg = (string) $res['message'];
+        $cancelUrl = $apiBase . '/api/service/' . rawurlencode($wlsServiceId) . '/cancel';
+        $call = WhiteLabelServices_ApiCall($cancelUrl, $token, 'POST', $payload, 'cancel_orphan');
+        if ((int) ($call['http_code'] ?? 0) === 401 || WhiteLabelServices_IsApiAuthErrorResponse($call['body'] ?? null)) {
+            WLSTokenManager::clearToken((int) $serverParams['serverid']);
+            $freshTok = WLSTokenManager::getToken($serverParams, true);
+            if ($freshTok) {
+                $call = WhiteLabelServices_ApiCall($cancelUrl, $freshTok, 'POST', $payload, 'cancel_orphan');
             }
+        }
+        if (empty($call['ok'])) {
+            $errMsg = !empty($call['api_error'])
+                ? (string) $call['api_error']
+                : (!empty($call['curl_error']) ? (string) $call['curl_error'] : ('Failed to cancel WLS #' . $wlsServiceId . ' (HTTP ' . (int) ($call['http_code'] ?? 0) . ')'));
             WlsAuditLog::record(0, 'cancel_orphan', 'error', 'WLS #' . $wlsServiceId . ': ' . $errMsg);
             echo json_encode(['status' => 'error', 'message' => $errMsg]);
             exit;

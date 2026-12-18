@@ -729,7 +729,10 @@ function loadOrderManager() {
         $('#kpiProv').text(s.provisioning || 0);
         var issueTotal = (s.mismatch || 0) + (s.unlinked || 0);
         $('#kpiIssues').text(issueTotal);
-        $('#kpiOrphanBadge').text(omLang.orphan_count + ': ' + (s.orphan_portal || 0));
+        var openOrphans = (s.orphan_open !== undefined) ? s.orphan_open : (s.orphan_portal || 0);
+        $('#kpiOrphanBadge')
+            .attr('class', 'wls-badge ' + (openOrphans > 0 ? 'wls-badge-danger' : 'wls-badge-neutral'))
+            .text(omLang.orphan_count + ': ' + openOrphans);
         $('#kpiIssuesSub').text(omLang.f_mismatch + ': ' + (s.mismatch || 0) + ' • ' + omLang.f_unlinked + ': ' + (s.unlinked || 0));
 
         $('#tabWhmcsCount').text(s.total_whmcs || 0);
@@ -835,13 +838,25 @@ function renderOrphanTable() {
         $('#omOrphanBody').html('<tr><td colspan="7" style="text-align:center;padding:42px;color:var(--wls-emerald);"><i class="fas fa-check-circle" style="margin-right:6px;"></i>' + wlsEsc(omLang.no_orphans) + '</td></tr>');
         return;
     }
+    var isTrOm = <?= $lang === 'tr' ? 'true' : 'false' ?>;
     var html = list.map(function(p) {
         var idStr = String(p.id || '');
-        var acts = '<div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;">'
-            + '<button type="button" class="wls-btn wls-btn-success wls-btn-sm js-om-import-orphan" data-wls-id="' + wlsEsc(idStr) + '"><i class="fas fa-file-import"></i> ' + wlsEsc(omLang.import_btn) + '</button>'
-            + '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm js-om-cancel-orphan" data-wls-id="' + wlsEsc(idStr) + '"><i class="fas fa-ban"></i> ' + wlsEsc(omLang.cancel_orphan_btn) + '</button>'
-            + '</div>';
-        return '<tr>'
+        var stNorm = String(p.status || '').toLowerCase().trim();
+        var isClosed = !!p.is_closed || stNorm === 'cancelled' || stNorm === 'canceled' || stNorm === 'terminated' || stNorm === 'fraud';
+        var hasCancelReq = !!p.cancellation_request;
+        var acts = '<div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;align-items:center;">';
+        if (isClosed) {
+            acts += '<span class="wls-badge wls-badge-terminated"><i class="fas fa-check-circle"></i> ' + (isTrOm ? 'Zaten İptal / Kapalı' : 'Already Closed') + '</span>';
+        } else {
+            acts += '<button type="button" class="wls-btn wls-btn-success wls-btn-sm js-om-import-orphan" data-wls-id="' + wlsEsc(idStr) + '"><i class="fas fa-file-import"></i> ' + wlsEsc(omLang.import_btn) + '</button>';
+            if (hasCancelReq) {
+                acts += '<span class="wls-badge wls-badge-warning"><i class="fas fa-clock"></i> ' + (isTrOm ? 'İptal Talebi Mevcut' : 'Cancel Pending') + '</span>';
+            } else {
+                acts += '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm js-om-cancel-orphan" data-wls-id="' + wlsEsc(idStr) + '"><i class="fas fa-ban"></i> ' + wlsEsc(omLang.cancel_orphan_btn) + '</button>';
+            }
+        }
+        acts += '</div>';
+        return '<tr' + (isClosed ? ' style="opacity:0.72;"' : '') + '>'
             + '<td class="wls-tabular"><code>#' + wlsEsc(idStr) + '</code></td>'
             + '<td style="font-weight:600;">' + wlsEsc(p.domain || '—') + '</td>'
             + '<td>' + wlsEsc(p.name || '—') + '</td>'
