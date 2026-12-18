@@ -7,7 +7,7 @@ if (!defined('WHMCS')) {
 use WHMCS\Database\Capsule;
 
 if (!defined('WLS_MODULE_VERSION')) {
-    define('WLS_MODULE_VERSION', '1.2.0');
+    define('WLS_MODULE_VERSION', '1.2.1');
 }
 
 if (!defined('WLS_CONFIG_ENDPOINT')) {

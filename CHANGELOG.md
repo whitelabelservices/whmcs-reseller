@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.2.1] - 2026-12-18
+
+### Security
+- **End-to-End SSRF & DNS-Rebinding Hardening:** Upgraded `WlsNotifier::isPublicRoutableIp()` to binary `inet_pton()` validation blocking IPv4 RFC1918/loopback/link-local/CGNAT (`100.64.0.0/10`)/reserved and IPv6 ULA/link-local/multicast/IPv4-mapped/NAT64 (`64:ff9b::/96`), enforced across webhooks, Custom Console CNAME health checks, `WlsClusterConsole`, and centrally inside `WhiteLabelServices_pveApiRequest()` with `[443, 8006]` port allowlisting and `CURLOPT_RESOLVE` IP pinning.
+- **100% cURL TLS & Protocol Hardening + Secret Scrubbing:** Enforced `CURLOPT_SSL_VERIFYPEER => true`, `CURLOPT_SSL_VERIFYHOST => 2`, `CURLOPT_FOLLOWLOCATION => false`, and `CURLPROTO_HTTPS` across all 46 `curl_init()` sites; unified `WLS_redactLogSecrets()` with `WLSTokenManager::redactSecrets()` (covering tokens, passwords, Proxmox cookies/CSRF tokens, and webhook secrets) and scrubbed `logModuleCall()` payloads.
+- **Hardened Console CSP & CI Supply Chain:** Replaced `'unsafe-inline'` in `WhiteLabelServices_renderConsolePage()` with a per-request 128-bit cryptographic CSP `nonce` and host-pinned `connect-src` (`wss://<host>`); added strict CSP headers to `console.php` error responses; hardened `.github/workflows/release.yml` with SHA-pinned actions, `persist-credentials: false`, and job-scoped permissions; enforced `isOwnedNonSymlinkDir()` on updater backup vaults and added `rel="noopener noreferrer"` across all `target="_blank"` admin links.
+
+### Fixed
+- **Signed Updater & Rollback Reliability (`lib/WlsUpdater.php`):** Fixed `flushCaches($root)` invocation during production update commits, returned `restored_file_paths` from `restoreFromBackupZip()` to resync `updater_installed_files` after manual rollbacks, and made `catch (Throwable)` report accurate `rolled_back` status.
+- **Core, Billing & Order Manager:** Fixed `WhiteLabelServices_SyncVMFromAPI($params)` signature & success detection in `bulk_sync` and `import_orphan`; added USD-to-default-currency FX conversion (`usd_to_default_rate`) in Products & Pricing; fixed `RunFxDriftGuard` USD retail parity (preventing double `fx_floor_margin` markup); scoped `addUpgradeTask` deduplication to `order_id` so distinct consecutive paid upgrades are never dropped; added 401 token refresh and PHP 8 `TypeError` guards to VM power/network actions and `Renew`; added full pagination across Order Manager, Analytics (fail-closed on page-1 failure), Billing Runway, and Dashboard stats; blocked dropdown/radio numeric tier downgrades in `hooks.php`; upgraded 98 `catch (Exception)` blocks to `catch (Throwable)` and normalized WHMCS 7.x/8.x Capsule queries.
+- **PVE Snapshots, Backups & Cloud Firewall:** Fixed 401 PVE ticket refresh during long-running snapshot task polls, transient RBAC (`permissions.checked`) separation, slider quota calculation, fail-closed backup lock probes, `can_audit` storage filtering, QEMU `media=cdrom` skip during restore, and case-insensitive `source_type` normalization across both Client Area and Admin Cloud Firewall endpoints.
+
+### Improved
+- **WCAG 2.1 AA Contrast, Accessibility & 8-Language Parity:** Tuned all 6 Client Area presets and Admin Obsidian Dark / Pearl Light semantic tokens, buttons, muted text, and glass header pills to pass WCAG 2.1 AA (`>= 4.5:1`); added `--wls-ca-on-accent` and `--wls-ca-accent-2` to `SURFACE_VARS` for clean Light/Dark toggling; fixed `show_header_banner: false` compact bar buttons; synchronized `markVmStoppedInUi()` and native `disabled` locking in `startOperationBanner()`; added ARIA `role="tabpanel"`, `role="dialog" aria-modal="true"`, close `aria-label`, and tablist roles across Client Area and Admin pages; synchronized all 8 Client Area language packs (`341/341` keys) and localized remaining Admin TR/EN strings.
+
 ## [1.2.0] - 2026-12-18
 
 ### Security
