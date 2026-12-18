@@ -346,16 +346,27 @@ class WlsClientUiConfig {
         $cardPad = $c['density'] === 'compact' ? '15px' : '22px';
         $gap = $c['density'] === 'compact' ? '12px' : '18px';
 
-        // Secondary muted text derived safely from text/surface contrast
-        $text2 = $isDarkCustom ? '#98a2b8' : '#475569';
-        $textMuted = $isDarkCustom ? '#647089' : '#64748b';
+        // Secondary muted text derived safely from text/surface contrast (WCAG AA >= 4.5:1)
+        $text2 = $isDarkCustom ? '#a8b3cf' : '#475569';
+        $textMuted = $isDarkCustom ? '#94a3b8' : '#64748b';
         $surface2 = $isDarkCustom ? '#181f30' : '#f1f5f9';
         $surface3 = $isDarkCustom ? '#202940' : '#e7edf6';
-        $accentText = $isDarkCustom ? self::lightenHex($colors['primary'], 0.35) : $colors['primary'];
+
+        // Derive dark-mode readable accent & ink colors preserving reseller brand hue
+        $primaryLum = self::relativeLuminance($colors['primary']);
+        $accentDark = ($primaryLum < 0.08)
+            ? self::lightenHex($colors['primary'], 0.52)
+            : (($primaryLum < 0.16) ? self::lightenHex($colors['primary'], 0.22) : $colors['primary']);
+        $accentTextDark = self::lightenHex($colors['primary'], $primaryLum < 0.08 ? 0.62 : 0.42);
+        $accentText = $isDarkCustom ? $accentTextDark : $colors['primary'];
+        $onAccent = self::contrastRatio($colors['primary'], '#ffffff') >= 4.2 ? '#ffffff' : '#0f172a';
 
         return [
             '--wls-ca-accent' => $colors['primary'],
             '--wls-ca-accent-2' => $colors['secondary'],
+            '--wls-ca-accent-dark' => $accentDark,
+            '--wls-ca-accent-text-dark' => $accentTextDark,
+            '--wls-ca-on-accent' => $onAccent,
             '--wls-ca-accent-rgb' => $rgb,
             '--wls-ca-accent2-rgb' => $rgb2,
             '--wls-ca-accent-soft' => 'rgba(' . $rgb . ', ' . ($isDarkCustom ? '0.16' : '0.10') . ')',

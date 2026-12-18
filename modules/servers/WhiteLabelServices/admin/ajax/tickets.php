@@ -134,10 +134,7 @@ try {
                 echo json_encode(['status' => 'error', 'message' => 'Could not download attachment (' . $httpCode . ')']);
                 break;
             }
-            $safeMime = ($contentType !== '' && preg_match('/^[a-z0-9.+\/-]+/i', $contentType, $m))
-                ? $m[0]
-                : 'application/octet-stream';
-            header('Content-Type: ' . $safeMime);
+            header('Content-Type: application/octet-stream');
             header('Content-Disposition: attachment; filename="' . $fileName . '"');
             header('X-Content-Type-Options: nosniff');
             header('Cache-Control: private, no-store');

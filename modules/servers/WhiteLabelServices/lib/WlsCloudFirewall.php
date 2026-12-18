@@ -146,6 +146,7 @@ class WlsCloudFirewall {
             if ($payload !== null) {
                 $headers[] = 'Content-Type: application/json';
             }
+            $respHeaders = [];
             curl_setopt_array($ch, [
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_CUSTOMREQUEST => strtoupper((string) $method),
@@ -153,6 +154,15 @@ class WlsCloudFirewall {
                 CURLOPT_CONNECTTIMEOUT => 10,
                 CURLOPT_SSL_VERIFYPEER => true,
                 CURLOPT_SSL_VERIFYHOST => 2,
+                CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+                CURLOPT_HEADERFUNCTION => function ($curl, $line) use (&$respHeaders) {
+                    $p = explode(':', $line, 2);
+                    if (count($p) === 2) {
+                        $respHeaders[strtolower(trim($p[0]))] = trim($p[1]);
+                    }
+                    return strlen($line);
+                },
             ]);
             if (class_exists('WlsTelemetry')) {
                 WlsTelemetry::applyCurlHeaders($ch, $headers, 'cfw_' . $opTag);
@@ -166,10 +176,11 @@ class WlsCloudFirewall {
             $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $curlErr = curl_error($ch);
             curl_close($ch);
-            return [$code, $raw, $curlErr];
+            return [$code, $raw, $curlErr, $respHeaders];
         };
 
-        list($code, $raw, $curlErr) = $exec($token);
+        $activeToken = $token;
+        list($code, $raw, $curlErr, $respHeaders) = $exec($activeToken);
 
         if ($code === 401) {
             if (!empty($sp['serverid'])) {
@@ -177,8 +188,26 @@ class WlsCloudFirewall {
             }
             $fresh = WLSTokenManager::getToken($sp, true);
             if (is_string($fresh) && $fresh !== '') {
-                list($code, $raw, $curlErr) = $exec($fresh);
+                $activeToken = $fresh;
+                list($code, $raw, $curlErr, $respHeaders) = $exec($activeToken);
             }
+        }
+
+        // Single polite retry on transient 503 busy lock (capped at 1.5s)
+        if ($code === 503) {
+            usleep(1200000);
+            list($code, $raw, $curlErr, $respHeaders) = $exec($activeToken);
+        }
+        if ($code === 429) {
+            $retryAfter = isset($respHeaders['retry-after']) ? (int) $respHeaders['retry-after'] : 60;
+            return [
+                'ok' => false,
+                'http_code' => 429,
+                'error_code' => 'slow_down',
+                'retry_after' => max(1, $retryAfter),
+                'error' => 'Rate limit reached. Please wait a moment before trying again.',
+                'data' => null,
+            ];
         }
 
         if ($raw === false || $code === 0) {
@@ -542,6 +571,15 @@ class WlsCloudFirewall {
         $allowedTemplates = ['basic', 'web', 'windows', 'empty'];
         $tpl = in_array($template, $allowedTemplates, true) ? $template : 'basic';
 
+        // Security guard: never allow client to override an existing admin-managed / already-attached group
+        $existingSrv = self::findServerEntry($params, $ctx['wls_service_id']);
+        if (!$existingSrv['ok']) {
+            return ['ok' => false, 'error' => 'Unable to verify current firewall status. Please try again.'];
+        }
+        if (!empty($existingSrv['server']['linked_group_id'])) {
+            return ['ok' => false, 'error' => 'This server is already attached to a firewall group.', 'error_code' => 'already_linked'];
+        }
+
         $cleanHost = preg_replace('/[^a-zA-Z0-9._-]/', '', (string) $ctx['domain']);
         $groupName = 'svc-' . $serviceId . ($cleanHost !== '' ? ('-' . $cleanHost) : '');
         $groupName = mb_substr($groupName, 0, 64);
@@ -743,29 +781,57 @@ class WlsCloudFirewall {
             return;
         }
         try {
-            $gid = 0;
+            $ctx = self::resolveWlsServiceForWhmcs($sid);
+            $wlsSid = $ctx ? (int) $ctx['wls_service_id'] : 0;
             $row = Capsule::table(self::TABLE_GROUPS)->where('whmcs_service_id', $sid)->first();
-            if ($row && (int) $row->wls_group_id > 0) {
-                $gid = (int) $row->wls_group_id;
-            } else {
-                // Fallback for admin Quick Protect 1:1 groups not recorded in local ownership table
-                $ctx = self::resolveWlsServiceForWhmcs($sid);
-                if ($ctx && $ctx['wls_service_id'] > 0) {
-                    $srvLookup = self::findServerEntry($params, $ctx['wls_service_id']);
-                    if (!empty($srvLookup['ok']) && !empty($srvLookup['server']['linked_group_id'])) {
-                        $gid = (int) $srvLookup['server']['linked_group_id'];
-                    }
+
+            // Fail-closed: only consider deleting groups explicitly owned by this WHMCS service in TABLE_GROUPS.
+            // Admin-created / shared groups are only detached, NEVER deleted automatically.
+            $gid = ($row && (int) $row->wls_group_id > 0) ? (int) $row->wls_group_id : 0;
+            if ($gid <= 0 && $wlsSid > 0) {
+                $srvLookup = self::findServerEntry($params, $wlsSid);
+                if (!empty($srvLookup['ok']) && !empty($srvLookup['server']['linked_group_id'])) {
+                    $sharedGid = (int) $srvLookup['server']['linked_group_id'];
+                    self::detachServer($params, $sharedGid, $wlsSid);
                 }
+                return;
             }
+
             if ($gid > 0) {
                 $grp = self::getGroup($params, $gid);
-                $linksCnt = ($grp['ok'] && isset($grp['data']['group']))
-                    ? (int) ($grp['data']['group']['links_count'] ?? count($grp['data']['group']['links'] ?? []))
-                    : 1;
-                if ($linksCnt <= 1) {
-                    self::deleteGroup($params, $gid);
-                } elseif ($row) {
-                    Capsule::table(self::TABLE_GROUPS)->where('id', $row->id)->delete();
+                // FAIL CLOSED: if getGroup() fails, do NOT delete group (could be shared or active!)
+                if (empty($grp['ok']) || empty($grp['data']['group']) || !is_array($grp['data']['group'])) {
+                    if ($wlsSid > 0) {
+                        self::detachServer($params, $gid, $wlsSid);
+                    }
+                    return;
+                }
+                $gData = $grp['data']['group'];
+                $links = isset($gData['links']) && is_array($gData['links']) ? $gData['links'] : [];
+                $linksCnt = (int) ($gData['links_count'] ?? count($links));
+
+                // Verify that NO OTHER server is linked to this group before deleting
+                $hasOtherServer = false;
+                foreach ($links as $lk) {
+                    $lkSid = (int) ($lk['service_id'] ?? 0);
+                    if ($lkSid > 0 && ($wlsSid <= 0 || $lkSid !== $wlsSid)) {
+                        $hasOtherServer = true;
+                        break;
+                    }
+                }
+
+                if (!$hasOtherServer && $linksCnt <= 1) {
+                    $delRes = self::deleteGroup($params, $gid);
+                    if (!empty($delRes['ok']) && $row) {
+                        Capsule::table(self::TABLE_GROUPS)->where('id', $row->id)->delete();
+                    }
+                } else {
+                    if ($wlsSid > 0) {
+                        self::detachServer($params, $gid, $wlsSid);
+                    }
+                    if ($row) {
+                        Capsule::table(self::TABLE_GROUPS)->where('id', $row->id)->delete();
+                    }
                 }
             }
         } catch (Throwable $e) {

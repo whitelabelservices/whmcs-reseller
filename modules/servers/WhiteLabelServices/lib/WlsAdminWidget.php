@@ -13,7 +13,7 @@ if (class_exists('\WHMCS\Module\AbstractWidget') && !class_exists('WlsAdminDashb
         protected $weight = 140;
         protected $columns = 1;
         protected $cache = false;
-        protected $requiredPermission = '';
+        protected $requiredPermission = 'View Income Totals';
 
         public function getData() {
             $data = [

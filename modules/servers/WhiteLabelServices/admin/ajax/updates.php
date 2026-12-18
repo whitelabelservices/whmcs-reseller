@@ -107,6 +107,7 @@ try {
                 echo json_encode(['status' => 'error', 'message' => 'Explicit confirmation and target version are required.']);
                 exit;
             }
+            @ignore_user_abort(true);
             @set_time_limit(180);
             $res = WlsUpdater::installLatestUpdate($expectedVer, 'admin');
             echo json_encode([
@@ -125,6 +126,7 @@ try {
                 echo json_encode(['status' => 'error', 'message' => 'Explicit confirmation and backup ID are required.']);
                 exit;
             }
+            @ignore_user_abort(true);
             @set_time_limit(180);
             $res = WlsUpdater::rollbackToBackup($backupId, 'admin');
             echo json_encode([

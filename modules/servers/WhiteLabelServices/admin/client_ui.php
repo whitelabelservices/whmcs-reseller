@@ -464,7 +464,7 @@ $extraStyles = '
 
                     <div class="wls-card" style="padding:18px;">
                         <strong style="display:block;font-size:0.9rem;margin-bottom:4px;"><i class="fas fa-columns" style="color:var(--wls-accent-text);margin-right:6px;"></i><?= $isTr ? 'Panel Yerleşim Düzeni' : 'Navigation Layout' ?></strong>
-                        <p style="font-size:0.78rem;color:var(--wls-text-muted);margin:0 0 12px;"><?= $isTr ? 'Sol Yan Menü çok sekmeli yapılarda taşma yapmaz; Üst Sekme ise klasik yatay akış sunar.' : 'Left Sidebar prevents horizontal overflow with 7 tabs; Topbar gives a classic full-width SaaS feel.' ?></p>
+                        <p style="font-size:0.78rem;color:var(--wls-text-muted);margin:0 0 12px;"><?= $isTr ? 'Sol Yan Menü çok sekmeli yapılarda taşma yapmaz; Üst Sekme ise klasik yatay akış sunar.' : 'Left Sidebar prevents horizontal overflow across 9 tabs; Topbar gives a classic full-width SaaS feel.' ?></p>
                         <div class="wls-choice-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));" data-ui-group="layout">
                             <label class="wls-choice-card <?= $cfg['layout'] === 'sidebar' ? 'selected' : '' ?>" onclick="setUiField('layout','sidebar')">
                                 <div class="wls-choice-head"><span class="wls-choice-title"><i class="fas fa-columns"></i> <?= $isTr ? 'Sol Menü' : 'Sidebar' ?></span><span class="wls-choice-radio-dot"></span></div>
@@ -945,7 +945,9 @@ function renderLivePreview() {
         });
     });
 
-    var ratio = contrastRatio(c.text, c.surface);
+    var ratioText = contrastRatio(c.text, c.surface);
+    var ratioBtn = Math.max(contrastRatio(c.primary, '#ffffff'), contrastRatio(c.primary, '#0f172a'));
+    var ratio = Math.min(ratioText, ratioBtn);
     var $cb = $('#pvContrastBadge');
     if (ratio >= 4.5) {
         $cb.attr('class', 'wls-badge wls-badge-success wls-tabular').text('AA ' + ratio.toFixed(1) + ':1');
@@ -967,7 +969,9 @@ function setPreviewVmState(st, btn) {
     $('#pvStatePills .wls-tf-pill').removeClass('active');
     $(btn).addClass('active');
     $('#pvStatusDot').css('background', st === 'running' ? '#10b981' : '#ef4444');
-    $('#pvPowerPrimary').html(st === 'running' ? '<i class="fas fa-terminal"></i> Console' : '<i class="fas fa-play"></i> Start');
+    var lblConsole = uiIsTr ? 'Konsol' : 'Console';
+    var lblStart = uiIsTr ? 'Başlat' : 'Start';
+    $('#pvPowerPrimary').html(st === 'running' ? '<i class="fas fa-terminal"></i> ' + lblConsole : '<i class="fas fa-play"></i> ' + lblStart);
     $('#pvPowerSecondary').toggle(st === 'running');
 }
 

@@ -838,8 +838,8 @@ function renderOrphanTable() {
     var html = list.map(function(p) {
         var idStr = String(p.id || '');
         var acts = '<div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;">'
-            + '<button type="button" class="wls-btn wls-btn-success wls-btn-sm" onclick="openImportOrphanModal(\'' + wlsEsc(idStr) + '\')"><i class="fas fa-file-import"></i> ' + wlsEsc(omLang.import_btn) + '</button>'
-            + '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm" onclick="cancelOrphanService(\'' + wlsEsc(idStr) + '\', this)"><i class="fas fa-ban"></i> ' + wlsEsc(omLang.cancel_orphan_btn) + '</button>'
+            + '<button type="button" class="wls-btn wls-btn-success wls-btn-sm js-om-import-orphan" data-wls-id="' + wlsEsc(idStr) + '"><i class="fas fa-file-import"></i> ' + wlsEsc(omLang.import_btn) + '</button>'
+            + '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm js-om-cancel-orphan" data-wls-id="' + wlsEsc(idStr) + '"><i class="fas fa-ban"></i> ' + wlsEsc(omLang.cancel_orphan_btn) + '</button>'
             + '</div>';
         return '<tr>'
             + '<td class="wls-tabular"><code>#' + wlsEsc(idStr) + '</code></td>'
@@ -1179,11 +1179,9 @@ function openImportOrphanModal(wlsId) {
     var dueStr = String(p.next_due || '').slice(0, 10);
     $('#importOrphanDue').val(/^\d{4}-\d{2}-\d{2}$/.test(dueStr) ? dueStr : '');
     var cyc = String(p.billingcycle || 'Monthly');
-    if ($('#importOrphanCycle option[value="' + cyc + '"]').length) {
-        $('#importOrphanCycle').val(cyc);
-    } else {
-        $('#importOrphanCycle').val('Monthly');
-    }
+    var hasCycOpt = false;
+    $('#importOrphanCycle option').each(function() { if ($(this).val() === cyc) hasCycOpt = true; });
+    $('#importOrphanCycle').val(hasCycOpt ? cyc : 'Monthly');
     $('#importOrphanClient').html('<option value="">Loading...</option>');
     $('#importOrphanProduct').html('<option value="">Loading...</option>');
     $('#omImportOrphanModal').addClass('open');
@@ -1633,6 +1631,12 @@ $(document).ready(function() {
     });
     $(document).on('click', '.js-om-bkp-act', function() {
         runOmBackupAction($(this).attr('data-act'), $(this).attr('data-bkp-id'), $(this).attr('data-bkp-label'));
+    });
+    $(document).on('click', '.js-om-import-orphan', function() {
+        openImportOrphanModal($(this).attr('data-wls-id') || '');
+    });
+    $(document).on('click', '.js-om-cancel-orphan', function() {
+        cancelOrphanService($(this).attr('data-wls-id') || '', this);
     });
     loadOrderManager();
 });

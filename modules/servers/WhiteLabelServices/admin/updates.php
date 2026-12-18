@@ -211,11 +211,11 @@ $extraStyles = '
     </main>
 
     <!-- Confirmed Update Modal -->
-    <div class="wls-modal-backdrop" id="updApplyModal">
-        <div class="wls-modal" style="max-width:540px;">
+    <div class="wls-modal-backdrop" id="updApplyModal" onclick="if(event.target===this) closeUpdModal('updApplyModal')">
+        <div class="wls-modal-panel" style="max-width:540px;" role="dialog" aria-modal="true" aria-labelledby="updApplyTitle">
             <div class="wls-modal-head">
-                <h3><i class="fas fa-shield-alt" style="color:var(--wls-accent-text);margin-right:8px;"></i><?= $isTr ? 'Teyitli Modül Güncellemesi' : 'Confirm Verified Module Update' ?></h3>
-                <button type="button" class="wls-modal-close" onclick="closeUpdModal('updApplyModal')">&times;</button>
+                <h3 id="updApplyTitle"><i class="fas fa-shield-alt" style="color:var(--wls-accent-text);margin-right:8px;"></i><?= $isTr ? 'Teyitli Modül Güncellemesi' : 'Confirm Verified Module Update' ?></h3>
+                <button type="button" class="wls-modal-close" aria-label="Close" onclick="closeUpdModal('updApplyModal')">&times;</button>
             </div>
             <div class="wls-modal-body">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);margin-bottom:12px;">
@@ -247,11 +247,11 @@ $extraStyles = '
     </div>
 
     <!-- Confirmed Rollback Modal -->
-    <div class="wls-modal-backdrop" id="updRollbackModal">
-        <div class="wls-modal" style="max-width:480px;">
+    <div class="wls-modal-backdrop" id="updRollbackModal" onclick="if(event.target===this) closeUpdModal('updRollbackModal')">
+        <div class="wls-modal-panel" style="max-width:480px;" role="dialog" aria-modal="true" aria-labelledby="updRollbackTitle">
             <div class="wls-modal-head">
-                <h3><i class="fas fa-history" style="color:var(--wls-warning);margin-right:8px;"></i><?= $isTr ? 'Yedekten Geri Al (Rollback)' : 'Confirm Rollback from Backup' ?></h3>
-                <button type="button" class="wls-modal-close" onclick="closeUpdModal('updRollbackModal')">&times;</button>
+                <h3 id="updRollbackTitle"><i class="fas fa-history" style="color:var(--wls-warning);margin-right:8px;"></i><?= $isTr ? 'Yedekten Geri Al (Rollback)' : 'Confirm Rollback from Backup' ?></h3>
+                <button type="button" class="wls-modal-close" aria-label="Close" onclick="closeUpdModal('updRollbackModal')">&times;</button>
             </div>
             <div class="wls-modal-body">
                 <input type="hidden" id="updRollbackBid" value="">

@@ -50,6 +50,10 @@ try {
     $defaultCurrencyId = $defaultCurrency ? (int) $defaultCurrency->id : 1;
     $defaultCurrencyRate = ($defaultCurrency && (float) $defaultCurrency->rate > 0) ? (float) $defaultCurrency->rate : 1.0;
 
+    // WLS wholesale prices are denominated in USD; anchor currency conversion to USD rate
+    $usdCurrency = Capsule::table('tblcurrencies')->where('code', 'USD')->first();
+    $usdRate = ($usdCurrency && (float) ($usdCurrency->rate ?? 0) > 0) ? (float) $usdCurrency->rate : $defaultCurrencyRate;
+
     $params = [
         'serverhostname' => $server->hostname,
         'serverusername' => $server->username,
@@ -254,12 +258,13 @@ try {
             }
         }
 
-        $whmcsGroups = Capsule::table('tblproductgroups')
-            ->select('id', 'name', 'slug')
+        $hasGroupSlug = Capsule::schema()->hasColumn('tblproductgroups', 'slug');
+        $rawGroups = Capsule::table('tblproductgroups')
+            ->select($hasGroupSlug ? ['id', 'name', 'slug'] : ['id', 'name'])
             ->orderBy('order', 'asc')
             ->orderBy('id', 'asc')
-            ->get()
-            ->all();
+            ->get();
+        $whmcsGroups = is_array($rawGroups) ? $rawGroups : (is_object($rawGroups) && method_exists($rawGroups, 'all') ? $rawGroups->all() : []);
 
         echo json_encode([
             'status' => 'success',
@@ -325,21 +330,22 @@ try {
 
                 foreach ($currencies as $curr) {
                     $currRate = ((float) ($curr->rate ?? 1.0)) > 0 ? (float) $curr->rate : 1.0;
-                    $rateMult = ((int) $curr->id === $defaultCurrencyId) ? 1.0 : ($currRate / $defaultCurrencyRate);
+                    $defMult = ((int) $curr->id === $defaultCurrencyId) ? 1.0 : ($currRate / $defaultCurrencyRate);
+                    $usdMult = $currRate / $usdRate;
                     $updateData = [];
 
                     if ($priceCycle === 'a' && !isset($periods['m'])) {
-                        $updateData['annually'] = number_format(round($newPrice * $rateMult, 2), 2, '.', '');
+                        $updateData['annually'] = number_format(round($newPrice * $defMult, 2), 2, '.', '');
                     } else {
-                        $updateData['monthly'] = number_format(round($newPrice * $rateMult, 2), 2, '.', '');
+                        $updateData['monthly'] = number_format(round($newPrice * $defMult, 2), 2, '.', '');
                     }
 
                     if (!empty($periods)) {
-                        if (isset($periods['q'])) $updateData['quarterly'] = number_format(round($applyMargin($periods['q']) * $rateMult, 2), 2, '.', '');
-                        if (isset($periods['s'])) $updateData['semiannually'] = number_format(round($applyMargin($periods['s']) * $rateMult, 2), 2, '.', '');
-                        if (isset($periods['a']) && !isset($updateData['annually'])) $updateData['annually'] = number_format(round($applyMargin($periods['a']) * $rateMult, 2), 2, '.', '');
-                        if (isset($periods['b'])) $updateData['biennially'] = number_format(round($applyMargin($periods['b']) * $rateMult, 2), 2, '.', '');
-                        if (isset($periods['t'])) $updateData['triennially'] = number_format(round($applyMargin($periods['t']) * $rateMult, 2), 2, '.', '');
+                        if (isset($periods['q'])) $updateData['quarterly'] = number_format(round($applyMargin($periods['q']) * $usdMult, 2), 2, '.', '');
+                        if (isset($periods['s'])) $updateData['semiannually'] = number_format(round($applyMargin($periods['s']) * $usdMult, 2), 2, '.', '');
+                        if (isset($periods['a']) && !isset($updateData['annually'])) $updateData['annually'] = number_format(round($applyMargin($periods['a']) * $usdMult, 2), 2, '.', '');
+                        if (isset($periods['b'])) $updateData['biennially'] = number_format(round($applyMargin($periods['b']) * $usdMult, 2), 2, '.', '');
+                        if (isset($periods['t'])) $updateData['triennially'] = number_format(round($applyMargin($periods['t']) * $usdMult, 2), 2, '.', '');
                     }
 
                     $pricingExists = Capsule::table('tblpricing')
@@ -493,15 +499,18 @@ try {
                 $allCandidateNames[] = $pair[0];
             }
 
-            $group = Capsule::table('tblproductgroups')
-                ->where('slug', $targetSlug)
-                ->orWhereIn('name', $allCandidateNames)
-                ->first();
+            $hasGroupSlug = Capsule::schema()->hasColumn('tblproductgroups', 'slug');
+            $groupQuery = Capsule::table('tblproductgroups');
+            if ($hasGroupSlug) {
+                $groupQuery->where('slug', $targetSlug)->orWhereIn('name', $allCandidateNames);
+            } else {
+                $groupQuery->whereIn('name', $allCandidateNames);
+            }
+            $group = $groupQuery->first();
 
             if (!$group) {
-                $groupId = (int) Capsule::table('tblproductgroups')->insertGetId([
+                $grpInsert = [
                     'name' => $targetName,
-                    'slug' => $targetSlug,
                     'headline' => $targetHeadline,
                     'tagline' => '',
                     'orderfrmtpl' => '',
@@ -510,7 +519,11 @@ try {
                     'order' => (int) ($locMeta['sort'] ?? 0),
                     'created_at' => date('Y-m-d H:i:s'),
                     'updated_at' => date('Y-m-d H:i:s'),
-                ]);
+                ];
+                if ($hasGroupSlug) {
+                    $grpInsert['slug'] = $targetSlug;
+                }
+                $groupId = (int) Capsule::table('tblproductgroups')->insertGetId($grpInsert);
                 $resolvedGroupName = $targetName;
             } else {
                 $groupId = (int) $group->id;
@@ -598,7 +611,7 @@ try {
         $currencies = Capsule::table('tblcurrencies')->get();
         foreach ($currencies as $curr) {
             $currRate = ((float) ($curr->rate ?? 1.0)) > 0 ? (float) $curr->rate : 1.0;
-            $rateMult = ((int) $curr->id === $defaultCurrencyId) ? 1.0 : ($currRate / $defaultCurrencyRate);
+            $rateMult = $currRate / $usdRate;
             $conv = function ($val) use ($rateMult) {
                 return round($val * $rateMult, 2);
             };
@@ -636,7 +649,7 @@ try {
             ]);
         }
 
-        $syncRes = wls_build_product_config_options($productId, $productName, $prod, $margin, $currencies, $defaultCurrencyId, $defaultCurrencyRate);
+        $syncRes = wls_build_product_config_options($productId, $productName, $prod, $margin, $currencies, $defaultCurrencyId, $usdRate);
         wls_auto_link_upgrade_ladders();
 
         echo json_encode([
@@ -698,7 +711,7 @@ try {
                 Capsule::table('tblproducts')->where('id', $whmcsId)->update([$fcCol => $tmpJson]);
             }
         }
-        $syncRes = wls_build_product_config_options($whmcsId, (string) $whmcsProd->name, $productDetails['product'], $margin, $currencies, $defaultCurrencyId, $defaultCurrencyRate, true);
+        $syncRes = wls_build_product_config_options($whmcsId, (string) $whmcsProd->name, $productDetails['product'], $margin, $currencies, $defaultCurrencyId, $usdRate, true);
 
         echo json_encode([
             'status' => 'success',
@@ -910,12 +923,12 @@ function wls_build_product_config_options($productId, $productName, array $prod,
             $sellingPrice = round($unitPrice * (1 + $margin / 100), 2);
             $sellingSetup = round($unitSetup * (1 + $margin / 100), 2);
 
-            $existingSubs = Capsule::table('tblproductconfigoptionssub')
+            $rawExistingSubs = Capsule::table('tblproductconfigoptionssub')
                 ->where('configid', $optionId)
                 ->orderBy('sortorder', 'asc')
                 ->orderBy('id', 'asc')
-                ->get()
-                ->all();
+                ->get();
+            $existingSubs = is_array($rawExistingSubs) ? $rawExistingSubs : (is_object($rawExistingSubs) && method_exists($rawExistingSubs, 'all') ? $rawExistingSubs->all() : []);
 
             $existingSubsByCount = [];
             $legacySingleSub = null;
@@ -1129,10 +1142,11 @@ function wls_build_product_config_options($productId, $productName, array $prod,
     return ['count' => $configOptionCount, 'group_id' => $configGroupId];
 }
 
-function wls_upsert_configoption_pricing($subId, $sellingPrice, $sellingSetup, $currencies, $defaultCurrencyId, $defaultCurrencyRate) {
+function wls_upsert_configoption_pricing($subId, $sellingPrice, $sellingSetup, $currencies, $defaultCurrencyId, $usdRate) {
+    $baseUsdRate = ((float) $usdRate > 0) ? (float) $usdRate : 1.0;
     foreach ($currencies as $curr) {
         $currRate = ((float) ($curr->rate ?? 1.0)) > 0 ? (float) $curr->rate : 1.0;
-        $rateMult = ((int) $curr->id === $defaultCurrencyId) ? 1.0 : ($currRate / $defaultCurrencyRate);
+        $rateMult = $currRate / $baseUsdRate;
         $cPrice = round($sellingPrice * $rateMult, 2);
         $cSetup = round($sellingSetup * $rateMult, 2);
 

@@ -402,19 +402,40 @@ if (
     $reqType = (string) ($_REQUEST['type'] ?? '');
     $upgSvcId = (int) $_REQUEST['id'];
     try {
+        // Auth guard: prevent pre-auth service/tier enumeration oracle — only act for authenticated owning client
+        $authedClientId = 0;
+        if (class_exists('\\WHMCS\\Authentication\\CurrentUser')) {
+            try {
+                $cu = new \WHMCS\Authentication\CurrentUser();
+                $cObj = $cu->client();
+                if ($cObj && !empty($cObj->id)) {
+                    $authedClientId = (int) $cObj->id;
+                }
+            } catch (\Throwable $ce) {
+            }
+        }
+        if ($authedClientId <= 0 && !empty($_SESSION['uid'])) {
+            $authedClientId = (int) $_SESSION['uid'];
+        }
+        if ($authedClientId <= 0) {
+            throw new \RuntimeException('unauthenticated');
+        }
+
         $upgSvc = \WHMCS\Database\Capsule::table('tblhosting as h')
             ->join('tblproducts as p', 'p.id', '=', 'h.packageid')
             ->where('h.id', $upgSvcId)
+            ->where('h.userid', $authedClientId)
             ->where('p.servertype', 'WhiteLabelServices')
-            ->select('h.id', 'h.packageid')
+            ->select('h.id', 'h.packageid', 'h.userid')
             ->first();
         if ($upgSvc && $reqType === 'configoptions' && isset($_POST['configoption']) && is_array($_POST['configoption'])) {
             $hcoRows = \WHMCS\Database\Capsule::table('tblhostingconfigoptions as hco')
                 ->join('tblproductconfigoptions as pco', 'pco.id', '=', 'hco.configid')
                 ->where('hco.relid', $upgSvcId)
-                ->select('pco.id as configid', 'pco.optionname', 'hco.optionid')
+                ->select('pco.id as configid', 'pco.optionname', 'pco.optiontype', 'hco.optionid', 'hco.qty')
                 ->get();
             foreach ($hcoRows as $hr) {
+                $cid = (int) $hr->configid;
                 $n = strtolower(trim((string) ($hr->optionname ?? '')));
                 if (
                     strpos($n, 'os template') !== false
@@ -425,7 +446,6 @@ if (
                     || $n === 'os'
                     || $n === 'template'
                 ) {
-                    $cid = (int) $hr->configid;
                     $curSubId = (int) $hr->optionid;
                     if ($cid > 0 && $curSubId > 0) {
                         $_POST['configoption'][$cid] = (string) $curSubId;
@@ -435,6 +455,16 @@ if (
                             $_REQUEST['configoption'][$cid] = (string) $curSubId;
                         }
                     }
+                } elseif ((int) ($hr->optiontype ?? 0) === 4 && isset($_POST['configoption'][$cid]) && is_numeric($_POST['configoption'][$cid])) {
+                    // Block quantity downgrade on slider/qty configurable options
+                    $curQty = (int) ($hr->qty ?? 0);
+                    $reqQty = (int) $_POST['configoption'][$cid];
+                    if ($reqQty < $curQty) {
+                        $_POST['configoption'][$cid] = (string) $curQty;
+                        if (isset($_REQUEST['configoption']) && is_array($_REQUEST['configoption'])) {
+                            $_REQUEST['configoption'][$cid] = (string) $curQty;
+                        }
+                    }
                 }
             }
         } elseif ($upgSvc && $reqType === 'package') {
@@ -442,11 +472,16 @@ if (
             if ($targetPid > 0) {
                 $isDowngrade = ($targetPid === (int) $upgSvc->packageid);
                 if (!$isDowngrade) {
+                    $clientCurrId = (int) (\WHMCS\Database\Capsule::table('tblclients')->where('id', $authedClientId)->value('currency') ?? 0);
                     $defaultCurr = \WHMCS\Database\Capsule::table('tblcurrencies')->where('default', 1)->first()
                         ?: \WHMCS\Database\Capsule::table('tblcurrencies')->orderBy('id', 'asc')->first();
-                    $currId = $defaultCurr ? (int) $defaultCurr->id : 1;
+                    $currId = $clientCurrId > 0 ? $clientCurrId : ($defaultCurr ? (int) $defaultCurr->id : 1);
                     $curPrice = wls_upgrade_monthly_norm_price((int) $upgSvc->packageid, $currId);
                     $tgtPrice = wls_upgrade_monthly_norm_price($targetPid, $currId);
+                    if ($curPrice <= 0 && $defaultCurr && $currId !== (int) $defaultCurr->id) {
+                        $curPrice = wls_upgrade_monthly_norm_price((int) $upgSvc->packageid, (int) $defaultCurr->id);
+                        $tgtPrice = wls_upgrade_monthly_norm_price($targetPid, (int) $defaultCurr->id);
+                    }
                     if ($curPrice > 0 && $tgtPrice > 0 && $tgtPrice <= $curPrice) {
                         $isDowngrade = true;
                     }

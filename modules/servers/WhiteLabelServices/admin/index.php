@@ -246,7 +246,7 @@ $extraStyles = '
                     <div class="wls-stat-value" id="stats-credit" style="color:var(--wls-emerald);">-</div>
                 </div>
                 <div class="wls-stat-footer">
-                    <span>Reseller Wallet</span>
+                    <span><?= $lang === 'tr' ? 'Bayi Cüzdanı' : 'Reseller Wallet' ?></span>
                     <button type="button" onclick="openAddFundsModal()" style="background:none;border:0;color:var(--wls-emerald);font-weight:600;cursor:pointer;font-size:inherit;">
                         + <?= wls_e($t['add_funds']) ?>
                     </button>
@@ -264,7 +264,7 @@ $extraStyles = '
                     <div class="wls-stat-value" id="stats-tickets">-</div>
                 </div>
                 <div class="wls-stat-footer">
-                    <span>Portal Support</span>
+                    <span><?= $lang === 'tr' ? 'Portal Destek' : 'Portal Support' ?></span>
                     <a href="tickets.php?lang=<?= wls_e($lang) ?>" style="font-weight:600;"><?= wls_e($t['view_all']) ?> &rarr;</a>
                 </div>
             </div>
@@ -661,7 +661,7 @@ $(document).ready(function() {
                         acts += "<button type='button' class='wls-btn wls-btn-success wls-btn-sm' style='padding:4px 8px;font-size:0.72rem;' onclick='payWlsInvoiceWithCredit(\"" + wlsEsc(numId) + "\", this)' title='" + (isTrDash ? "Bayi Kredisiyle Öde" : "Pay with Wallet Credit") + "'><i class='fas fa-wallet'></i> " + (isTrDash ? "Öde" : "Pay") + "</button>";
                         acts += "<button type='button' class='wls-btn wls-btn-secondary wls-btn-sm' style='padding:4px 8px;font-size:0.72rem;' onclick='shareWlsPayLink(\"" + wlsEsc(numId) + "\", this)' title='" + (isTrDash ? "24 Saatlik Ödeme Linki Oluştur" : "Create 24h Share Pay-Link") + "'><i class='fas fa-share-alt'></i></button>";
                     }
-                    acts += "<a href='" + wlsEsc(pdfLink) + "' class='wls-pdf-btn' title='Download PDF'><i class='fas fa-file-pdf'></i> PDF</a>";
+                    acts += "<a href='" + wlsEsc(pdfLink) + "' class='wls-pdf-btn' title='<?= $lang === 'tr' ? 'PDF İndir' : 'Download PDF' ?>'><i class='fas fa-file-pdf'></i> PDF</a>";
                     acts += "</div>";
                     h += "<tr><td class='wls-tabular'><a href='" + wlsEsc(link) + "' target='_blank' rel='noopener noreferrer' style='font-weight:600;'>#" + wlsEsc(i.id) + "</a></td><td class='wls-tabular' style='font-weight:600;'>" + wlsEsc(i.total) + "</td><td><span class='wls-badge " + sc + "'>" + wlsEsc(i.status) + "</span></td><td class='wls-tabular' style='color:var(--wls-text-secondary);'>" + wlsEsc(i.date) + "</td><td style='text-align:right;'>" + acts + "</td></tr>";
                 });
@@ -702,7 +702,7 @@ $(document).ready(function() {
             });
             $("#recent-tickets").html(h + "</tbody></table></div>");
             $("#recent-tickets").off("click", ".js-ticket-row").on("click", ".js-ticket-row", function() {
-                window.location.href = "tickets.php?id=" + encodeURIComponent($(this).attr("data-ticket-id") || "");
+                window.location.href = "tickets.php?lang=<?= wls_e($lang) ?>&id=" + encodeURIComponent($(this).attr("data-ticket-id") || "");
             });
         } else {
             $("#recent-tickets").html("<div class='wls-empty-state'>" + wlsEsc(dashLang.no_tickets) + "</div>");

@@ -86,14 +86,15 @@
     --wls-ca-surface-2: #171d2d;
     --wls-ca-surface-3: #1f273c;
     --wls-ca-hover: rgba(255, 255, 255, 0.055);
-    --wls-ca-border: rgba(255, 255, 255, 0.09);
-    --wls-ca-border-strong: rgba(255, 255, 255, 0.16);
+    --wls-ca-border: rgba(255, 255, 255, 0.10);
+    --wls-ca-border-strong: rgba(255, 255, 255, 0.18);
     --wls-ca-text: #f4f6fb;
-    --wls-ca-text-2: #98a2b8;
-    --wls-ca-text-muted: #647089;
-    --wls-ca-accent-soft: rgba(var(--wls-ca-accent-rgb), 0.18);
-    --wls-ca-accent-border: rgba(var(--wls-ca-accent-rgb), 0.38);
-    --wls-ca-accent-text: #a5b4fc;
+    --wls-ca-text-2: #a8b3cf;
+    --wls-ca-text-muted: #94a3b8;
+    --wls-ca-accent: var(--wls-ca-accent-dark, #6366f1);
+    --wls-ca-accent-soft: rgba(var(--wls-ca-accent-rgb), 0.20);
+    --wls-ca-accent-border: rgba(var(--wls-ca-accent-rgb), 0.42);
+    --wls-ca-accent-text: var(--wls-ca-accent-text-dark, #a5b4fc);
     --wls-ca-success: #10b981;
     --wls-ca-warning: #f59e0b;
     --wls-ca-danger: #f43f5e;
@@ -243,7 +244,7 @@
 #wls-ca-root[data-wls-header="gradient"] .wls-ca-header {
     background: linear-gradient(135deg, var(--wls-ca-accent) 0%, var(--wls-ca-accent-2) 100%);
     border-color: transparent;
-    color: #ffffff;
+    color: var(--wls-ca-on-accent, #ffffff);
 }
 #wls-ca-root[data-wls-header="gradient"] .wls-ca-header::before {
     content: "";
@@ -259,7 +260,7 @@
 #wls-ca-root[data-wls-header="solid"] .wls-ca-header {
     background: var(--wls-ca-accent);
     border-color: transparent;
-    color: #ffffff;
+    color: var(--wls-ca-on-accent, #ffffff);
 }
 #wls-ca-root[data-wls-header="glass"] .wls-ca-header {
     background: var(--wls-ca-accent-soft);
@@ -1048,7 +1049,7 @@
     gap: 10px;
 }
 .wls-ca-modal-head h4 { margin: 0; font-size: 0.98rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
-.wls-ca-modal-body { padding: 20px; }
+.wls-ca-modal-body { padding: 20px; max-height: 75vh; overflow-y: auto; }
 .wls-ca-modal-foot {
     padding: 14px 20px;
     border-top: 1px solid var(--wls-ca-border);
@@ -1107,13 +1108,17 @@
         display: flex;
         flex-direction: column;
     }
-    #wls-ca-root[data-wls-layout="sidebar"] .wls-ca-nav {
+    #wls-ca-root[data-wls-layout="sidebar"] .wls-ca-nav,
+    #wls-ca-root[data-wls-layout="topbar"] .wls-ca-nav,
+    #wls-ca-root[data-wls-layout="compact"] .wls-ca-nav {
         position: static;
         flex-direction: row;
         overflow-x: auto;
         flex-wrap: nowrap;
         padding: 7px;
+        -webkit-overflow-scrolling: touch;
     }
+    #wls-ca-root .wls-ca-nav .wls-ca-tab { flex-shrink: 0; white-space: nowrap; }
     #wls-ca-root[data-wls-layout="sidebar"] .wls-ca-nav-top,
     #wls-ca-root[data-wls-layout="sidebar"] .wls-ca-nav-group-title { display: none; }
     #wls-ca-root[data-wls-layout="sidebar"][data-wls-rail="collapsed"] .wls-ca-nav-label { display: inline; }
@@ -1126,4 +1131,33 @@
     #wls-ca-root { padding: 12px; }
     .wls-metrics-kpis { grid-template-columns: 1fr; }
     .wls-ca-stepper { grid-template-columns: 1fr; }
+}
+
+/* WCAG 2.1 AA Keyboard Focus Indicators & Reduced Motion */
+#wls-ca-root button:focus-visible,
+#wls-ca-root a:focus-visible,
+#wls-ca-root input:focus-visible,
+#wls-ca-root select:focus-visible,
+#wls-ca-root [tabindex]:focus-visible {
+    outline: 2px solid var(--wls-ca-accent);
+    outline-offset: 2px;
+}
+#wls-ca-root .wls-ca-header.wls-ca-header-compact-only {
+    background: var(--wls-ca-surface) !important;
+    color: var(--wls-ca-text) !important;
+    border: 1px solid var(--wls-ca-border) !important;
+    padding: 12px 16px;
+}
+#wls-ca-root .wls-ca-header.wls-ca-header-compact-only::before { display: none; }
+#wls-ca-root .wls-ca-header.wls-ca-header-compact-only .wls-ca-hbtn {
+    background: var(--wls-ca-surface-2);
+    color: var(--wls-ca-text);
+    border-color: var(--wls-ca-border);
+}
+@media (prefers-reduced-motion: reduce) {
+    #wls-ca-root *, #wls-ca-root *::before, #wls-ca-root *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
 }

@@ -4,7 +4,7 @@ require_once __DIR__ . '/includes/wls_bootstrap.php';
 
 $whmcsRoot = wls_find_whmcs_root_dir(__DIR__);
 if ($whmcsRoot === null || !is_file($whmcsRoot . DIRECTORY_SEPARATOR . 'init.php')) {
-    die('WHMCS init.php bulunamadı');
+    die('WHMCS init.php not found');
 }
 $initPath = $whmcsRoot . DIRECTORY_SEPARATOR . 'init.php';
 

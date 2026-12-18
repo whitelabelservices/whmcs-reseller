@@ -260,6 +260,8 @@ function loadAnalytics() {
         $("#pnlServiceBody").html(svcHtml || '<tr><td colspan="7" style="text-align:center;color:var(--wls-text-muted);">—</td></tr>');
     }, "json").fail(function() {
         $btn.prop("disabled", false);
+        $("#pnlServiceBody").html('<tr><td colspan="7" style="text-align:center;color:var(--wls-danger);">' + (isTr ? 'Bağlantı hatası' : 'Connection error') + '</td></tr>');
+        if (window.wlsToast) window.wlsToast(isTr ? 'Analitik verileri yüklenemedi' : 'Failed to load analytics', 'error');
     });
 }
 
@@ -318,15 +320,22 @@ function runQuoteSim() {
         $("#simResult").html(h);
     }, "json").fail(function() {
         $btn.prop("disabled", false);
+        $("#simResult").html('<div class="wls-alert wls-alert-error"><i class="fas fa-exclamation-triangle"></i> <span>' + (isTr ? 'Simülatör bağlantı hatası' : 'Simulator connection error') + '</span></div>');
+        if (window.wlsToast) window.wlsToast(isTr ? 'Bağlantı hatası' : 'Connection error', 'error');
     });
 }
 
 function exportPnlCsv() {
     if (!pnlData || !pnlData.services || !pnlData.services.length) return;
+    var safeCell = function(v) {
+        var s = String(v === null || v === undefined ? '' : v);
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+        return '"' + s.replace(/"/g, '""') + '"';
+    };
     var lines = ['ServiceID,Domain,Client,Plan,Location,WLS_ID,Cycle,Billed,Currency,MRR_USD,Cost_USD,Profit_USD,Margin_Pct'];
     pnlData.services.forEach(function(s) {
         var row = [s.service_id, s.domain, s.client_name, s.product_name, s.location, s.wls_service_id, s.whmcs_cycle, s.whmcs_amount, s.whmcs_currency, s.mrr_usd, s.cost_usd, s.profit_usd, s.margin_pct];
-        lines.push(row.map(function(v) { return '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"'; }).join(','));
+        lines.push(row.map(safeCell).join(','));
     });
     var blob = new Blob([lines.join('\n')], {type: 'text/csv;charset=utf-8;'});
     var url = URL.createObjectURL(blob);

@@ -34,66 +34,118 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
-      - name: Setup PHP 8.1
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.1'
-          extensions: openssl, zip
-
-      - name: Resolve release metadata
+      - name: Resolve & strictly validate release metadata
         id: meta
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INP_TAG: ${{ github.event.inputs.tag }}
+          INP_MIN_PHP: ${{ github.event.inputs.min_php }}
+          INP_MIN_WHMCS: ${{ github.event.inputs.min_whmcs }}
+          INP_CRIT_SEC: ${{ github.event.inputs.critical_security }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.tag }}"
-            MIN_PHP="${{ github.event.inputs.min_php }}"
-            MIN_WHMCS="${{ github.event.inputs.min_whmcs }}"
-            CRIT_SEC="${{ github.event.inputs.critical_security }}"
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INP_TAG"
+            MIN_PHP="${INP_MIN_PHP:-7.4.0}"
+            MIN_WHMCS="${INP_MIN_WHMCS:-8.0.0}"
+            CRIT_SEC="${INP_CRIT_SEC:-false}"
           else
-            TAG="${GITHUB_REF_NAME}"
+            TAG="$REF_NAME"
             MIN_PHP="7.4.0"
             MIN_WHMCS="8.0.0"
             CRIT_SEC="false"
           fi
-          VERSION="${TAG#v}"
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Invalid SemVer tag: $TAG (expected vX.Y.Z)"
+
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid SemVer tag: expected vX.Y.Z"
             exit 1
           fi
+          VERSION="${TAG#v}"
+          if ! [[ "$MIN_PHP" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::Invalid min_php version format"
+            exit 1
+          fi
+          if ! [[ "$MIN_WHMCS" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::Invalid min_whmcs version format"
+            exit 1
+          fi
+          if [ "$CRIT_SEC" != "true" ] && [ "$CRIT_SEC" != "false" ]; then
+            echo "::error::Invalid critical_security boolean"
+            exit 1
+          fi
+
+          # On workflow_dispatch, if the tag already exists in git, check it out so we package the exact tagged commit
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && git rev-parse "refs/tags/$TAG" >/dev/null 2>&1; then
+            git checkout --detach "refs/tags/$TAG"
+          fi
+
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "min_php=$MIN_PHP" >> "$GITHUB_OUTPUT"
           echo "min_whmcs=$MIN_WHMCS" >> "$GITHUB_OUTPUT"
           echo "critical_security=$CRIT_SEC" >> "$GITHUB_OUTPUT"
 
-      - name: Verify WLS_MODULE_VERSION matches tag
-        shell: bash
-        run: |
-          CODE_VER=$(php -r '
-            $s = file_get_contents("modules/servers/WhiteLabelServices/lib/WlsTelemetry.php");
-            if (preg_match("/define\(\x27WLS_MODULE_VERSION\x27,\s*\x27([^\x27]+)\x27\)/", $s, $m)) {
-              echo $m[1];
-            }
-          ')
-          echo "Tag version: ${{ steps.meta.outputs.version }} | Code WLS_MODULE_VERSION: $CODE_VER"
-          if [ "$CODE_VER" != "${{ steps.meta.outputs.version }}" ]; then
-            echo "::error::WLS_MODULE_VERSION ($CODE_VER) does not match tag version (${{ steps.meta.outputs.version }})"
-            exit 1
-          fi
+      - name: Setup PHP 7.4 (minimum supported version lint)
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '7.4'
 
-      - name: PHP Syntax Lint (all distribution files)
+      - name: PHP 7.4 Syntax Lint (all distribution files)
         shell: bash
         run: |
+          set -euo pipefail
           find modules includes -type f -name '*.php' -print0 | xargs -0 -n1 php -l >/dev/null
-          echo "All PHP files passed syntax lint."
+          echo "All PHP files passed PHP 7.4 syntax lint."
+
+      - name: Setup PHP 8.1 (packaging & signing)
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.1'
+          extensions: openssl, zip
+
+      - name: PHP 8.1 Syntax Lint (all distribution files)
+        shell: bash
+        run: |
+          set -euo pipefail
+          find modules includes -type f -name '*.php' -print0 | xargs -0 -n1 php -l >/dev/null
+          echo "All PHP files passed PHP 8.1 syntax lint."
+
+      - name: Verify WLS_MODULE_VERSION, module.json, and wlsportal.php match tag
+        shell: bash
+        env:
+          REL_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          php -r '
+            $expected = getenv("REL_VERSION");
+            $s = file_get_contents("modules/servers/WhiteLabelServices/lib/WlsTelemetry.php");
+            if (!preg_match("/define\(\s*\x27WLS_MODULE_VERSION\x27\s*,\s*\x27([^\x27]+)\x27\s*\)/", $s, $m) || $m[1] !== $expected) {
+                fwrite(STDERR, "WlsTelemetry.php version mismatch (expected $expected)\n");
+                exit(1);
+            }
+            $mj = json_decode(file_get_contents("modules/servers/WhiteLabelServices/module.json"), true);
+            if (!is_array($mj) || ($mj["version"] ?? "") !== $expected) {
+                fwrite(STDERR, "module.json version mismatch (expected $expected)\n");
+                exit(1);
+            }
+            $wp = file_get_contents("modules/addons/wlsportal/wlsportal.php");
+            if (!preg_match("/\x27version\x27\s*=>\s*\x27([^\x27]+)\x27/", $wp, $wm) || $wm[1] !== $expected) {
+                fwrite(STDERR, "wlsportal.php version mismatch (expected $expected)\n");
+                exit(1);
+            }
+            echo "All 3 module version declarations match $expected.\n";
+          '
 
       - name: Security & Secret Scan
         shell: bash
         run: |
+          set -euo pipefail
           if grep -rnE "BEGIN (EC |RSA |OPENSSH )?PRIVATE KEY|github_pat_[A-Za-z0-9_]+|ghp_[A-Za-z0-9]{20,}|PVEAuthCookie=PVE:" modules includes; then
             echo "::error::Sensitive secret detected in release payload!"
             exit 1
@@ -108,6 +160,7 @@ jobs:
           REL_MIN_WHMCS: ${{ steps.meta.outputs.min_whmcs }}
           REL_CRIT_SEC: ${{ steps.meta.outputs.critical_security }}
         run: |
+          set -euo pipefail
           mkdir -p dist
           ZIP_NAME="wls-whmcs-reseller-v${REL_VERSION}.zip"
           ZIP_PATH="dist/${ZIP_NAME}"
@@ -159,7 +212,6 @@ jobs:
             $sha256 = hash_file("sha256", $zipPath);
             $size = filesize($zipPath);
 
-            // Extract latest changelog section from CHANGELOG.md if present
             $changelogEn = "WLS WHMCS Reseller Module v" . getenv("REL_VERSION");
             if (is_file("CHANGELOG.md")) {
                 $cl = file_get_contents("CHANGELOG.md");
@@ -187,11 +239,12 @@ jobs:
             echo "Packaged $fileCount files, size=$size, sha256=$sha256\n";
           ' "$ZIP_PATH"
 
-      - name: Sign manifest.json with ECDSA-P256 and self-verify against embedded public key
+      - name: Sign manifest.json with ECDSA-P256 and self-verify against WlsUpdater
         shell: bash
         env:
           WLS_SIGNING_PRIVATE_KEY: ${{ secrets.WLS_SIGNING_PRIVATE_KEY }}
         run: |
+          set -euo pipefail
           if [ -z "$WLS_SIGNING_PRIVATE_KEY" ]; then
             echo "::error::Missing repository secret WLS_SIGNING_PRIVATE_KEY"
             exit 1
@@ -205,7 +258,6 @@ jobs:
           base64 -w0 dist/manifest.sig.bin > dist/manifest.json.sig
           rm -f dist/manifest.sig.bin
 
-          # Self-verify signature using WlsUpdater::verifyManifestSignature() directly
           php -r '
             define("WHMCS", true);
             require_once "modules/servers/WhiteLabelServices/lib/WlsTelemetry.php";
@@ -220,14 +272,17 @@ jobs:
             echo "CI ECDSA-P256 signature verified cleanly via WlsUpdater::verifyManifestSignature()!\n";
           '
 
-      - name: Create GitHub Release
+      - name: Publish immutable GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VER: ${{ steps.meta.outputs.version }}
         run: |
-          TAG="${{ steps.meta.outputs.tag }}"
-          VER="${{ steps.meta.outputs.version }}"
+          set -euo pipefail
           ZIP_PATH="dist/wls-whmcs-reseller-v${VER}.zip"
           NOTES_FILE="$(mktemp)"
+          trap 'rm -f "$NOTES_FILE"' EXIT
           php -r '
             $m = json_decode(file_get_contents("dist/manifest.json"), true);
             echo "## WhiteLabelServices WHMCS Module v" . $m["version"] . "\n\n";
@@ -239,11 +294,10 @@ jobs:
           ' > "$NOTES_FILE"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ZIP_PATH" dist/manifest.json dist/manifest.json.sig --clobber
-            gh release edit "$TAG" --notes-file "$NOTES_FILE"
-          else
-            gh release create "$TAG" "$ZIP_PATH" dist/manifest.json dist/manifest.json.sig \
-              --title "WhiteLabelServices WHMCS v${VER}" \
-              --notes-file "$NOTES_FILE"
+            echo "::error::Release $TAG already exists. Published releases are immutable — bump version to publish a new release."
+            exit 1
           fi
-          rm -f "$NOTES_FILE"
+
+          gh release create "$TAG" "$ZIP_PATH" dist/manifest.json dist/manifest.json.sig \
+            --title "WhiteLabelServices WHMCS v${VER}" \
+            --notes-file "$NOTES_FILE"

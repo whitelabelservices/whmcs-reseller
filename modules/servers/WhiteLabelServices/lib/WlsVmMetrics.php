@@ -131,10 +131,20 @@ class WlsVmMetrics {
         if ($sess !== null) {
             $pair = self::queryPvePair($sess, $tf, $cfClean);
             if (!$pair['ok']) {
-                // Ticket expired or VM live-migrated to another Proxmox node -> re-discover cleanly
-                self::clearCachedPveSession($serviceId);
-                $sess = null;
-                $pair = null;
+                $hc = (int) ($pair['http_code'] ?? 0);
+                // Only clear cached PVE session & re-discover on auth expiry (401) or node migration (404/500), never on 403/503/timeout
+                if (in_array($hc, [401, 404, 500], true)) {
+                    self::clearCachedPveSession($serviceId);
+                    $sess = null;
+                    $pair = null;
+                } else {
+                    return [
+                        'ok' => false,
+                        'error' => $includeAdminMeta
+                            ? ('Could not fetch telemetry from hypervisor (' . ($pair['error'] ?? 'unknown') . ')')
+                            : 'Telemetry temporarily unavailable',
+                    ];
+                }
             }
         }
 
@@ -189,10 +199,6 @@ class WlsVmMetrics {
                 continue;
             }
             $ts = (int) $pt['time'];
-            $hasAny = isset($pt['cpu']) || isset($pt['mem']) || isset($pt['netin']) || isset($pt['netout']) || isset($pt['diskread']) || isset($pt['diskwrite']);
-            if (!$hasAny) {
-                continue;
-            }
 
             $pCpu = (isset($pt['cpu']) && is_numeric($pt['cpu']))
                 ? round(max(0.0, min(100.0, ((float) $pt['cpu']) * 100.0)), 2)
@@ -216,21 +222,17 @@ class WlsVmMetrics {
                 if ($mp > $memPctPeak) $memPctPeak = $mp;
                 if ($pMem > $memPeakBytes) $memPeakBytes = $pMem;
             }
-            if ($pNetIn !== null) {
-                if ($pNetIn > $netInPeak) $netInPeak = $pNetIn;
-                $netInLast = $pNetIn;
+            if ($pNetIn !== null && $pNetIn > $netInPeak) {
+                $netInPeak = $pNetIn;
             }
-            if ($pNetOut !== null) {
-                if ($pNetOut > $netOutPeak) $netOutPeak = $pNetOut;
-                $netOutLast = $pNetOut;
+            if ($pNetOut !== null && $pNetOut > $netOutPeak) {
+                $netOutPeak = $pNetOut;
             }
-            if ($pDiskRead !== null) {
-                if ($pDiskRead > $diskReadPeak) $diskReadPeak = $pDiskRead;
-                $diskReadLast = $pDiskRead;
+            if ($pDiskRead !== null && $pDiskRead > $diskReadPeak) {
+                $diskReadPeak = $pDiskRead;
             }
-            if ($pDiskWrite !== null) {
-                if ($pDiskWrite > $diskWritePeak) $diskWritePeak = $pDiskWrite;
-                $diskWriteLast = $pDiskWrite;
+            if ($pDiskWrite !== null && $pDiskWrite > $diskWritePeak) {
+                $diskWritePeak = $pDiskWrite;
             }
 
             $series[] = [

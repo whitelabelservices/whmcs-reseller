@@ -69,24 +69,33 @@
 
     function pad2(n) { return n < 10 ? '0' + n : String(n); }
 
-    function formatAxisTime(ts, timeframe) {
+    function getShortMonth(d, locale) {
+        var fallback = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        try {
+            if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+                return new Intl.DateTimeFormat(locale || (document.documentElement && document.documentElement.lang) || undefined, { month: 'short' }).format(d);
+            }
+        } catch (e) {}
+        return fallback[d.getMonth()] || '';
+    }
+
+    function formatAxisTime(ts, timeframe, locale) {
         var d = new Date(ts * 1000);
         if (isNaN(d.getTime())) return '';
-        var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
         if (timeframe === 'hour' || timeframe === 'day') {
             return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
         }
+        var mon = getShortMonth(d, locale);
         if (timeframe === 'week' || timeframe === 'month') {
-            return pad2(d.getDate()) + ' ' + months[d.getMonth()];
+            return pad2(d.getDate()) + ' ' + mon;
         }
-        return months[d.getMonth()] + ' ' + String(d.getFullYear()).slice(-2);
+        return mon + ' ' + String(d.getFullYear()).slice(-2);
     }
 
-    function formatTooltipTime(ts, timeframe) {
+    function formatTooltipTime(ts, timeframe, locale) {
         var d = new Date(ts * 1000);
         if (isNaN(d.getTime())) return '';
-        var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-        var base = pad2(d.getDate()) + ' ' + months[d.getMonth()] + ' ' + d.getFullYear();
+        var base = pad2(d.getDate()) + ' ' + getShortMonth(d, locale) + ' ' + d.getFullYear();
         if (timeframe === 'year') return base;
         return base + ' • ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
     }
@@ -210,8 +219,15 @@
             yMax = cfg.minMax;
         }
 
+        var minT = times.length ? Number(times[0]) : 0;
+        var maxT = times.length ? Number(times[times.length - 1]) : 0;
+        var spanT = maxT - minT;
+
         function xForIndex(idx) {
             if (times.length <= 1) return padL + plotW / 2;
+            if (spanT > 0 && isFinite(times[idx])) {
+                return padL + ((Number(times[idx]) - minT) / spanT) * plotW;
+            }
             return padL + (idx / (times.length - 1)) * plotW;
         }
 
@@ -259,7 +275,7 @@
                     if (xi === 0) ctx.textAlign = 'left';
                     else if (xi === xCount - 1) ctx.textAlign = 'right';
                     else ctx.textAlign = 'center';
-                    ctx.fillText(formatAxisTime(times[idx], timeframe), xPos, padT + plotH + 8);
+                    ctx.fillText(formatAxisTime(times[idx], timeframe, cfg.locale), xPos, padT + plotH + 8);
                 }
             }
 
@@ -393,10 +409,20 @@
             }
             var ratio = Math.max(0, Math.min(1, (relX - padL) / plotW));
             var idx = Math.round(ratio * (times.length - 1));
+            if (spanT > 0) {
+                var targetT = minT + ratio * spanT;
+                var bestIdx = 0;
+                var bestDiff = Math.abs(Number(times[0]) - targetT);
+                for (var ti = 1; ti < times.length; ti++) {
+                    var diff = Math.abs(Number(times[ti]) - targetT);
+                    if (diff < bestDiff) { bestDiff = diff; bestIdx = ti; }
+                }
+                idx = bestIdx;
+            }
             draw(idx);
 
             var rowsHtml = '<div style="font-size:11px;color:' + palette.tooltipMuted + ';margin-bottom:5px;font-weight:600;">'
-                + esc(formatTooltipTime(times[idx], timeframe)) + '</div>';
+                + esc(formatTooltipTime(times[idx], timeframe, cfg.locale)) + '</div>';
             for (var si = 0; si < seriesList.length; si++) {
                 var sObj = seriesList[si];
                 var sv = sObj.values ? sObj.values[idx] : null;
@@ -479,70 +505,81 @@
             diskWriteVals.push(pt.diskwrite);
         }
 
+        var palette = resolvePalette(theme);
+        var netInColor = palette.dark ? '#38bdf8' : '#0284c7';
+        var netOutColor = palette.dark ? '#f59e0b' : '#d97706';
+        var cpuBaseColor = palette.dark ? '#6366f1' : '#4f46e5';
+        var memBaseColor = palette.dark ? '#10b981' : '#059669';
+        var diskReadColor = palette.dark ? '#8b5cf6' : '#7c3aed';
+        var diskWriteColor = palette.dark ? '#f43f5e' : '#e11d48';
+        var readShort = labels.readShort || (L.read ? L.read.charAt(0).toUpperCase() : 'R');
+        var writeShort = labels.writeShort || (L.write ? L.write.charAt(0).toUpperCase() : 'W');
+        var netModeLabel = (String(data.cf || 'AVERAGE').toUpperCase() === 'MAX') ? L.peak : L.current;
+
         var cpuPct = Number(cur.cpu_pct || 0);
         var memPct = Number(cur.mem_pct || 0);
-        var cpuColor = cpuPct >= 85 ? '#f43f5e' : (cpuPct >= 65 ? '#f59e0b' : '#6366f1');
-        var memColor = memPct >= 90 ? '#f43f5e' : (memPct >= 75 ? '#f59e0b' : '#10b981');
+        var cpuColor = cpuPct >= 85 ? diskWriteColor : (cpuPct >= 65 ? netOutColor : cpuBaseColor);
+        var memColor = memPct >= 90 ? diskWriteColor : (memPct >= 75 ? netOutColor : memBaseColor);
 
         var html = ''
             + '<div class="wls-metrics-kpis">'
             + '  <div class="wls-mkpi-card">'
-            + '    <div class="wls-mkpi-head"><span class="wls-mkpi-label"><i class="fas fa-microchip" style="color:#6366f1;"></i> ' + esc(L.cpu) + '</span><span class="wls-mkpi-pill">' + esc(cur.cpus || 1) + ' ' + esc(L.vcpu) + '</span></div>'
+            + '    <div class="wls-mkpi-head"><span class="wls-mkpi-label"><i class="fas fa-microchip" style="color:' + cpuBaseColor + ';"></i> ' + esc(L.cpu) + '</span><span class="wls-mkpi-pill">' + esc(cur.cpus || 1) + ' ' + esc(L.vcpu) + '</span></div>'
             + '    <div class="wls-mkpi-val">' + esc(formatPercent(cpuPct)) + '</div>'
             + '    <div class="wls-mkpi-bar"><div class="wls-mkpi-bar-fill" style="width:' + Math.min(100, Math.max(2, cpuPct)) + '%;background:' + cpuColor + ';"></div></div>'
             + '    <div class="wls-mkpi-sub">' + esc(L.avg) + ': <strong>' + esc(formatPercent(sum.cpu_avg || 0)) + '</strong> &bull; ' + esc(L.peak) + ': <strong>' + esc(formatPercent(sum.cpu_peak || 0)) + '</strong></div>'
             + '  </div>'
             + '  <div class="wls-mkpi-card">'
-            + '    <div class="wls-mkpi-head"><span class="wls-mkpi-label"><i class="fas fa-memory" style="color:#10b981;"></i> ' + esc(L.memory) + '</span><span class="wls-mkpi-pill">' + esc(formatPercent(memPct)) + '</span></div>'
+            + '    <div class="wls-mkpi-head"><span class="wls-mkpi-label"><i class="fas fa-memory" style="color:' + memBaseColor + ';"></i> ' + esc(L.memory) + '</span><span class="wls-mkpi-pill">' + esc(formatPercent(memPct)) + '</span></div>'
             + '    <div class="wls-mkpi-val">' + esc(formatBytes(cur.mem_bytes || 0, 1)) + ' <span class="wls-mkpi-unit">/ ' + esc(formatBytes(cur.maxmem_bytes || 0, 1)) + '</span></div>'
             + '    <div class="wls-mkpi-bar"><div class="wls-mkpi-bar-fill" style="width:' + Math.min(100, Math.max(2, memPct)) + '%;background:' + memColor + ';"></div></div>'
             + '    <div class="wls-mkpi-sub">' + esc(L.avg) + ': <strong>' + esc(formatPercent(sum.mem_avg_pct || 0)) + '</strong> &bull; ' + esc(L.peak) + ': <strong>' + esc(formatPercent(sum.mem_peak_pct || 0)) + '</strong></div>'
             + '  </div>'
             + '  <div class="wls-mkpi-card">'
-            + '    <div class="wls-mkpi-head"><span class="wls-mkpi-label"><i class="fas fa-network-wired" style="color:#38bdf8;"></i> ' + esc(L.network) + '</span><span class="wls-mkpi-pill">' + esc(L.current) + '</span></div>'
+            + '    <div class="wls-mkpi-head"><span class="wls-mkpi-label"><i class="fas fa-network-wired" style="color:' + netInColor + ';"></i> ' + esc(L.network) + '</span><span class="wls-mkpi-pill">' + esc(netModeLabel) + '</span></div>'
             + '    <div class="wls-mkpi-val" style="font-size:1.08rem;">'
-            + '      <span style="color:#38bdf8;">&darr; ' + esc(formatBitsPerSec(cur.netin_rate || 0)) + '</span>'
+            + '      <span style="color:' + netInColor + ';">&darr; ' + esc(formatBitsPerSec(cur.netin_rate || 0)) + '</span>'
             + '      <span style="opacity:0.35;margin:0 5px;">/</span>'
-            + '      <span style="color:#f59e0b;">&uarr; ' + esc(formatBitsPerSec(cur.netout_rate || 0)) + '</span>'
+            + '      <span style="color:' + netOutColor + ';">&uarr; ' + esc(formatBitsPerSec(cur.netout_rate || 0)) + '</span>'
             + '    </div>'
             + '    <div class="wls-mkpi-sub" style="margin-top:10px;">' + esc(L.total) + ': <strong>&darr; ' + esc(formatBytes(cur.netin_total || 0, 1)) + '</strong> &bull; <strong>&uarr; ' + esc(formatBytes(cur.netout_total || 0, 1)) + '</strong></div>'
             + '  </div>'
             + '  <div class="wls-mkpi-card">'
-            + '    <div class="wls-mkpi-head"><span class="wls-mkpi-label"><i class="fas fa-hdd" style="color:#8b5cf6;"></i> ' + esc(L.diskio) + '</span><span class="wls-mkpi-pill"><i class="fas fa-clock" style="margin-right:3px;"></i>' + esc(formatUptime(cur.uptime || 0, L)) + '</span></div>'
+            + '    <div class="wls-mkpi-head"><span class="wls-mkpi-label"><i class="fas fa-hdd" style="color:' + diskReadColor + ';"></i> ' + esc(L.diskio) + '</span><span class="wls-mkpi-pill"><i class="fas fa-clock" style="margin-right:3px;"></i>' + esc(formatUptime(cur.uptime || 0, L)) + '</span></div>'
             + '    <div class="wls-mkpi-val" style="font-size:1.08rem;">'
-            + '      <span style="color:#8b5cf6;">R ' + esc(formatBytesPerSec(cur.diskread_rate || 0)) + '</span>'
+            + '      <span style="color:' + diskReadColor + ';">' + esc(readShort) + ' ' + esc(formatBytesPerSec(cur.diskread_rate || 0)) + '</span>'
             + '      <span style="opacity:0.35;margin:0 5px;">/</span>'
-            + '      <span style="color:#f43f5e;">W ' + esc(formatBytesPerSec(cur.diskwrite_rate || 0)) + '</span>'
+            + '      <span style="color:' + diskWriteColor + ';">' + esc(writeShort) + ' ' + esc(formatBytesPerSec(cur.diskwrite_rate || 0)) + '</span>'
             + '    </div>'
-            + '    <div class="wls-mkpi-sub" style="margin-top:10px;">' + esc(L.peak) + ': <strong>R ' + esc(formatBytesPerSec(sum.diskread_peak || 0)) + '</strong> &bull; <strong>W ' + esc(formatBytesPerSec(sum.diskwrite_peak || 0)) + '</strong></div>'
+            + '    <div class="wls-mkpi-sub" style="margin-top:10px;">' + esc(L.peak) + ': <strong>' + esc(readShort) + ' ' + esc(formatBytesPerSec(sum.diskread_peak || 0)) + '</strong> &bull; <strong>' + esc(writeShort) + ' ' + esc(formatBytesPerSec(sum.diskwrite_peak || 0)) + '</strong></div>'
             + '  </div>'
             + '</div>'
             + '<div class="wls-metrics-grid">'
             + '  <div class="wls-chart-card">'
             + '    <div class="wls-chart-card-head">'
-            + '      <div class="wls-chart-title"><span class="wls-chart-dot" style="background:#6366f1;"></span> ' + esc(L.cpu) + ' (%)</div>'
+            + '      <div class="wls-chart-title"><span class="wls-chart-dot" style="background:' + cpuBaseColor + ';"></span> ' + esc(L.cpu) + ' (%)</div>'
             + '      <div class="wls-chart-legend"><span>' + esc(L.avg) + ': <strong>' + esc(formatPercent(sum.cpu_avg || 0)) + '</strong></span><span>' + esc(L.peak) + ': <strong>' + esc(formatPercent(sum.cpu_peak || 0)) + '</strong></span></div>'
             + '    </div>'
             + '    <div class="wls-chart-canvas-wrap"><canvas data-wls-chart="cpu"></canvas></div>'
             + '  </div>'
             + '  <div class="wls-chart-card">'
             + '    <div class="wls-chart-card-head">'
-            + '      <div class="wls-chart-title"><span class="wls-chart-dot" style="background:#10b981;"></span> ' + esc(L.memory) + '</div>'
+            + '      <div class="wls-chart-title"><span class="wls-chart-dot" style="background:' + memBaseColor + ';"></span> ' + esc(L.memory) + '</div>'
             + '      <div class="wls-chart-legend"><span>' + esc(L.peak) + ': <strong>' + esc(formatBytes(sum.mem_peak_bytes || 0, 1)) + '</strong></span><span>' + esc(L.total) + ': <strong>' + esc(formatBytes(cur.maxmem_bytes || 0, 1)) + '</strong></span></div>'
             + '    </div>'
             + '    <div class="wls-chart-canvas-wrap"><canvas data-wls-chart="mem"></canvas></div>'
             + '  </div>'
             + '  <div class="wls-chart-card">'
             + '    <div class="wls-chart-card-head">'
-            + '      <div class="wls-chart-title"><span class="wls-chart-dot" style="background:#38bdf8;"></span> ' + esc(L.network) + '</div>'
-            + '      <div class="wls-chart-legend"><span style="color:#38bdf8;">&bull; ' + esc(L.inbound) + ' (' + esc(formatBitsPerSec(sum.netin_peak || 0)) + ')</span><span style="color:#f59e0b;">&bull; ' + esc(L.outbound) + ' (' + esc(formatBitsPerSec(sum.netout_peak || 0)) + ')</span></div>'
+            + '      <div class="wls-chart-title"><span class="wls-chart-dot" style="background:' + netInColor + ';"></span> ' + esc(L.network) + '</div>'
+            + '      <div class="wls-chart-legend"><span style="color:' + netInColor + ';">&bull; ' + esc(L.inbound) + ' (' + esc(formatBitsPerSec(sum.netin_peak || 0)) + ')</span><span style="color:' + netOutColor + ';">&bull; ' + esc(L.outbound) + ' (' + esc(formatBitsPerSec(sum.netout_peak || 0)) + ')</span></div>'
             + '    </div>'
             + '    <div class="wls-chart-canvas-wrap"><canvas data-wls-chart="net"></canvas></div>'
             + '  </div>'
             + '  <div class="wls-chart-card">'
             + '    <div class="wls-chart-card-head">'
-            + '      <div class="wls-chart-title"><span class="wls-chart-dot" style="background:#8b5cf6;"></span> ' + esc(L.diskio) + '</div>'
-            + '      <div class="wls-chart-legend"><span style="color:#8b5cf6;">&bull; ' + esc(L.read) + ' (' + esc(formatBytesPerSec(sum.diskread_peak || 0)) + ')</span><span style="color:#f43f5e;">&bull; ' + esc(L.write) + ' (' + esc(formatBytesPerSec(sum.diskwrite_peak || 0)) + ')</span></div>'
+            + '      <div class="wls-chart-title"><span class="wls-chart-dot" style="background:' + diskReadColor + ';"></span> ' + esc(L.diskio) + '</div>'
+            + '      <div class="wls-chart-legend"><span style="color:' + diskReadColor + ';">&bull; ' + esc(L.read) + ' (' + esc(formatBytesPerSec(sum.diskread_peak || 0)) + ')</span><span style="color:' + diskWriteColor + ';">&bull; ' + esc(L.write) + ' (' + esc(formatBytesPerSec(sum.diskwrite_peak || 0)) + ')</span></div>'
             + '    </div>'
             + '    <div class="wls-chart-canvas-wrap"><canvas data-wls-chart="disk"></canvas></div>'
             + '  </div>'
@@ -557,17 +594,19 @@
 
         renderChart(cCpu, {
             theme: theme,
+            locale: opts.locale,
             timeframe: tf,
             times: times,
             minMax: 20,
             capMax: 100,
             noDataText: L.noData,
             formatY: function (v) { return formatPercent(v); },
-            series: [{ label: L.cpu, color: '#6366f1', values: cpuVals }]
+            series: [{ label: L.cpu, color: cpuBaseColor, values: cpuVals }]
         });
 
         renderChart(cMem, {
             theme: theme,
+            locale: opts.locale,
             timeframe: tf,
             times: times,
             fixedMax: Number(cur.maxmem_bytes || 0) > 0 ? Number(cur.maxmem_bytes) : undefined,
@@ -575,32 +614,34 @@
             minMax: 1048576,
             noDataText: L.noData,
             formatY: function (v) { return formatBytes(v, 1); },
-            series: [{ label: L.memory, color: '#10b981', values: memVals }]
+            series: [{ label: L.memory, color: memBaseColor, values: memVals }]
         });
 
         renderChart(cNet, {
             theme: theme,
+            locale: opts.locale,
             timeframe: tf,
             times: times,
             minMax: 1250,
             noDataText: L.noData,
             formatY: function (v) { return formatBitsPerSec(v); },
             series: [
-                { label: L.inbound, color: '#38bdf8', values: netInVals },
-                { label: L.outbound, color: '#f59e0b', values: netOutVals }
+                { label: L.inbound, color: netInColor, values: netInVals },
+                { label: L.outbound, color: netOutColor, values: netOutVals }
             ]
         });
 
         renderChart(cDisk, {
             theme: theme,
+            locale: opts.locale,
             timeframe: tf,
             times: times,
             minMax: 1024,
             noDataText: L.noData,
             formatY: function (v) { return formatBytesPerSec(v); },
             series: [
-                { label: L.read, color: '#8b5cf6', values: diskReadVals },
-                { label: L.write, color: '#f43f5e', values: diskWriteVals }
+                { label: L.read, color: diskReadColor, values: diskReadVals },
+                { label: L.write, color: diskWriteColor, values: diskWriteVals }
             ]
         });
     }

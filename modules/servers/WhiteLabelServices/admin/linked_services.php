@@ -57,7 +57,8 @@ try {
             ->orderBy('v.id', 'desc')
             ->limit(200);
 
-        $rows = $q->get()->all();
+        $rawRows = $q->get();
+        $rows = is_array($rawRows) ? $rawRows : (is_object($rawRows) && method_exists($rawRows, 'all') ? $rawRows->all() : []);
     }
 } catch (Exception $e) {
     $rows = [];

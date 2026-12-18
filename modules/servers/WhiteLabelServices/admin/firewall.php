@@ -368,8 +368,8 @@ function renderGroupsList() {
     groups.forEach(function(g) {
         var act = Number(g.id) === Number(fwSelectedGroupId) ? ' active' : '';
         var stCls = g.status === 'active' ? 'wls-badge-success' : (g.status === 'error' ? 'wls-badge-danger' : 'wls-badge-warning');
-        var ownerTag = g.whmcs_owner ? ('<span class="wls-badge wls-badge-info" style="font-size:0.65rem;">WHMCS #' + g.whmcs_owner.whmcs_service_id + '</span>') : '';
-        html += '<button type="button" class="fw-group-card' + act + '" onclick="selectGroup(' + g.id + ')">'
+        var ownerTag = g.whmcs_owner ? ('<span class="wls-badge wls-badge-info" style="font-size:0.65rem;">WHMCS #' + Number(g.whmcs_owner.whmcs_service_id || 0) + '</span>') : '';
+        html += '<button type="button" class="fw-group-card' + act + ' js-fw-select-group" data-gid="' + Number(g.id || 0) + '">'
             + '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">'
             + '  <strong style="font-size:0.86rem;color:var(--wls-text);">' + fwEsc(g.name) + '</strong>'
             + '  <span class="wls-badge ' + stCls + '" style="font-size:0.66rem;">' + fwEsc(g.status_label || g.status || 'active') + '</span>'
@@ -468,8 +468,8 @@ function renderGroupDetail(g) {
                 + '<td style="font-family:monospace;">' + fwEsc(lk.ip || '—') + '</td>'
                 + '<td><span class="wls-badge ' + stCls + '">' + fwEsc(lk.state_label || lk.state) + '</span>' + (lk.message ? ('<div style="font-size:0.72rem;color:var(--wls-danger);margin-top:2px;">' + fwEsc(lk.message) + '</div>') : '') + '</td>'
                 + '<td style="text-align:right;white-space:nowrap;">'
-                + (lk.can_reapply ? ('<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" style="margin-right:6px;" onclick="reapplyServer(' + g.id + ',' + lk.service_id + ')"><i class="fas fa-redo"></i></button>') : '')
-                + '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm" onclick="detachServer(' + g.id + ',' + lk.service_id + ')"><i class="fas fa-unlink"></i> ' + (fwIsTr ? 'Ayır' : 'Detach') + '</button>'
+                + (lk.can_reapply ? ('<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm js-fw-reapply" style="margin-right:6px;" data-gid="' + Number(g.id || 0) + '" data-wsid="' + Number(lk.service_id || 0) + '"><i class="fas fa-redo"></i></button>') : '')
+                + '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm js-fw-detach" data-gid="' + Number(g.id || 0) + '" data-wsid="' + Number(lk.service_id || 0) + '"><i class="fas fa-unlink"></i> ' + (fwIsTr ? 'Ayır' : 'Detach') + '</button>'
                 + '</td></tr>';
         });
         html += '</tbody></table>';
@@ -491,7 +491,7 @@ function renderRulesTableHtml(rules) {
             + '<td style="font-family:monospace;">' + fwEsc(String(r.proto || '').toUpperCase()) + (r.port_display ? (' / ' + fwEsc(r.port_display)) : '') + '</td>'
             + '<td style="font-family:monospace;">' + fwEsc(r.source_display || r.source || 'Any') + '</td>'
             + '<td style="color:var(--wls-text-muted);">' + fwEsc(r.note || '—') + '</td>'
-            + '<td style="text-align:right;"><button type="button" class="wls-btn wls-btn-danger wls-btn-sm" onclick="deleteRule(' + r.id + ')"><i class="fas fa-trash-alt"></i></button></td>'
+            + '<td style="text-align:right;"><button type="button" class="wls-btn wls-btn-danger wls-btn-sm js-fw-del-rule" data-rid="' + Number(r.id || 0) + '"><i class="fas fa-trash-alt"></i></button></td>'
             + '</tr>';
     });
     html += '</tbody></table></div>';
@@ -520,12 +520,12 @@ function renderServersTable() {
             ? ('<span class="wls-badge ' + (s.link_state === 'active' ? 'wls-badge-success' : 'wls-badge-warning') + '"><i class="fas fa-shield-alt"></i> ' + fwEsc(s.link_state || 'active') + '</span>')
             : ('<span class="wls-badge wls-badge-neutral">' + (fwIsTr ? 'Korumasız' : 'Unprotected') + '</span>');
         var grpCell = s.linked_group_id
-            ? ('<a href="javascript:void(0)" onclick="switchFwTab(\'groups\');selectGroup(' + s.linked_group_id + ');" style="font-weight:700;color:var(--wls-accent-text);">' + fwEsc(s.linked_group || ('#' + s.linked_group_id)) + '</a>')
+            ? ('<a href="javascript:void(0)" class="js-fw-jump-group" data-gid="' + Number(s.linked_group_id || 0) + '" style="font-weight:700;color:var(--wls-accent-text);">' + fwEsc(s.linked_group || ('#' + Number(s.linked_group_id || 0))) + '</a>')
             : '<span style="color:var(--wls-text-muted);">—</span>';
         var acts = '';
         if (s.linked_group_id) {
-            acts += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm" style="margin-right:6px;" onclick="reapplyServer(' + s.linked_group_id + ',' + s.service_id + ')"><i class="fas fa-redo"></i></button>';
-            acts += '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm" onclick="detachServer(' + s.linked_group_id + ',' + s.service_id + ')"><i class="fas fa-unlink"></i> ' + (fwIsTr ? 'Ayır' : 'Detach') + '</button>';
+            acts += '<button type="button" class="wls-btn wls-btn-secondary wls-btn-sm js-fw-reapply" style="margin-right:6px;" data-gid="' + Number(s.linked_group_id || 0) + '" data-wsid="' + Number(s.service_id || 0) + '"><i class="fas fa-redo"></i></button>';
+            acts += '<button type="button" class="wls-btn wls-btn-danger wls-btn-sm js-fw-detach" data-gid="' + Number(s.linked_group_id || 0) + '" data-wsid="' + Number(s.service_id || 0) + '"><i class="fas fa-unlink"></i> ' + (fwIsTr ? 'Ayır' : 'Detach') + '</button>';
         } else if (s.usable) {
             var defName = (wh && wh.whmcs_domain) ? ('svc-' + wh.whmcs_service_id + '-' + wh.whmcs_domain) : ('srv-' + s.service_id);
             acts += '<button type="button" class="wls-btn wls-btn-primary wls-btn-sm js-fw-quick-protect" data-wsid="' + Number(s.service_id) + '" data-def-name="' + fwEsc(defName) + '"><i class="fas fa-bolt"></i> ' + (fwIsTr ? 'Hızlı Koru' : 'Quick Protect') + '</button>';
@@ -575,7 +575,7 @@ function submitGroupForm() {
         } else {
             if (window.wlsToast) window.wlsToast((res && res.message) || 'Failed', 'error');
         }
-    }, 'json').fail(function() { $b.prop('disabled', false); });
+    }, 'json').fail(function() { $b.prop('disabled', false); if (window.wlsToast) window.wlsToast(fwIsTr ? 'Bağlantı hatası' : 'Connection error', 'error'); });
 }
 function deleteSelectedGroup() {
     if (!fwSelectedGroupDetail) return;
@@ -625,7 +625,7 @@ function submitAddRule() {
         } else {
             if (window.wlsToast) window.wlsToast((res && res.message) || 'Failed', 'error');
         }
-    }, 'json').fail(function() { $b.prop('disabled', false); });
+    }, 'json').fail(function() { $b.prop('disabled', false); if (window.wlsToast) window.wlsToast(fwIsTr ? 'Bağlantı hatası' : 'Connection error', 'error'); });
 }
 function deleteRule(rid) {
     if (!fwSelectedGroupId) return;
@@ -693,10 +693,26 @@ function submitQuickProtect() {
         } else {
             if (window.wlsToast) window.wlsToast((res && res.message) || 'Failed', 'error');
         }
-    }, 'json').fail(function() { $b.prop('disabled', false); });
+    }, 'json').fail(function() { $b.prop('disabled', false); if (window.wlsToast) window.wlsToast(fwIsTr ? 'Bağlantı hatası' : 'Connection error', 'error'); });
 }
 
 $(function() {
+    $(document).on('click', '.js-fw-select-group', function() {
+        selectGroup(Number($(this).attr('data-gid') || 0));
+    });
+    $(document).on('click', '.js-fw-jump-group', function() {
+        switchFwTab('groups');
+        selectGroup(Number($(this).attr('data-gid') || 0));
+    });
+    $(document).on('click', '.js-fw-del-rule', function() {
+        deleteRule(Number($(this).attr('data-rid') || 0));
+    });
+    $(document).on('click', '.js-fw-reapply', function() {
+        reapplyServer(Number($(this).attr('data-gid') || 0), Number($(this).attr('data-wsid') || 0));
+    });
+    $(document).on('click', '.js-fw-detach', function() {
+        detachServer(Number($(this).attr('data-gid') || 0), Number($(this).attr('data-wsid') || 0));
+    });
     $(document).on('click', '.js-fw-quick-protect', function() {
         openQuickProtectModal(Number($(this).attr('data-wsid') || 0), $(this).attr('data-def-name') || '');
     });

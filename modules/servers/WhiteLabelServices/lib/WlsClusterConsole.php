@@ -136,13 +136,20 @@ class WlsClusterConsole {
 
         $customDomain = self::getConsoleCustomDomain();
         $wsHost = self::getConsoleWsHost();
+        $defaultParsed = parse_url(self::getConfigEndpoint(), PHP_URL_HOST);
+        $defaultWsHost = (is_string($defaultParsed) && $defaultParsed !== '') ? strtolower($defaultParsed) : 'whmcs.whitelabelservices.us';
         $wsPath = (isset($decoded['ws_path']) && is_string($decoded['ws_path']) && $decoded['ws_path'] !== '')
             ? '/' . ltrim($decoded['ws_path'], '/')
             : '/v1/console/ws';
+        $tokenQuery = '?token=' . rawurlencode((string) $decoded['token']);
+        $fallbackWsUrl = ($customDomain !== '' && strcasecmp($wsHost, $defaultWsHost) !== 0)
+            ? ('wss://' . $defaultWsHost . $wsPath . $tokenQuery)
+            : '';
 
         return [
             'ok' => true,
-            'ws_url' => 'wss://' . $wsHost . $wsPath . '?token=' . rawurlencode((string) $decoded['token']),
+            'ws_url' => 'wss://' . $wsHost . $wsPath . $tokenQuery,
+            'fallback_ws_url' => $fallbackWsUrl,
             'ws_host' => $wsHost,
             'custom_domain_active' => ($customDomain !== ''),
             'vnc_ticket' => $vncTicket,
@@ -513,12 +520,38 @@ class WlsClusterConsole {
         $pveUser = '';
 
         foreach ($clusters as $cluster) {
-            $apiHost = trim((string) ($cluster['api_host'] ?? ''));
+            $apiHost = strtolower(trim((string) ($cluster['api_host'] ?? '')));
             $apiPort = (int) ($cluster['api_port'] ?? 443);
-            if ($apiHost === '') {
+            if ($apiHost === '' || !preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i', $apiHost)) {
                 continue;
             }
-            if ($apiPort <= 0) {
+            // SSRF guard: reject loopback, private, link-local, or CGNAT targets before sending credentials
+            if (filter_var($apiHost, FILTER_VALIDATE_IP)) {
+                if (!filter_var($apiHost, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                    continue;
+                }
+            } else {
+                $ips = @gethostbynamel($apiHost);
+                if (!is_array($ips) || empty($ips)) {
+                    continue;
+                }
+                $safeHost = true;
+                foreach ($ips as $ip) {
+                    if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                        $safeHost = false;
+                        break;
+                    }
+                    $long = ip2long($ip);
+                    if ($long !== false && (($long & 0xFFC00000) === 0x64400000)) { // 100.64.0.0/10 CGNAT
+                        $safeHost = false;
+                        break;
+                    }
+                }
+                if (!$safeHost) {
+                    continue;
+                }
+            }
+            if ($apiPort <= 0 || $apiPort > 65535) {
                 $apiPort = 443;
             }
 

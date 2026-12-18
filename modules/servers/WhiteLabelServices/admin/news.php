@@ -82,7 +82,7 @@ $extraStyles = '
         min-height: 380px;
         border: 1px solid var(--wls-border);
         border-radius: 10px;
-        background: #ffffff;
+        background: var(--wls-surface-2);
         display: block;
     }
     .empty-state { text-align: center; padding: 52px 20px; color: var(--wls-text-muted); }
@@ -303,13 +303,15 @@ function buildSafeNewsSrcdoc(raw) {
         .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
         .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
         .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"');
+    var isDark = document.documentElement.getAttribute('data-wls-theme') !== 'pearl';
+    var themeStyle = isDark
+        ? '<style>body{margin:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.65;background:#111520;color:#e2e8f0;word-wrap:break-word;}a{color:#818cf8;}img{max-width:100%;height:auto;}</style>'
+        : '<style>body{margin:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.65;background:#ffffff;color:#1e293b;word-wrap:break-word;}img{max-width:100%;height:auto;}</style>';
     var baseTag = '<base target="_blank" rel="noopener noreferrer">';
     if (/<head\b[^>]*>/i.test(cleaned)) {
-        return cleaned.replace(/<head\b[^>]*>/i, '$&' + baseTag);
+        return cleaned.replace(/<head\b[^>]*>/i, '$&' + baseTag + (isDark ? '<style>html,body{background:#111520;color:#e2e8f0;}a{color:#818cf8;}</style>' : ''));
     }
-    return '<!DOCTYPE html><html><head><meta charset="utf-8">' + baseTag
-        + '<style>body{margin:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.65;color:#1e293b;word-wrap:break-word;}img{max-width:100%;height:auto;}</style>'
-        + '</head><body>' + cleaned + '</body></html>';
+    return '<!DOCTYPE html><html><head><meta charset="utf-8">' + baseTag + themeStyle + '</head><body>' + cleaned + '</body></html>';
 }
 
 function loadNews() {

@@ -18,9 +18,13 @@ class WlsUpdater {
     const SETTING_CACHED_RELEASE = 'updater_cached_release';
     const SETTING_NOTIFIED_VERSION = 'updater_notified_version';
     const SETTING_LAST_RESULT = 'updater_last_result';
+    const SETTING_INSTALLED_FILES = 'updater_installed_files';
+    const SETTING_BACKOFF_UNTIL = 'updater_backoff_until';
 
     const CHECK_TTL_SECONDS = 43200; // 12 hours
     const MAX_ARCHIVE_BYTES = 52428800; // 50 MB
+    const MAX_ENTRY_BYTES = 10485760; // 10 MB per extracted file
+    const MAX_UNCOMPRESSED_BYTES = 104857600; // 100 MB total uncompressed cap
     const MAX_BACKUPS_RETAINED = 3;
     const MIN_FREE_DISK_BYTES = 52428800; // 50 MB minimum
 
@@ -88,7 +92,42 @@ class WlsUpdater {
     }
 
     public static function getStorageBaseDir($whmcsRoot = null) {
-        return self::getWhmcsRoot($whmcsRoot) . '/modules/servers/WhiteLabelServices/storage';
+        $root = self::getWhmcsRoot($whmcsRoot);
+        $rootHash = substr(hash('sha256', $root), 0, 12);
+
+        // 1. Prefer private vault OUTSIDE webroot (sibling to public_html / WHMCS root)
+        $parentDir = dirname($root);
+        if ($parentDir !== '' && $parentDir !== $root && $parentDir !== '/' && is_dir($parentDir)) {
+            $outsideVault = $parentDir . '/.wls_updater_vault_' . $rootHash;
+            if (is_dir($outsideVault) && is_writable($outsideVault)) {
+                return $outsideVault;
+            }
+            if (!file_exists($outsideVault) && is_writable($parentDir)) {
+                if (@mkdir($outsideVault, 0700, true) || is_dir($outsideVault)) {
+                    @chmod($outsideVault, 0700);
+                    return $outsideVault;
+                }
+            }
+        }
+
+        // 2. Second choice: OS temp directory outside webroot (mode 0700)
+        $sysTmp = rtrim((string) sys_get_temp_dir(), '/\\');
+        if ($sysTmp !== '' && is_dir($sysTmp) && is_writable($sysTmp)) {
+            $tmpVault = $sysTmp . '/wls_updater_vault_' . $rootHash;
+            if ((is_dir($tmpVault) && is_writable($tmpVault)) || @mkdir($tmpVault, 0700, true)) {
+                @chmod($tmpVault, 0700);
+                return $tmpVault;
+            }
+        }
+
+        // 3. Last resort fallback inside module storage (protected by .htaccess + index.php + 64-bit random IDs)
+        return $root . '/modules/servers/WhiteLabelServices/storage';
+    }
+
+    public static function isVaultInsideWebroot($whmcsRoot = null) {
+        $root = self::getWhmcsRoot($whmcsRoot);
+        $vault = self::getStorageBaseDir($whmcsRoot);
+        return strpos($vault, $root . '/') === 0;
     }
 
     public static function getBackupVaultDir($whmcsRoot = null) {
@@ -97,6 +136,40 @@ class WlsUpdater {
 
     public static function getStagingBaseDir($whmcsRoot = null) {
         return self::getStorageBaseDir($whmcsRoot) . '/update_staging';
+    }
+
+    private static function getBackupHmacSecret($whmcsRoot = null) {
+        global $cc_encryption_hash;
+        $seed = is_string($cc_encryption_hash ?? null) && $cc_encryption_hash !== ''
+            ? $cc_encryption_hash
+            : ('wls-vault-' . self::getWhmcsRoot($whmcsRoot) . '-' . __FILE__);
+        return hash('sha256', 'wls_backup_meta_hmac_v1:' . $seed);
+    }
+
+    private static function computeBackupMetaHmac(array $meta, $whmcsRoot = null) {
+        $payload = json_encode([
+            'backup_id' => (string) ($meta['backup_id'] ?? ''),
+            'version' => (string) ($meta['version'] ?? ''),
+            'created_ts' => (int) ($meta['created_ts'] ?? 0),
+            'file_count' => (int) ($meta['file_count'] ?? 0),
+            'size_bytes' => (int) ($meta['size_bytes'] ?? 0),
+            'sha256' => (string) ($meta['sha256'] ?? ''),
+            'added_files' => is_array($meta['added_files'] ?? null) ? array_values($meta['added_files']) : [],
+        ]);
+        return hash_hmac('sha256', (string) $payload, self::getBackupHmacSecret($whmcsRoot));
+    }
+
+    public static function getInstalledWhmcsVersion() {
+        try {
+            if (class_exists('WHMCS\\Database\\Capsule') && Capsule::schema()->hasTable('tblconfiguration')) {
+                $v = (string) Capsule::table('tblconfiguration')->where('setting', 'Version')->value('value');
+                if (preg_match('/^(\d+\.\d+(?:\.\d+)?)/', trim($v), $m)) {
+                    return $m[1];
+                }
+            }
+        } catch (Throwable $e) {
+        }
+        return '';
     }
 
     private static function getSetting($key, $default = null) {
@@ -419,7 +492,7 @@ class WlsUpdater {
 
         $headers = [];
         $etag = trim((string) self::getSetting(self::SETTING_ETAG, ''));
-        if (!$force && $etag !== '' && $cachedRaw !== '') {
+        if ($etag !== '' && $cachedRaw !== '') {
             $headers[] = 'If-None-Match: ' . $etag;
         }
 
@@ -446,11 +519,16 @@ class WlsUpdater {
         }
 
         if (!$res['ok']) {
+            // Respect GitHub rate-limit reset or apply 1-hour backoff to prevent cron storm
+            $resetTs = !empty($res['headers']['x-ratelimit-reset']) ? (int) $res['headers']['x-ratelimit-reset'] : 0;
+            $backoffUntil = ($resetTs > $now) ? min($resetTs + 60, $now + 7200) : ($now + 3600);
+            self::setSetting(self::SETTING_BACKOFF_UNTIL, (string) $backoffUntil);
             $msg = $res['http_code'] === 403
                 ? 'GitHub API rate limit reached. Try again later.'
                 : ($res['error'] ?: 'Unable to contact GitHub Releases.');
             return array_merge(['ok' => false, 'error' => $msg, 'from_cache' => false], self::getCachedStatus());
         }
+        self::setSetting(self::SETTING_BACKOFF_UNTIL, '0');
 
         if (!empty($res['headers']['etag'])) {
             self::setSetting(self::SETTING_ETAG, (string) $res['headers']['etag']);
@@ -558,20 +636,23 @@ class WlsUpdater {
 
         foreach ([$storageDir, $backupDir, $stagingDir] as $dir) {
             if (!is_dir($dir)) {
-                if (!@mkdir($dir, 0750, true) && !is_dir($dir)) {
+                if (!@mkdir($dir, 0700, true) && !is_dir($dir)) {
                     return ['ok' => false, 'error' => 'Cannot create protected storage directory: ' . basename($dir)];
                 }
             }
-            $ht = $dir . '/.htaccess';
-            if (!is_file($ht)) {
-                @file_put_contents($ht, "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n");
-            }
-            $idx = $dir . '/index.php';
-            if (!is_file($idx)) {
-                @file_put_contents($idx, "<?php http_response_code(403); exit;\n");
+            @chmod($dir, 0700);
+            if (self::isVaultInsideWebroot($whmcsRoot)) {
+                $ht = $dir . '/.htaccess';
+                if (!is_file($ht)) {
+                    @file_put_contents($ht, "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n");
+                }
+                $idx = $dir . '/index.php';
+                if (!is_file($idx)) {
+                    @file_put_contents($idx, "<?php http_response_code(403); exit;\n");
+                }
             }
         }
-        return ['ok' => true, 'backup_dir' => $backupDir, 'staging_dir' => $stagingDir];
+        return ['ok' => true, 'backup_dir' => $backupDir, 'staging_dir' => $stagingDir, 'outside_webroot' => !self::isVaultInsideWebroot($whmcsRoot)];
     }
 
     private static function testPathWritable($path) {
@@ -624,11 +705,18 @@ class WlsUpdater {
         ];
 
         $srvPath = $root . '/modules/servers/WhiteLabelServices';
-        $srvOk = self::testPathWritable($srvPath);
+        $srvSubDirs = [$srvPath, $srvPath . '/lib', $srvPath . '/admin', $srvPath . '/admin/ajax', $srvPath . '/templates', $srvPath . '/lang'];
+        $srvOk = true;
+        foreach ($srvSubDirs as $sd) {
+            if (is_dir($sd) && !self::testPathWritable($sd)) {
+                $srvOk = false;
+                break;
+            }
+        }
         $checks[] = [
             'key' => 'writable_server',
             'ok' => $srvOk,
-            'detail' => 'modules/servers/WhiteLabelServices',
+            'detail' => 'modules/servers/WhiteLabelServices (+ subdirs)',
         ];
 
         $addonPath = $root . '/modules/addons/wlsportal';
@@ -649,11 +737,28 @@ class WlsUpdater {
 
         $vaultRes = self::ensureVaultProtected($root);
         $vaultOk = !empty($vaultRes['ok']) && self::testPathWritable(self::getBackupVaultDir($root));
+        $outsideWeb = !self::isVaultInsideWebroot($root);
         $checks[] = [
             'key' => 'backup_vault',
             'ok' => $vaultOk,
-            'detail' => $vaultOk ? 'Protected backup vault writable' : ($vaultRes['error'] ?? 'Backup vault not writable'),
+            'detail' => $vaultOk
+                ? ($outsideWeb ? 'Private backup vault outside webroot (0700)' : 'Protected backup vault (inside webroot)')
+                : ($vaultRes['error'] ?? 'Backup vault not writable'),
         ];
+        if ($vaultOk && !$outsideWeb) {
+            $warnings[] = 'Backup vault fell back inside webroot; make parent directory or temp dir writable so backups stay outside public_html (especially on Nginx).';
+        }
+
+        $minWhmcs = is_array($manifest) && !empty($manifest['min_whmcs']) ? (string) $manifest['min_whmcs'] : '';
+        $curWhmcs = self::getInstalledWhmcsVersion();
+        if ($minWhmcs !== '' && $curWhmcs !== '') {
+            $whmcsOk = version_compare($curWhmcs, $minWhmcs, '>=');
+            $checks[] = [
+                'key' => 'whmcs_version',
+                'ok' => $whmcsOk,
+                'detail' => 'WHMCS ' . $curWhmcs . ' (min ' . $minWhmcs . ')',
+            ];
+        }
 
         $freeSpace = @disk_free_space($root);
         $diskOk = ($freeSpace === false) ? true : ($freeSpace >= $neededBytes);
@@ -666,7 +771,13 @@ class WlsUpdater {
 
         $isRoot = (function_exists('posix_geteuid') && @posix_geteuid() === 0);
         if ($isRoot) {
-            $warnings[] = 'Process is running as root; automatic cron updates are disabled to protect file ownership.';
+            $warnings[] = 'Process is running as root; automatic updates are blocked to protect file ownership.';
+        } elseif (function_exists('posix_geteuid') && is_file($srvPath . '/WhiteLabelServices.php')) {
+            $ownerUid = @fileowner($srvPath . '/WhiteLabelServices.php');
+            $procUid = @posix_geteuid();
+            if ($ownerUid !== false && $procUid !== false && (int) $ownerUid !== (int) $procUid) {
+                $warnings[] = 'PHP process UID (' . $procUid . ') differs from module file owner UID (' . $ownerUid . '); verify permissions after update.';
+            }
         }
 
         $allOk = true;
@@ -703,7 +814,7 @@ class WlsUpdater {
         if ($ver === '') {
             $ver = 'unknown';
         }
-        $backupId = 'backup-v' . $ver . '-' . date('Ymd-His') . '-' . bin2hex(random_bytes(2));
+        $backupId = 'backup-v' . $ver . '-' . date('Ymd-His') . '-' . bin2hex(random_bytes(8));
         $vaultDir = self::getBackupVaultDir($root);
         $zipPath = $vaultDir . '/' . $backupId . '.zip';
         $metaPath = $vaultDir . '/' . $backupId . '.meta.json';
@@ -785,8 +896,10 @@ class WlsUpdater {
             'file_count' => $actualCount,
             'size_bytes' => $size,
             'sha256' => $sha256,
+            'added_files' => [],
             'verified' => true,
         ];
+        $meta['hmac'] = self::computeBackupMetaHmac($meta, $root);
 
         $metaTmp = $metaPath . '.wls_tmp';
         if (@file_put_contents($metaTmp, json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)) === false || !@rename($metaTmp, $metaPath)) {
@@ -794,8 +907,29 @@ class WlsUpdater {
             @unlink($zipPath);
             return ['ok' => false, 'error' => 'Failed to write backup metadata file.'];
         }
+        @chmod($zipPath, 0600);
+        @chmod($metaPath, 0600);
 
-        return ['ok' => true, 'backup' => $meta, 'zip_path' => $zipPath];
+        return ['ok' => true, 'backup' => $meta, 'zip_path' => $zipPath, 'meta_path' => $metaPath];
+    }
+
+    private static function updateBackupAddedFiles($metaPath, array $addedFiles, $whmcsRoot = null) {
+        if (!is_file($metaPath)) {
+            return;
+        }
+        $meta = json_decode((string) @file_get_contents($metaPath), true);
+        if (!is_array($meta)) {
+            return;
+        }
+        $meta['added_files'] = array_values(array_unique(array_filter($addedFiles, 'is_string')));
+        $meta['hmac'] = self::computeBackupMetaHmac($meta, $whmcsRoot);
+        $tmp = $metaPath . '.wls_tmp';
+        if (@file_put_contents($tmp, json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)) !== false) {
+            @chmod($tmp, 0600);
+            @rename($tmp, $metaPath);
+        } else {
+            @unlink($tmp);
+        }
     }
 
     public static function listBackups($whmcsRoot = null) {
@@ -820,7 +954,9 @@ class WlsUpdater {
                 continue;
             }
             $liveSha = @hash_file('sha256', $zipPath);
-            $m['integrity_ok'] = ($liveSha !== false && !empty($m['sha256']) && hash_equals((string) $m['sha256'], (string) $liveSha));
+            $shaOk = ($liveSha !== false && !empty($m['sha256']) && hash_equals((string) $m['sha256'], (string) $liveSha));
+            $hmacOk = !empty($m['hmac']) && hash_equals(self::computeBackupMetaHmac($m, $whmcsRoot), (string) $m['hmac']);
+            $m['integrity_ok'] = ($shaOk && $hmacOk);
             $m['size_human'] = self::formatBytes((int) ($m['size_bytes'] ?? @filesize($zipPath)));
             $out[] = $m;
         }
@@ -832,7 +968,7 @@ class WlsUpdater {
 
     public static function deleteBackup($backupId, $whmcsRoot = null) {
         $bid = trim((string) $backupId);
-        if (!preg_match('/^backup-v[0-9A-Za-z._-]+-\d{8}-\d{6}-[a-f0-9]{4}$/', $bid)) {
+        if (!preg_match('/^backup-v[0-9A-Za-z._-]+-\d{8}-\d{6}-[a-f0-9]{4,16}$/', $bid)) {
             return ['ok' => false, 'error' => 'Invalid backup ID format.'];
         }
         $vaultDir = self::getBackupVaultDir($whmcsRoot);
@@ -914,8 +1050,15 @@ class WlsUpdater {
         if (!version_compare(PHP_VERSION, $manifest['min_php'], '>=')) {
             return ['ok' => false, 'error' => 'PHP ' . $manifest['min_php'] . '+ is required (current: ' . PHP_VERSION . ').'];
         }
+        $curWhmcs = self::getInstalledWhmcsVersion();
+        if (!empty($manifest['min_whmcs']) && $curWhmcs !== '' && !version_compare($curWhmcs, (string) $manifest['min_whmcs'], '>=')) {
+            return ['ok' => false, 'error' => 'WHMCS ' . $manifest['min_whmcs'] . '+ is required (current: ' . $curWhmcs . ').'];
+        }
         if (!is_file($zipPath)) {
             return ['ok' => false, 'error' => 'Downloaded release archive not found.'];
+        }
+        if (!empty($manifest['zip_size']) && (int) @filesize($zipPath) !== (int) $manifest['zip_size']) {
+            return ['ok' => false, 'error' => 'Release archive byte size mismatch.'];
         }
         $actualSha = @hash_file('sha256', $zipPath);
         if (!$actualSha || !hash_equals($manifest['sha256'], strtolower($actualSha))) {
@@ -937,6 +1080,7 @@ class WlsUpdater {
 
         $stagedFiles = [];
         $stagedHashes = [];
+        $totalUncompressed = 0;
         $num = (int) $zip->numFiles;
         if ($num <= 0) {
             $zip->close();
@@ -980,16 +1124,26 @@ class WlsUpdater {
                 return ['ok' => false, 'error' => 'Disallowed file path inside release archive: ' . $entryName];
             }
 
+            if (isset($stat['size']) && (int) $stat['size'] > self::MAX_ENTRY_BYTES) {
+                $zip->close();
+                return ['ok' => false, 'error' => 'Archive entry exceeds 10 MB safety limit: ' . $entryName];
+            }
+
             $stream = $zip->getStream($entryName);
             if (!$stream) {
                 $zip->close();
                 return ['ok' => false, 'error' => 'Failed to read archive entry: ' . $entryName];
             }
-            $contents = stream_get_contents($stream);
+            $contents = stream_get_contents($stream, self::MAX_ENTRY_BYTES + 1);
             fclose($stream);
-            if ($contents === false) {
+            if ($contents === false || strlen($contents) > self::MAX_ENTRY_BYTES) {
                 $zip->close();
-                return ['ok' => false, 'error' => 'Failed to extract archive entry: ' . $entryName];
+                return ['ok' => false, 'error' => 'Archive entry exceeded 10 MB extraction limit: ' . $entryName];
+            }
+            $totalUncompressed += strlen($contents);
+            if ($totalUncompressed > self::MAX_UNCOMPRESSED_BYTES) {
+                $zip->close();
+                return ['ok' => false, 'error' => 'Release archive total uncompressed size exceeds 100 MB safety limit.'];
             }
 
             if (substr(strtolower($entryName), -4) === '.php') {
@@ -1016,6 +1170,10 @@ class WlsUpdater {
         }
 
         $zip->close();
+
+        if (!empty($manifest['file_count']) && count($stagedFiles) !== (int) $manifest['file_count']) {
+            return ['ok' => false, 'error' => 'Release archive file count mismatch (' . count($stagedFiles) . ' vs ' . (int) $manifest['file_count'] . ').'];
+        }
 
         foreach (self::REQUIRED_CORE_FILES as $reqFile) {
             if (!isset($stagedHashes[$reqFile])) {
@@ -1069,7 +1227,10 @@ class WlsUpdater {
         if (function_exists('clearstatcache')) {
             @clearstatcache(true);
         }
-        $tplC = $whmcsRoot . '/templates_c';
+        global $templates_compiledir;
+        $tplC = (is_string($templates_compiledir ?? null) && trim($templates_compiledir) !== '' && is_dir($templates_compiledir))
+            ? rtrim($templates_compiledir, '/\\')
+            : ($whmcsRoot . '/templates_c');
         if (is_dir($tplC) && is_writable($tplC)) {
             $files = @glob($tplC . '/*.php');
             if (is_array($files)) {
@@ -1106,6 +1267,7 @@ class WlsUpdater {
             return ['ok' => false, 'error' => 'Backup archive failed integrity check during rollback.'];
         }
         $restoredCount = 0;
+        $totalUncompressed = 0;
         $num = (int) $zip->numFiles;
         for ($i = 0; $i < $num; $i++) {
             $stat = $zip->statIndex($i);
@@ -1116,14 +1278,39 @@ class WlsUpdater {
             if (substr($entry, -1) === '/' || !self::isAllowedArchivePath($entry)) {
                 continue;
             }
+            // Reject symlinks in rollback archives too
+            $opsys = 0;
+            $attr = 0;
+            if ($zip->getExternalAttributesIndex($i, $opsys, $attr)) {
+                if ($opsys === ZipArchive::OPSYS_UNIX && ((($attr >> 16) & 0170000) === 0120000)) {
+                    $zip->close();
+                    return ['ok' => false, 'error' => 'Symbolic link rejected in backup archive: ' . $entry];
+                }
+            }
             $stream = $zip->getStream($entry);
             if (!$stream) {
                 $zip->close();
                 return ['ok' => false, 'error' => 'Failed reading backup entry during rollback: ' . $entry];
             }
-            $data = stream_get_contents($stream);
+            $data = stream_get_contents($stream, self::MAX_ENTRY_BYTES + 1);
             fclose($stream);
-            if ($data === false || !self::atomicWriteFile($whmcsRoot . '/' . $entry, $data)) {
+            if ($data === false || strlen($data) > self::MAX_ENTRY_BYTES) {
+                $zip->close();
+                return ['ok' => false, 'error' => 'Backup entry exceeded 10 MB safety limit: ' . $entry];
+            }
+            $totalUncompressed += strlen($data);
+            if ($totalUncompressed > self::MAX_UNCOMPRESSED_BYTES) {
+                $zip->close();
+                return ['ok' => false, 'error' => 'Backup archive exceeded 100 MB total uncompressed safety limit.'];
+            }
+            if (substr(strtolower($entry), -4) === '.php') {
+                $syn = self::checkPhpSyntaxLexical($data, $entry);
+                if (!$syn['ok']) {
+                    $zip->close();
+                    return $syn;
+                }
+            }
+            if (!self::atomicWriteFile($whmcsRoot . '/' . $entry, $data)) {
                 $zip->close();
                 return ['ok' => false, 'error' => 'Failed restoring file during rollback: ' . $entry];
             }
@@ -1181,6 +1368,18 @@ class WlsUpdater {
         $currentVer = $overrideCurrentVersion !== null ? (string) $overrideCurrentVersion : self::getCurrentVersion();
         $lockToken = null;
         $stagingDir = null;
+        $backupZipPath = null;
+        $backupMetaPath = null;
+        $backupMeta = null;
+        $newlyCreated = [];
+        $writesStarted = false;
+
+        if ($recordPersistence && function_exists('posix_geteuid') && @posix_geteuid() === 0) {
+            return ['ok' => false, 'error' => 'Refusing to apply update as root to prevent breaking web server file ownership.'];
+        }
+
+        @ignore_user_abort(true);
+        @set_time_limit(180);
 
         if ($recordPersistence && class_exists('WLSTokenManager')) {
             $lockToken = WLSTokenManager::acquireCronLock('wls_module_updater', 300);
@@ -1219,9 +1418,10 @@ class WlsUpdater {
             }
             $backupMeta = $backupRes['backup'];
             $backupZipPath = $backupRes['zip_path'];
+            $backupMetaPath = $backupRes['meta_path'] ?? null;
 
-            $newlyCreated = [];
             $applyError = '';
+            $writesStarted = true;
 
             foreach ($stageRes['files'] as $rel) {
                 $src = $stagingDir . '/' . $rel;
@@ -1237,6 +1437,11 @@ class WlsUpdater {
                 }
             }
 
+            // Persist newly created files into backup metadata so manual rollback removes them too
+            if ($backupMetaPath !== null && !empty($newlyCreated)) {
+                self::updateBackupAddedFiles($backupMetaPath, $newlyCreated, $root);
+            }
+
             self::flushCaches($root);
 
             if ($applyError === '') {
@@ -1248,6 +1453,7 @@ class WlsUpdater {
 
             if ($applyError !== '') {
                 $rb = self::restoreFromBackupZip($backupZipPath, $root, $newlyCreated);
+                self::pruneOldBackups($root, self::MAX_BACKUPS_RETAINED);
                 $resultObj = [
                     'ok' => false,
                     'rolled_back' => !empty($rb['ok']),
@@ -1268,6 +1474,24 @@ class WlsUpdater {
                     }
                 }
                 return $resultObj;
+            }
+
+            // Remove obsolete files from previous managed release that are no longer in the new release
+            if ($recordPersistence) {
+                $prevFilesRaw = self::getSetting(self::SETTING_INSTALLED_FILES, '');
+                $prevFiles = is_string($prevFilesRaw) && $prevFilesRaw !== '' ? json_decode($prevFilesRaw, true) : null;
+                if (is_array($prevFiles)) {
+                    $newFileSet = array_flip($stageRes['files']);
+                    foreach ($prevFiles as $oldRel) {
+                        if (is_string($oldRel) && !isset($newFileSet[$oldRel]) && self::isAllowedArchivePath($oldRel)) {
+                            $oldAbs = $root . '/' . $oldRel;
+                            if (is_file($oldAbs)) {
+                                @unlink($oldAbs);
+                            }
+                        }
+                    }
+                }
+                self::setSetting(self::SETTING_INSTALLED_FILES, json_encode(array_values($stageRes['files'])));
             }
 
             // Success! Prune backups beyond retention limit
@@ -1298,7 +1522,12 @@ class WlsUpdater {
 
             return $resultObj;
         } catch (Throwable $e) {
-            return ['ok' => false, 'error' => 'Updater exception: ' . $e->getMessage()];
+            $rbMsg = '';
+            if ($writesStarted && $backupZipPath !== null && is_file($backupZipPath)) {
+                $rb = self::restoreFromBackupZip($backupZipPath, $root, $newlyCreated);
+                $rbMsg = !empty($rb['ok']) ? ' (Automatically rolled back to v' . $currentVer . ')' : ' (Auto-rollback failed)';
+            }
+            return ['ok' => false, 'rolled_back' => ($writesStarted && $backupZipPath !== null), 'error' => 'Updater exception: ' . $e->getMessage() . $rbMsg];
         } finally {
             if ($stagingDir !== null && is_dir($stagingDir)) {
                 self::removeDirRecursive($stagingDir);
@@ -1357,8 +1586,11 @@ class WlsUpdater {
 
     public static function rollbackToBackup($backupId, $actor = 'admin', $whmcsRoot = null, $recordPersistence = true) {
         $bid = trim((string) $backupId);
-        if (!preg_match('/^backup-v[0-9A-Za-z._-]+-\d{8}-\d{6}-[a-f0-9]{4}$/', $bid)) {
+        if (!preg_match('/^backup-v[0-9A-Za-z._-]+-\d{8}-\d{6}-[a-f0-9]{4,16}$/', $bid)) {
             return ['ok' => false, 'error' => 'Invalid backup ID format.'];
+        }
+        if ($recordPersistence && function_exists('posix_geteuid') && @posix_geteuid() === 0) {
+            return ['ok' => false, 'error' => 'Refusing to rollback as root to protect file ownership.'];
         }
 
         $root = self::getWhmcsRoot($whmcsRoot);
@@ -1374,10 +1606,17 @@ class WlsUpdater {
             return ['ok' => false, 'error' => 'Backup metadata is corrupted.'];
         }
 
+        if (empty($meta['hmac']) || !hash_equals(self::computeBackupMetaHmac($meta, $root), (string) $meta['hmac'])) {
+            return ['ok' => false, 'error' => 'Backup metadata HMAC verification FAILED; rollback aborted for safety.'];
+        }
+
         $liveSha = @hash_file('sha256', $zipPath);
         if (!$liveSha || !hash_equals((string) $meta['sha256'], (string) $liveSha)) {
             return ['ok' => false, 'error' => 'Backup archive SHA-256 verification FAILED; rollback aborted for safety.'];
         }
+
+        @ignore_user_abort(true);
+        @set_time_limit(180);
 
         $lockToken = null;
         if ($recordPersistence && class_exists('WLSTokenManager')) {
@@ -1388,7 +1627,8 @@ class WlsUpdater {
         }
 
         try {
-            $rb = self::restoreFromBackupZip($zipPath, $root);
+            $extraFilesToRemove = is_array($meta['added_files'] ?? null) ? $meta['added_files'] : [];
+            $rb = self::restoreFromBackupZip($zipPath, $root, $extraFilesToRemove);
             if (empty($rb['ok'])) {
                 return $rb;
             }
@@ -1426,6 +1666,10 @@ class WlsUpdater {
 
     public static function cronTick() {
         try {
+            $backoffUntil = (int) self::getSetting(self::SETTING_BACKOFF_UNTIL, 0);
+            if ($backoffUntil > time()) {
+                return 0;
+            }
             $lastCheck = (int) self::getSetting(self::SETTING_LAST_CHECK, 0);
             if ($lastCheck > 0 && (time() - $lastCheck) < self::CHECK_TTL_SECONDS) {
                 return 0;

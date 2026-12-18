@@ -272,7 +272,16 @@ try {
         }
         $svcMap = wls_fw_admin_build_service_map();
         if (isset($svcMap[$wsid])) {
-            WlsAuditLog::record($svcMap[$wsid]['whmcs_service_id'], 'firewall_attach', 'ok', 'Admin attached group #' . $gid, 'admin');
+            $whSid = (int) $svcMap[$wsid]['whmcs_service_id'];
+            // Clear stale client ownership if server moved to a different group
+            try {
+                Capsule::table(WlsCloudFirewall::TABLE_GROUPS)
+                    ->where('whmcs_service_id', $whSid)
+                    ->where('wls_group_id', '!=', $gid)
+                    ->delete();
+            } catch (Throwable $e) {
+            }
+            WlsAuditLog::record($whSid, 'firewall_attach', 'ok', 'Admin attached group #' . $gid, 'admin');
         }
         echo json_encode([
             'status' => 'success',
@@ -294,7 +303,15 @@ try {
         }
         $svcMap = wls_fw_admin_build_service_map();
         if (isset($svcMap[$wsid])) {
-            WlsAuditLog::record($svcMap[$wsid]['whmcs_service_id'], 'firewall_detach', 'ok', 'Admin detached group #' . $gid, 'admin');
+            $whSid = (int) $svcMap[$wsid]['whmcs_service_id'];
+            try {
+                Capsule::table(WlsCloudFirewall::TABLE_GROUPS)
+                    ->where('whmcs_service_id', $whSid)
+                    ->where('wls_group_id', $gid)
+                    ->delete();
+            } catch (Throwable $e) {
+            }
+            WlsAuditLog::record($whSid, 'firewall_detach', 'ok', 'Admin detached group #' . $gid, 'admin');
         }
         echo json_encode([
             'status' => 'success',

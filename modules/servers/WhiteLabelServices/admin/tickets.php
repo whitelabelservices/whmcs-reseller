@@ -420,11 +420,11 @@ function sendReply() {
             $("#replyMessage").val(""); 
             viewTicket(activeId, $(".ticket-item.active"), activeStatus); 
         } else {
-            alert(d.message || "Error");
+            if (typeof window.wlsToast === "function") window.wlsToast(d.message || "Error", "error");
         }
     }, "json").fail(function() {
         btn.prop("disabled", false).html('<i class="fas fa-paper-plane"></i> ' + lang.send);
-        alert("Connection error");
+        if (typeof window.wlsToast === "function") window.wlsToast("Connection error", "error");
     });
 }
 
@@ -449,12 +449,10 @@ function createTicket() {
             if (typeof window.wlsToast === "function") window.wlsToast(d.message || "Ticket created", "success");
         } else {
             if (typeof window.wlsToast === "function") window.wlsToast(d.message || "Error", "error");
-            else alert(d.message || "Error");
         }
     }, "json").fail(function() {
         $btn.prop("disabled", false).html(origHtml);
         if (typeof window.wlsToast === "function") window.wlsToast("Connection error", "error");
-        else alert("Connection error");
     });
 }
 
@@ -477,12 +475,10 @@ function closeTicket() {
             if (typeof window.wlsToast === "function") window.wlsToast("Ticket closed", "success");
         } else {
             if (typeof window.wlsToast === "function") window.wlsToast(d.message || "Error", "error");
-            else alert(d.message || "Error");
         }
     }, "json").fail(function() {
         btn.prop("disabled", false).html('<i class="fas fa-times-circle"></i> ' + wlsEsc(lang.close_ticket));
         if (typeof window.wlsToast === "function") window.wlsToast("Connection error", "error");
-        else alert("Connection error");
     });
 }
 
@@ -505,12 +501,10 @@ function reopenTicket() {
             if (typeof window.wlsToast === "function") window.wlsToast("Ticket re-opened", "success");
         } else {
             if (typeof window.wlsToast === "function") window.wlsToast(d.message || "Error", "error");
-            else alert(d.message || "Error");
         }
     }, "json").fail(function() {
         btn.prop("disabled", false).html('<i class="fas fa-unlock"></i> ' + wlsEsc(lang.reopen_ticket));
         if (typeof window.wlsToast === "function") window.wlsToast("Connection error", "error");
-        else alert("Connection error");
     });
 }
 

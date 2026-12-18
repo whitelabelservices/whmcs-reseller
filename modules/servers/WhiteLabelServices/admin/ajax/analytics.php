@@ -34,6 +34,7 @@ function wls_cycle_to_months($cycle) {
     if ($c === 'a' || $c === 'annually') return 12.0;
     if ($c === 'b' || $c === 'biennially') return 24.0;
     if ($c === 't' || $c === 'triennially') return 36.0;
+    if ($c === 'free' || $c === 'free account' || $c === 'one time' || $c === 'onetime') return 0.0;
     return 1.0;
 }
 
@@ -72,11 +73,24 @@ try {
         }
     }
 
-    $svcResp = WhiteLabelServices_ApiRequestWithTokenRefresh($base . '/api/service', $token, $params, 'GET', null);
     $portalById = [];
-    foreach (($svcResp['services'] ?? []) as $ws) {
-        if (isset($ws['id'])) {
-            $portalById[(string) $ws['id']] = $ws;
+    for ($pg = 1; $pg <= 15; $pg++) {
+        $pageUrl = $base . '/api/service' . ($pg > 1 ? ('?page=' . $pg) : '');
+        $svcResp = WhiteLabelServices_ApiRequestWithTokenRefresh($pageUrl, $token, $params, 'GET', null);
+        $batch = is_array($svcResp['services'] ?? null) ? $svcResp['services'] : [];
+        if (empty($batch)) {
+            break;
+        }
+        $added = 0;
+        foreach ($batch as $ws) {
+            if (isset($ws['id']) && !isset($portalById[(string) $ws['id']])) {
+                $portalById[(string) $ws['id']] = $ws;
+                $added++;
+            }
+        }
+        $totalPages = (int) ($svcResp['total_pages'] ?? $svcResp['pages'] ?? 1);
+        if ($added === 0 || ($totalPages > 0 && $pg >= $totalPages)) {
+            break;
         }
     }
 
@@ -120,14 +134,14 @@ try {
         $rawAmt = (float) ($r->amount ?? 0);
         // Convert client currency -> USD using WHMCS currency rates
         $amtUsd = ($cInfo['rate'] > 0) ? ($rawAmt * ($usdRate / $cInfo['rate'])) : $rawAmt;
-        $revMonthly = $amtUsd / $monthsWhmcs;
+        $revMonthly = ($monthsWhmcs > 0.0) ? ($amtUsd / $monthsWhmcs) : 0.0;
 
         $wlsId = trim((string) ($r->wls_service_id ?? ''));
         $ws = ($wlsId !== '' && isset($portalById[$wlsId])) ? $portalById[$wlsId] : null;
         $costMonthly = 0.0;
         if ($ws) {
             $wlsMonths = wls_cycle_to_months($ws['billingcycle'] ?? 'm');
-            $costMonthly = ((float) ($ws['total'] ?? 0)) / $wlsMonths;
+            $costMonthly = ($wlsMonths > 0.0) ? (((float) ($ws['total'] ?? 0)) / $wlsMonths) : 0.0;
         }
 
         $profitMonthly = $revMonthly - $costMonthly;

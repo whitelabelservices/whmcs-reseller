@@ -124,8 +124,10 @@ class WlsVmSnapshots {
             || stripos($rawBody, 'no such') !== false
         ));
 
-        // Retry once with fresh cluster/node discovery on auth expiry (401) or node migration (500/596/404)
-        if (!$resp['ok'] && !$forceFreshSession && (in_array($httpCode, [401, 404, 596], true) || $isNodeReloc)) {
+        // Retry once with fresh cluster/node discovery on auth expiry (401) or node migration; never retry non-idempotent POST on 596 timeout
+        $isIdempotent = in_array(strtoupper((string) $method), ['GET', 'HEAD', 'OPTIONS'], true);
+        $shouldRetry = ($httpCode === 401) || $isNodeReloc || ($isIdempotent && in_array($httpCode, [404, 596], true));
+        if (!$resp['ok'] && !$forceFreshSession && $shouldRetry) {
             self::clearPveSession($serviceId);
             $sess = self::getPveSession($params, true);
             if (!empty($sess['error'])) {
@@ -506,8 +508,13 @@ class WlsVmSnapshots {
             'timeout' => 8,
             'connect_timeout' => 4,
         ]);
-        if (!empty($cur['ok']) && !empty($cur['body']['data']['lock'])) {
-            $vmLock = (string) $cur['body']['data']['lock'];
+        if (!empty($cur['ok'])) {
+            if (!empty($cur['body']['data']['lock'])) {
+                $vmLock = (string) $cur['body']['data']['lock'];
+            }
+        } else {
+            // Fail closed when current VM status/lock cannot be verified
+            $vmLock = 'status_unavailable';
         }
 
         $out = [
@@ -517,6 +524,7 @@ class WlsVmSnapshots {
             'vm_locked' => ($vmLock !== ''),
             'vm_lock_reason' => $vmLock,
             'permissions' => [
+                'checked' => !empty($perms['checked']),
                 'can_list' => $perms['can_list'],
                 'can_create' => $perms['can_create'],
                 'can_rollback' => $perms['can_rollback'],
@@ -585,6 +593,13 @@ class WlsVmSnapshots {
                 return ['ok' => false, 'error' => (string) ($state['error'] ?? 'Could not reach hypervisor')];
             }
 
+            if (empty($state['permissions']['checked'])) {
+                return [
+                    'ok' => false,
+                    'code' => 'transient_error',
+                    'error' => 'Could not verify snapshot permissions right now. Please retry shortly.',
+                ];
+            }
             if (empty($state['permissions']['can_create'])) {
                 return [
                     'ok' => false,
@@ -846,7 +861,13 @@ class WlsVmSnapshots {
     public static function getTaskStatus($serviceId, $taskIdRaw) {
         $taskId = preg_replace('/[^a-f0-9]/i', '', (string) $taskIdRaw);
         if ($taskId === '' || session_status() !== PHP_SESSION_ACTIVE || empty($_SESSION['wls_snap_tasks'][$taskId])) {
-            return ['ok' => true, 'done' => true, 'succeeded' => true, 'status' => 'stopped'];
+            return [
+                'ok' => true,
+                'done' => true,
+                'succeeded' => false,
+                'status' => 'expired',
+                'error_summary' => 'Task tracking expired; refresh the snapshot list to verify completion.',
+            ];
         }
         $meta = $_SESSION['wls_snap_tasks'][$taskId];
         if ((int) ($meta['service_id'] ?? 0) !== (int) $serviceId) {
@@ -862,8 +883,21 @@ class WlsVmSnapshots {
         ]);
 
         if (empty($resp['ok']) || !is_array($resp['body']['data'] ?? null)) {
+            $fails = (int) ($_SESSION['wls_snap_tasks'][$taskId]['poll_fails'] ?? 0) + 1;
+            $_SESSION['wls_snap_tasks'][$taskId]['poll_fails'] = $fails;
+            if ($fails >= 5) {
+                unset($_SESSION['wls_snap_tasks'][$taskId]);
+                return [
+                    'ok' => true,
+                    'done' => true,
+                    'succeeded' => false,
+                    'status' => 'expired',
+                    'error_summary' => 'Task status polling timed out; refresh to verify snapshot state.',
+                ];
+            }
             return ['ok' => true, 'done' => false, 'succeeded' => false, 'status' => 'running'];
         }
+        $_SESSION['wls_snap_tasks'][$taskId]['poll_fails'] = 0;
 
         $d = $resp['body']['data'];
         $status = strtolower((string) ($d['status'] ?? 'running'));

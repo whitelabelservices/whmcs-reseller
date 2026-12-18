@@ -1427,7 +1427,7 @@ function WhiteLabelServices_CreateAccount(array $params) {
         // Concurrency & idempotency guard: prevent duplicate portal orders / double-billing
         if ($serviceIdInt > 0) {
             WLSTokenManager::ensureTablesExist();
-            $createLock = WLSTokenManager::acquireCronLock('wls_create_' . $serviceIdInt, 90);
+            $createLock = WLSTokenManager::acquireCronLock('wls_create_' . $serviceIdInt, 180);
             if (!$createLock) {
                 $msg = 'Provisioning is already in progress for service #' . $serviceIdInt . '. Please wait a moment and try again.';
                 WLS_debugLog('CreateAccount - Blocked concurrent run: ' . $msg, true);
@@ -1585,10 +1585,12 @@ function WhiteLabelServices_CreateAccount(array $params) {
                 'vm_built' => 0,
                 'vm_powered' => 0,
                 'vm_status' => 'pending',
+                'service_status' => 'Pending',
                 'ipv4' => null,
                 'ipv6' => null,
                 'check_attempts' => 0,
                 'last_check_at' => null,
+                'timeout_notified_at' => null,
                 'order_number' => $result['order_num'] ?? '',
                 'invoice_id' => $result['invoice_id'] ?? '',
                 'status' => 'Pending',
@@ -1614,10 +1616,21 @@ function WhiteLabelServices_CreateAccount(array $params) {
                 ->first();
             
             if ($service && $service->orderid) {
-                Capsule::table('tblorders')
-                    ->where('id', $service->orderid)
-                    ->update(['status' => 'Active']);
-                WLS_debugLog("CreateAccount - Order #" . $service->orderid . " marked as Active");
+                $otherPendingHosting = Capsule::table('tblhosting')
+                    ->where('orderid', $service->orderid)
+                    ->where('id', '!=', (int) $params['serviceid'])
+                    ->where('domainstatus', 'Pending')
+                    ->exists();
+                $otherPendingDomains = Capsule::table('tbldomains')
+                    ->where('orderid', $service->orderid)
+                    ->where('status', 'Pending')
+                    ->exists();
+                if (!$otherPendingHosting && !$otherPendingDomains) {
+                    Capsule::table('tblorders')
+                        ->where('id', $service->orderid)
+                        ->update(['status' => 'Active']);
+                    WLS_debugLog("CreateAccount - Order #" . $service->orderid . " marked as Active");
+                }
             }
         } catch (Exception $e) {
              
@@ -2010,27 +2023,28 @@ function WhiteLabelServices_IsApiAuthErrorResponse($decoded) {
 
 
 function WhiteLabelServices_ApiRequestWithTokenRefresh($url, &$token, &$params, $method = 'GET', $data = null) {
-    $decoded = WhiteLabelServices_APIRequest($url, $token, $method, $data);
-    if (WhiteLabelServices_IsApiAuthErrorResponse($decoded)) {
-        WLS_debugLog('ApiRequestWithTokenRefresh - Auth error in JSON body, clearing cache and forcing new token');
+    $res = WhiteLabelServices_ApiCall($url, $token, $method, $data, 'api_request');
+    $httpCode = (int) ($res['http_code'] ?? 0);
+    $decoded = $res['body'] ?? null;
+
+    // Only clear token and retry on explicit HTTP 401 or JSON auth error — NEVER retry non-idempotent POST/PUT/DELETE on timeout or 5xx!
+    $isAuthError = ($httpCode === 401) || WhiteLabelServices_IsApiAuthErrorResponse($decoded);
+    if ($isAuthError) {
+        WLS_debugLog('ApiRequestWithTokenRefresh - Auth error (HTTP ' . $httpCode . '), clearing cache and forcing new token');
         if (WhiteLabelServices_WlsEnsureApiServerParams($params) && !empty($params['serverid'])) {
             WLSTokenManager::clearToken($params['serverid']);
             $newToken = WLSTokenManager::getToken($params, true);
             if ($newToken) {
                 $token = $newToken;
-                return WhiteLabelServices_APIRequest($url, $token, $method, $data);
+                $res = WhiteLabelServices_ApiCall($url, $token, $method, $data, 'api_request');
+                $httpCode = (int) ($res['http_code'] ?? 0);
+                $decoded = $res['body'] ?? null;
             }
         }
-        return $decoded;
     }
-    if ($decoded === null && WhiteLabelServices_WlsEnsureApiServerParams($params) && !empty($params['serverid'])) {
-        WLS_debugLog('ApiRequestWithTokenRefresh - Empty response (e.g. HTTP 401), clearing token and retrying once');
-        WLSTokenManager::clearToken($params['serverid']);
-        $newToken = WLSTokenManager::getToken($params, true);
-        if ($newToken) {
-            $token = $newToken;
-            return WhiteLabelServices_APIRequest($url, $token, $method, $data);
-        }
+
+    if (!empty($res['curl_error']) || $httpCode < 200 || $httpCode > 299) {
+        return null;
     }
     return $decoded;
 }
@@ -2049,6 +2063,10 @@ function WhiteLabelServices_APIRequest($url, $token, $method = 'GET', $data = nu
     ], $telemetryAction ?: 'api_request');
     curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
     curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+    if (defined('CURLPROTO_HTTPS')) {
+        curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+    }
     curl_setopt($ch, CURLOPT_TIMEOUT, 30);
     curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
     
@@ -2105,6 +2123,10 @@ function WhiteLabelServices_ApiCall($url, $token, $method = 'GET', $data = null,
     ], $telemetryAction ?: 'api_call');
     curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
     curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+    if (defined('CURLPROTO_HTTPS')) {
+        curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+    }
     curl_setopt($ch, CURLOPT_TIMEOUT, 30);
     curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
 
@@ -2149,8 +2171,12 @@ function WhiteLabelServices_ApiCall($url, $token, $method = 'GET', $data = null,
 }
 
 function WhiteLabelServices_getModuleSetting($key, $default = '') {
+    static $hasSettingsTable = null;
     try {
-        if (!Capsule::schema()->hasTable('mod_wls_settings')) {
+        if ($hasSettingsTable === null) {
+            $hasSettingsTable = Capsule::schema()->hasTable('mod_wls_settings');
+        }
+        if (!$hasSettingsTable) {
             return $default;
         }
         $row = Capsule::table('mod_wls_settings')->where('setting_key', $key)->first();
@@ -2176,6 +2202,10 @@ function WhiteLabelServices_pveApiRequest($host, $port, $method, $path, $options
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
     curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+    if (defined('CURLPROTO_HTTPS')) {
+        curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+    }
     $timeout = isset($options['timeout']) ? (int) $options['timeout'] : 15;
     $connectTimeout = isset($options['connect_timeout']) ? (int) $options['connect_timeout'] : 8;
     curl_setopt($ch, CURLOPT_TIMEOUT, $timeout > 0 ? $timeout : 15);
@@ -2297,22 +2327,6 @@ function WhiteLabelServices_buildProxmoxConsoleUrl($pveHost, $pvePort, $vmid, $n
 
 
 
-function WhiteLabelServices_buildConsoleRedirectUrl($ticket, $vmid, $node) {
-    $base = trim(WhiteLabelServices_getModuleSetting(
-        'pve_console_redirect_url',
-        'https://console.whitelabelservices.us/console-redirect'
-    ));
-    if ($base === '') {
-        return '';
-    }
-    $base = rtrim($base, '?&');
-
-    return $base
-        . '?ticket=' . rawurlencode((string) $ticket)
-        . '&vmid=' . (int) $vmid
-        . '&node=' . rawurlencode((string) $node);
-}
-
 function WhiteLabelServices_prepareVmConsole(array $params) {
     $params = WhiteLabelServices_ensureConsoleParams($params);
     $vpsDetails = WLSTokenManager::getVPSDetails((int) ($params['serviceid'] ?? 0));
@@ -2336,6 +2350,7 @@ function WhiteLabelServices_renderConsolePage(array $params) {
     header('Referrer-Policy: no-referrer');
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: SAMEORIGIN');
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss:; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'self'");
 
     $session = WhiteLabelServices_prepareVmConsole($params);
 
@@ -2387,7 +2402,13 @@ function WhiteLabelServices_renderConsolePage(array $params) {
 
     $langBundle = class_exists('WlsLang') ? WlsLang::loadClientStrings($params) : ['language' => 'english', 'strings' => []];
     $activeLang = (string) ($langBundle['language'] ?? 'english');
-    $isTr = ($activeLang === 'turkish');
+    $L = is_array($langBundle['strings'] ?? null) ? $langBundle['strings'] : [];
+    $langCodes = [
+        'turkish' => 'tr', 'english' => 'en', 'azerbaijani' => 'az', 'german' => 'de',
+        'french' => 'fr', 'spanish' => 'es', 'russian' => 'ru', 'arabic' => 'ar',
+    ];
+    $htmlLang = $langCodes[$activeLang] ?? 'en';
+    $isRtl = ($htmlLang === 'ar');
 
     $serverLabel = trim((string) ($params['domain'] ?? ''));
     if ($serverLabel === '') {
@@ -2395,25 +2416,24 @@ function WhiteLabelServices_renderConsolePage(array $params) {
     }
 
     $ui = [
-        'title' => $serverLabel . ' — ' . ($isTr ? 'Konsol' : 'Console'),
-        'connecting' => $isTr ? 'Bağlanıyor...' : 'Connecting...',
-        'connected' => $isTr ? 'Bağlı' : 'Connected',
-        'disconnected' => $isTr ? 'Bağlantı Kesildi' : 'Disconnected',
-        'reconnect' => $isTr ? 'Yeniden Bağlan' : 'Reconnect',
-        'ctrl_alt_del' => 'Ctrl+Alt+Del',
-        'paste' => $isTr ? 'Metin Yazdır' : 'Type Text',
-        'paste_prompt' => $isTr ? 'Konsola yazdırılacak metni veya şifreyi yapıştırın (ASCII):' : 'Paste text or password to type into the console (ASCII):',
-        'scale_fit' => $isTr ? 'Sığdır' : 'Fit Screen',
-        'scale_native' => '1:1',
-        'fullscreen' => $isTr ? 'Tam Ekran' : 'Fullscreen',
-        'conn_lost' => $isTr ? 'Konsol bağlantısı kapandı. Yeni bir oturum açmak için Yeniden Bağlan düğmesine tıklayın.' : 'Console connection closed. Click Reconnect to start a fresh session.',
-        'cname_hint' => $isTr ? 'Özel konsol alan adınız (CNAME/SSL) henüz yayılmadıysa yönetici ayarlarından kontrol edin.' : 'If your custom console CNAME/SSL is still propagating, check your DNS/TLS setup.',
+        'title' => $serverLabel . ' — ' . ($L['console'] ?? 'Console'),
+        'connecting' => $L['console_connecting'] ?? 'Connecting...',
+        'connected' => $L['console_connected'] ?? 'Connected',
+        'disconnected' => $L['console_disconnected'] ?? 'Disconnected',
+        'reconnect' => $L['console_reconnect'] ?? 'Reconnect',
+        'ctrl_alt_del' => $L['console_cad'] ?? 'Ctrl+Alt+Del',
+        'paste' => $L['console_type_text'] ?? 'Type Text',
+        'paste_prompt' => $L['console_paste_prompt'] ?? 'Paste text or password to type into the console (ASCII):',
+        'scale_fit' => $L['console_scale_fit'] ?? 'Fit Screen',
+        'scale_native' => $L['console_scale_native'] ?? '1:1',
+        'fullscreen' => $L['console_fullscreen'] ?? 'Fullscreen',
+        'conn_lost' => $L['console_conn_lost'] ?? 'Console connection closed. Click Reconnect to start a fresh session.',
     ];
 
     $bootConfig = json_encode([
         'wsUrl' => (string) $tunnel['ws_url'],
+        'fallbackWsUrl' => (string) ($tunnel['fallback_ws_url'] ?? ''),
         'vncTicket' => (string) $tunnel['vnc_ticket'],
-        'customDomainActive' => !empty($tunnel['custom_domain_active']),
         'rfbModuleUrl' => $novncRfbUrl,
         'ui' => $ui,
     ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
@@ -2424,7 +2444,7 @@ function WhiteLabelServices_renderConsolePage(array $params) {
 
     header('Content-Type: text/html; charset=utf-8');
     echo '<!DOCTYPE html>
-<html lang="' . ($isTr ? 'tr' : 'en') . '">
+<html lang="' . $htmlLang . '"' . ($isRtl ? ' dir="rtl"' : '') . '>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -2583,10 +2603,10 @@ function WhiteLabelServices_renderConsolePage(array $params) {
       rfb.focus();
     });
 
-    try {
-      const mod = await import(cfg.rfbModuleUrl);
-      const RFB = mod.default;
-      rfb = new RFB(screenEl, cfg.wsUrl, {
+    let triedFallback = false;
+
+    function connectVnc(RFB, targetUrl) {
+      rfb = new RFB(screenEl, targetUrl, {
         credentials: { password: cfg.vncTicket },
         wsProtocols: ["binary"]
       });
@@ -2605,18 +2625,26 @@ function WhiteLabelServices_renderConsolePage(array $params) {
       });
 
       rfb.addEventListener("disconnect", (ev) => {
-        setState("err", cfg.ui.disconnected);
-        let msg = cfg.ui.conn_lost;
-        if (!connectedOnce && cfg.customDomainActive) {
-          msg += " " + cfg.ui.cname_hint;
+        if (!connectedOnce && !triedFallback && cfg.fallbackWsUrl && targetUrl !== cfg.fallbackWsUrl) {
+          triedFallback = true;
+          try { screenEl.innerHTML = ""; } catch (e) {}
+          connectVnc(RFB, cfg.fallbackWsUrl);
+          return;
         }
-        showDisconnected(msg);
+        setState("err", cfg.ui.disconnected);
+        showDisconnected(cfg.ui.conn_lost);
       });
 
       rfb.addEventListener("securityfailure", (ev) => {
         setState("err", cfg.ui.disconnected);
         showDisconnected(cfg.ui.conn_lost);
       });
+    }
+
+    try {
+      const mod = await import(cfg.rfbModuleUrl);
+      const RFB = mod.default;
+      connectVnc(RFB, cfg.wsUrl);
     } catch (err) {
       setState("err", cfg.ui.disconnected);
       showDisconnected(cfg.ui.conn_lost);
@@ -3262,11 +3290,16 @@ function WhiteLabelServices_AddCancelTaskIfWLS($vars) {
 
 function WhiteLabelServices_ProcessTicketTasks() {
     $processed = 0;
+    $lockToken = null;
     try {
         if (!WhiteLabelServices_IsAutoTicketForwardEnabled()) {
             return 0;
         }
         WLSTokenManager::ensureTablesExist();
+        $lockToken = WLSTokenManager::acquireCronLock('wls_ticket_tasks', 120);
+        if (!$lockToken) {
+            return 0;
+        }
         $tasks = WLSTokenManager::getPendingTicketTasks(50);
         if (empty($tasks) || count($tasks) === 0) {
             return 0;
@@ -3303,6 +3336,20 @@ function WhiteLabelServices_ProcessTicketTasks() {
         } catch (Exception $e) {}
 
         foreach ($tasks as $task) {
+            // Atomic claim prevents duplicate portal ticket creation under concurrent crons
+            $claimed = Capsule::table('mod_wls_ticket_tasks')
+                ->where('id', (int) $task->id)
+                ->where('status', 'Pending')
+                ->update(['status' => 'Processing']);
+            if ($claimed === 0) {
+                continue;
+            }
+            $prevErr = (string) ($task->error_message ?? '');
+            $retryNum = 0;
+            if (preg_match('/^\[retry-(\d+)\]/', $prevErr, $rm)) {
+                $retryNum = (int) $rm[1];
+            }
+
             $errMsg = '';
             try {
                 $payload = [
@@ -3312,18 +3359,37 @@ function WhiteLabelServices_ProcessTicketTasks() {
                 ];
                 $url = $apiBaseUrl . '/api/tickets';
                 $response = WhiteLabelServices_APIRequestTicket($url, $token, $payload);
+                $httpCode = is_array($response) ? (int) ($response['_http_code'] ?? 200) : 0;
+                if ($httpCode === 401 || WhiteLabelServices_IsApiAuthErrorResponse($response)) {
+                    WLSTokenManager::clearToken($params['serverid']);
+                    $freshTok = WLSTokenManager::getToken($params, true);
+                    if ($freshTok) {
+                        $token = $freshTok;
+                        $response = WhiteLabelServices_APIRequestTicket($url, $token, $payload);
+                        $httpCode = is_array($response) ? (int) ($response['_http_code'] ?? 200) : 0;
+                    }
+                }
 
                 if (is_array($response) && !empty($response['_error'])) {
-                    $rawMsg = isset($response['message']) ? $response['message'] : ('HTTP ' . (isset($response['_http_code']) ? $response['_http_code'] : ''));
+                    $rawMsg = isset($response['message']) ? $response['message'] : ('HTTP ' . $httpCode);
                     $errMsg = is_array($rawMsg) ? json_encode($rawMsg) : (string) $rawMsg;
                     $errMsg = substr($errMsg, 0, 1000);
-                    WLSTokenManager::setTicketTaskStatus($task->id, 'Failed', null, $errMsg);
+                    $isTransient = ($httpCode === 0 || $httpCode === 429 || $httpCode >= 500);
+                    if ($isTransient && $retryNum < 3) {
+                        WLSTokenManager::setTicketTaskStatus($task->id, 'Pending', null, '[retry-' . ($retryNum + 1) . '] ' . $errMsg);
+                    } else {
+                        WLSTokenManager::setTicketTaskStatus($task->id, 'Failed', null, $errMsg);
+                    }
                     if (function_exists('logActivity')) {
                         logActivity('WLS: ProcessTicketTasks - Task #' . $task->id . ' (WHMCS ticket #' . (isset($task->whmcs_ticket_id) ? $task->whmcs_ticket_id : '') . ') failed: ' . $errMsg);
                     }
                 } elseif ($response === null) {
                     $errMsg = 'API request failed (CURL/connection or invalid response)';
-                    WLSTokenManager::setTicketTaskStatus($task->id, 'Failed', null, $errMsg);
+                    if ($retryNum < 3) {
+                        WLSTokenManager::setTicketTaskStatus($task->id, 'Pending', null, '[retry-' . ($retryNum + 1) . '] ' . $errMsg);
+                    } else {
+                        WLSTokenManager::setTicketTaskStatus($task->id, 'Failed', null, $errMsg);
+                    }
                     if (function_exists('logActivity')) {
                         logActivity('WLS: ProcessTicketTasks - Task #' . $task->id . ' failed: ' . $errMsg);
                     }
@@ -3364,6 +3430,10 @@ function WhiteLabelServices_ProcessTicketTasks() {
         WLS_debugLog('ProcessTicketTasks error: ' . $msg);
         if (function_exists('logActivity')) {
             logActivity('WLS: ProcessTicketTasks fatal: ' . $msg);
+        }
+    } finally {
+        if ($lockToken) {
+            WLSTokenManager::releaseCronLock('wls_ticket_tasks', $lockToken);
         }
     }
     return $processed;
@@ -5276,23 +5346,32 @@ function WhiteLabelServices_HandlePaidHostingRenewal($invoiceId, $serviceId) {
             return false;
         }
 
-        // Idempotency guard per WHMCS invoice + service
+        // Atomic idempotency claim via PRIMARY KEY insert to prevent TOCTOU double-renewals
         $dedupeKey = 'wls_autorenew_inv_' . $invoiceId . '_' . $serviceId;
-        if (Capsule::table('mod_wls_settings')->where('setting_key', $dedupeKey)->exists()) {
+        try {
+            Capsule::table('mod_wls_settings')->insert([
+                'setting_key' => $dedupeKey,
+                'setting_value' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+        } catch (Throwable $dupEx) {
             return false;
         }
 
         // Skip initial order invoices (renew existing active or suspended built VMs!)
         $hosting = Capsule::table('tblhosting')->where('id', $serviceId)->first();
         if (!$hosting || !in_array(strtolower((string) ($hosting->domainstatus ?? '')), ['active', 'suspended'], true)) {
+            Capsule::table('mod_wls_settings')->where('setting_key', $dedupeKey)->delete();
             return false;
         }
         $product = Capsule::table('tblproducts')->where('id', (int) $hosting->packageid)->first();
         if (!$product || $product->servertype !== 'WhiteLabelServices') {
+            Capsule::table('mod_wls_settings')->where('setting_key', $dedupeKey)->delete();
             return false;
         }
         $vps = Capsule::table('mod_wls_vps')->where('id', $serviceId)->first();
         if (!$vps || empty($vps->wls_service_id) || empty($vps->vm_built)) {
+            Capsule::table('mod_wls_settings')->where('setting_key', $dedupeKey)->delete();
             return false;
         }
         // Check if this invoice was the original initial order invoice
@@ -5301,14 +5380,9 @@ function WhiteLabelServices_HandlePaidHostingRenewal($invoiceId, $serviceId) {
             ->where('id', (int) ($hosting->orderid ?? 0))
             ->exists();
         if ($isInitialOrder) {
+            Capsule::table('mod_wls_settings')->where('setting_key', $dedupeKey)->delete();
             return false;
         }
-
-        // Record idempotency marker before issuing API call
-        Capsule::table('mod_wls_settings')->updateOrInsert(
-            ['setting_key' => $dedupeKey],
-            ['setting_value' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]
-        );
 
         $params = WhiteLabelServices_BuildModuleParamsFromHostingId($serviceId);
         if (!$params) {
@@ -5355,6 +5429,16 @@ function WhiteLabelServices_HandlePaidHostingRenewal($invoiceId, $serviceId) {
             $invTotal = (float) ($invDetail['invoice']['total'] ?? $invDetail['total'] ?? 0);
             if ($invTotal > 0 && $invTotal <= $creditCap) {
                 $credRes = WhiteLabelServices_ApiCall($apiBaseUrl . '/api/invoice/' . $wlsInvoiceId . '/credit', $token, 'POST', (object) [], 'auto_renew_credit');
+                if ((int) ($credRes['http_code'] ?? 0) === 401 || WhiteLabelServices_IsApiAuthErrorResponse($credRes['body'] ?? null)) {
+                    if (!empty($params['serverid'])) {
+                        WLSTokenManager::clearToken((int) $params['serverid']);
+                    }
+                    $freshTok = WLSTokenManager::getToken($params, true);
+                    if ($freshTok) {
+                        $token = $freshTok;
+                        $credRes = WhiteLabelServices_ApiCall($apiBaseUrl . '/api/invoice/' . $wlsInvoiceId . '/credit', $token, 'POST', (object) [], 'auto_renew_credit');
+                    }
+                }
                 if ($credRes['ok']) {
                     $settledNote = "WLS Inv #{$wlsInvoiceId} (\${$invTotal}) settled automatically with wallet credit";
                 } else {
@@ -5391,6 +5475,16 @@ function WhiteLabelServices_TerminateAccount(array $params) {
         }
 
         $apiBaseUrl = rtrim(WhiteLabelServices_getApiBaseUrl($params), '/');
+
+        // Detach/clean Cloud Firewall BEFORE deleting VM/cancelling service so the server is still listed in /api/cloudfirewall/servers
+        if (class_exists('WlsCloudFirewall')) {
+            try {
+                WlsCloudFirewall::cleanupOnServiceTerminate($params, $serviceId);
+            } catch (Throwable $fwE) {
+                WLS_debugLog('Terminate - CloudFirewall cleanup warning: ' . $fwE->getMessage());
+            }
+        }
+
         if ($vpsDetails->wls_vm_id) {
             $delUrl = $apiBaseUrl . "/api/service/" . rawurlencode((string) $vpsDetails->wls_service_id) . "/vms/" . rawurlencode((string) $vpsDetails->wls_vm_id);
             $delRes = WhiteLabelServices_ApiCall($delUrl, $token, 'DELETE', null, 'terminate_vm');
@@ -5425,15 +5519,11 @@ function WhiteLabelServices_TerminateAccount(array $params) {
             || (isset($resBody['success']) && $resBody['success'] === false)
         );
         if (($httpCode !== 200 && $httpCode !== 404) || ($httpCode === 200 && $hasBodyErr)) {
-            $errText = $res['api_error'] ?: ('API Error: HTTP ' . $httpCode);
-            throw new Exception($errText);
-        }
-
-        if (class_exists('WlsCloudFirewall')) {
-            try {
-                WlsCloudFirewall::cleanupOnServiceTerminate($params, $serviceId);
-            } catch (Throwable $fwE) {
-                WLS_debugLog('Terminate - CloudFirewall cleanup warning: ' . $fwE->getMessage());
+            $errText = (string) ($res['api_error'] ?: ('API Error: HTTP ' . $httpCode));
+            $errLower = strtolower($errText);
+            $alreadyGone = (strpos($errLower, 'already cancel') !== false || strpos($errLower, 'already terminat') !== false || strpos($errLower, 'not found') !== false);
+            if (!$alreadyGone) {
+                throw new Exception($errText);
             }
         }
 
@@ -6835,7 +6925,7 @@ function WhiteLabelServices_ProcessUpdateTasks() {
     $lockToken = null;
     try {
         WLSTokenManager::ensureTablesExist();
-        $lockToken = WLSTokenManager::acquireCronLock('wls_update_tasks', 120);
+        $lockToken = WLSTokenManager::acquireCronLock('wls_update_tasks', 240);
         if (!$lockToken) {
             return 0;
         }
@@ -6868,6 +6958,19 @@ function WhiteLabelServices_ProcessUpdateTasks() {
         $processed = 0;
 
         foreach ($tasks as $task) {
+            // Atomic claim prevents duplicate upgrade calls under overlapping cron runs
+            $claimed = Capsule::table('mod_wls_update_tasks')
+                ->where('id', (int) $task->id)
+                ->where('status', 'paid')
+                ->update(['status' => 'processing', 'updated_at' => date('Y-m-d H:i:s')]);
+            if ($claimed === 0) {
+                continue;
+            }
+            $retryNum = 0;
+            if (preg_match('/^\[retry-(\d+)\]/', (string) ($task->last_error ?? ''), $rm)) {
+                $retryNum = (int) $rm[1];
+            }
+
             $whmcsServiceId = (int) $task->service_id;
             $vps = Capsule::table('mod_wls_vps')->where('id', $whmcsServiceId)->first();
             if (!$vps || empty($vps->wls_service_id)) {
@@ -6907,23 +7010,34 @@ function WhiteLabelServices_ProcessUpdateTasks() {
             }
 
             $url = $apiBaseUrl . '/api/service/' . (int) $vps->wls_service_id . '/upgrade';
-            $response = WhiteLabelServices_ApiRequestWithTokenRefresh($url, $token, $params, 'POST', $postData);
-
-            if ($response === null) {
-                WLSTokenManager::setUpdateTaskStatus($task->id, 'failed', 'API request failed');
-                if (class_exists('WlsAuditLog')) {
-                    WlsAuditLog::record($whmcsServiceId, 'upgrade_wls', 'error', 'API request failed (update task #' . $task->id . ')');
+            $apiRes = WhiteLabelServices_ApiCall($url, $token, 'POST', $postData, 'upgrade_wls');
+            if ((int) ($apiRes['http_code'] ?? 0) === 401 || WhiteLabelServices_IsApiAuthErrorResponse($apiRes['body'] ?? null)) {
+                WLSTokenManager::clearToken($params['serverid']);
+                $freshTok = WLSTokenManager::getToken($params, true);
+                if ($freshTok) {
+                    $token = $freshTok;
+                    $apiRes = WhiteLabelServices_ApiCall($url, $token, 'POST', $postData, 'upgrade_wls');
+                }
+            }
+            $httpCode = (int) ($apiRes['http_code'] ?? 0);
+            $isTransient = !empty($apiRes['curl_error']) || $httpCode === 0 || $httpCode === 429 || $httpCode >= 500;
+            if ($isTransient) {
+                $errMsg = (string) ($apiRes['curl_error'] ?: ('HTTP ' . $httpCode));
+                if ($retryNum < 5) {
+                    WLSTokenManager::setUpdateTaskStatus($task->id, 'paid', '[retry-' . ($retryNum + 1) . '] ' . $errMsg);
+                } else {
+                    WLSTokenManager::setUpdateTaskStatus($task->id, 'failed', 'API request failed after 5 retries: ' . $errMsg);
+                    if (class_exists('WlsAuditLog')) {
+                        WlsAuditLog::record($whmcsServiceId, 'upgrade_wls', 'error', 'API request failed (update task #' . $task->id . '): ' . $errMsg);
+                    }
                 }
                 continue;
             }
 
-            $responseData = is_array($response) ? $response : (is_string($response) ? json_decode($response, true) : []);
-            $hasErr = is_array($responseData) && (
-                !empty($responseData['error'])
-                || (isset($responseData['success']) && $responseData['success'] === false)
-            );
+            $responseData = is_array($apiRes['body'] ?? null) ? $apiRes['body'] : [];
+            $hasErr = !$apiRes['ok'] || !empty($responseData['error']) || (isset($responseData['success']) && $responseData['success'] === false);
             if ($hasErr) {
-                $errVal = $responseData['message'] ?? $responseData['error'] ?? $response;
+                $errVal = $responseData['message'] ?? $responseData['error'] ?? ($apiRes['api_error'] ?: ('HTTP ' . $httpCode));
                 $errStr = is_array($errVal) ? implode('; ', array_map('strval', $errVal)) : (string) $errVal;
                 WLSTokenManager::setUpdateTaskStatus($task->id, 'failed', $errStr);
                 if (class_exists('WlsAuditLog')) {
@@ -6957,7 +7071,7 @@ function WhiteLabelServices_ProcessUpgradeTasks() {
     $lockToken = null;
     try {
         WLSTokenManager::ensureTablesExist();
-        $lockToken = WLSTokenManager::acquireCronLock('wls_upgrade_tasks', 120);
+        $lockToken = WLSTokenManager::acquireCronLock('wls_upgrade_tasks', 240);
         if (!$lockToken) {
             return 0;
         }
@@ -6990,6 +7104,18 @@ function WhiteLabelServices_ProcessUpgradeTasks() {
         $processed = 0;
 
         foreach ($tasks as $task) {
+            $claimed = Capsule::table('mod_wls_upgrade_tasks')
+                ->where('id', (int) $task->id)
+                ->where('status', 'Pending')
+                ->update(['status' => 'Processing', 'updated_at' => date('Y-m-d H:i:s')]);
+            if ($claimed === 0) {
+                continue;
+            }
+            $retryNum = 0;
+            if (preg_match('/^\[retry-(\d+)\]/', (string) ($task->last_error ?? ''), $rm)) {
+                $retryNum = (int) $rm[1];
+            }
+
             $whmcsServiceId = (int) $task->service_id;
             $vps = Capsule::table('mod_wls_vps')->where('id', $whmcsServiceId)->first();
             if (!$vps || empty($vps->wls_service_id)) {
@@ -7038,23 +7164,34 @@ function WhiteLabelServices_ProcessUpgradeTasks() {
             }
 
             $url = $apiBaseUrl . '/api/service/' . (int) $vps->wls_service_id . '/upgrade';
-            $response = WhiteLabelServices_ApiRequestWithTokenRefresh($url, $token, $params, 'POST', $postData);
-
-            if ($response === null) {
-                WLSTokenManager::setUpgradeTaskStatus($task->id, 'Failed', 'API request failed');
-                if (class_exists('WlsAuditLog')) {
-                    WlsAuditLog::record($whmcsServiceId, 'upgrade_wls', 'error', 'API request failed (upgrade task #' . $task->id . ')');
+            $apiRes = WhiteLabelServices_ApiCall($url, $token, 'POST', $postData, 'upgrade_wls');
+            if ((int) ($apiRes['http_code'] ?? 0) === 401 || WhiteLabelServices_IsApiAuthErrorResponse($apiRes['body'] ?? null)) {
+                WLSTokenManager::clearToken($params['serverid']);
+                $freshTok = WLSTokenManager::getToken($params, true);
+                if ($freshTok) {
+                    $token = $freshTok;
+                    $apiRes = WhiteLabelServices_ApiCall($url, $token, 'POST', $postData, 'upgrade_wls');
+                }
+            }
+            $httpCode = (int) ($apiRes['http_code'] ?? 0);
+            $isTransient = !empty($apiRes['curl_error']) || $httpCode === 0 || $httpCode === 429 || $httpCode >= 500;
+            if ($isTransient) {
+                $errMsg = (string) ($apiRes['curl_error'] ?: ('HTTP ' . $httpCode));
+                if ($retryNum < 5) {
+                    WLSTokenManager::setUpgradeTaskStatus($task->id, 'Pending', '[retry-' . ($retryNum + 1) . '] ' . $errMsg);
+                } else {
+                    WLSTokenManager::setUpgradeTaskStatus($task->id, 'Failed', 'API request failed after 5 retries: ' . $errMsg);
+                    if (class_exists('WlsAuditLog')) {
+                        WlsAuditLog::record($whmcsServiceId, 'upgrade_wls', 'error', 'API request failed (upgrade task #' . $task->id . '): ' . $errMsg);
+                    }
                 }
                 continue;
             }
 
-            $responseData = is_array($response) ? $response : (is_string($response) ? json_decode($response, true) : []);
-            $hasErr = is_array($responseData) && (
-                !empty($responseData['error'])
-                || (isset($responseData['success']) && $responseData['success'] === false)
-            );
+            $responseData = is_array($apiRes['body'] ?? null) ? $apiRes['body'] : [];
+            $hasErr = !$apiRes['ok'] || !empty($responseData['error']) || (isset($responseData['success']) && $responseData['success'] === false);
             if ($hasErr) {
-                $errVal = $responseData['message'] ?? $responseData['error'] ?? json_encode($responseData);
+                $errVal = $responseData['message'] ?? $responseData['error'] ?? ($apiRes['api_error'] ?: ('HTTP ' . $httpCode));
                 $errStr = is_array($errVal) ? implode('; ', array_map('strval', $errVal)) : (string) $errVal;
                 WLSTokenManager::setUpgradeTaskStatus($task->id, 'Failed', $errStr);
                 if (class_exists('WlsAuditLog')) {
@@ -7856,16 +7993,18 @@ function WhiteLabelServices_ProcessQueue() {
         WLS_debugLog("Queue - Processing WHMCS module queue tasks");
         
          
+        // INNER JOIN mod_wls_queue_data so native WHMCS module failure rows never starve WLS custom tasks
         $tasks = Capsule::table('tblmodulequeue')
-            ->where('module_name', 'WhiteLabelServices')
-            ->where('completed', 0)
-            ->orderBy('created_at', 'asc')
-            ->limit(10)
+            ->join('mod_wls_queue_data', 'tblmodulequeue.id', '=', 'mod_wls_queue_data.queue_id')
+            ->where('tblmodulequeue.module_name', 'WhiteLabelServices')
+            ->where('tblmodulequeue.completed', 0)
+            ->orderBy('tblmodulequeue.created_at', 'asc')
+            ->limit(15)
+            ->select('tblmodulequeue.*')
             ->get();
             
         if (empty($tasks) || count($tasks) == 0) {
             WLS_debugLog("Queue - No pending tasks found in WHMCS module queue");
-            WLSTokenManager::releaseCronLock('wls_queue_process', $cronLockToken);
             return 0;
         }
         
@@ -8003,19 +8142,34 @@ function WhiteLabelServices_ProcessQueue() {
                     $processedCount++;
                     WLS_debugLog("Queue - Task completed: " . $task->module_action . " (ID: " . $task->id . ")");
                 } elseif ($result === WLS_RESULT_RESCHEDULED) {
-                     
-                    Capsule::table('tblmodulequeue')
-                        ->where('id', $task->id)
-                        ->update([
-                            'completed' => 1,
-                            'last_attempt_error' => '',
-                            'updated_at' => date('Y-m-d H:i:s')
-                        ]);
-                    
-                     
-                    WLSTokenManager::deleteQueueData($task->id);
-                    
-                    WLS_debugLog("Queue - Task rescheduled: " . $task->module_action . " (ID: " . $task->id . ")");
+                    // Keep task open (completed=0) and release its queue lock so the next cron cycle continues polling
+                    $reschedCount = ((int) ($task->num_retries ?? 0)) + 1;
+                    if ($reschedCount >= 120) {
+                        Capsule::table('tblmodulequeue')
+                            ->where('id', $task->id)
+                            ->update([
+                                'completed' => 1,
+                                'num_retries' => $reschedCount,
+                                'last_attempt_error' => 'Provisioning poll timeout after 120 cycles',
+                                'updated_at' => date('Y-m-d H:i:s')
+                            ]);
+                        WLSTokenManager::deleteQueueData($task->id);
+                    } else {
+                        Capsule::table('mod_wls_queue_data')
+                            ->where('queue_id', $task->id)
+                            ->update([
+                                'lock_token' => null,
+                                'locked_at' => null,
+                            ]);
+                        Capsule::table('tblmodulequeue')
+                            ->where('id', $task->id)
+                            ->update([
+                                'num_retries' => $reschedCount,
+                                'last_attempt_error' => '',
+                                'updated_at' => date('Y-m-d H:i:s')
+                            ]);
+                    }
+                    WLS_debugLog("Queue - Task rescheduled (cycle {$reschedCount}): " . $task->module_action . " (ID: " . $task->id . ")");
                 } else {
                      
                     $retryCount = ($task->num_retries ?? 0) + 1;
@@ -8067,8 +8221,6 @@ function WhiteLabelServices_ProcessQueue() {
         }
         
          
-        WLSTokenManager::releaseCronLock('wls_queue_process', $cronLockToken);
-        
         WLS_debugLog("Queue - Processed " . $processedCount . " tasks successfully from WHMCS module queue");
         return $processedCount;
         
@@ -9950,7 +10102,13 @@ function WhiteLabelServices_getTemplates($params) {
             'Content-Type: application/json'
         ], 'portal_api');
         curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        if (defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
         
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -10130,7 +10288,13 @@ function WhiteLabelServices_rebuildVM($params, $templateId) {
             'Content-Type: application/json'
         ], 'portal_api');
         curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        if (defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
         
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -10228,16 +10392,8 @@ function WhiteLabelServices_getRDNS($params) {
             return ['error' => 'No active WLS server found'];
         }
         
-        if (!class_exists('WLSTokenManager')) {
-            require_once __DIR__ . '/lib/TokenManager.php';
-        }
-        $apiBaseUrl = rtrim($server->hostname, '/');
-
-        if (strpos($apiBaseUrl, 'http://') !== 0 && strpos($apiBaseUrl, 'https://') !== 0) {
-            $apiBaseUrl = 'https://' . $apiBaseUrl;
-        }
-        
-        $url = $apiBaseUrl . '/api/service/' . $wlsServiceId . '/rdns';
+        $apiBaseUrl = rtrim(WhiteLabelServices_getApiBaseUrl($params), '/');
+        $url = $apiBaseUrl . '/api/service/' . rawurlencode((string) $wlsServiceId) . '/rdns';
         
         $ch = curl_init($url);
         curl_setopt_array($ch, [
@@ -10251,8 +10407,12 @@ function WhiteLabelServices_getRDNS($params) {
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT => 30
         ]);
+        if (defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
         
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -10322,12 +10482,8 @@ function WhiteLabelServices_updateRDNS($params, $rdns, $specificIp = '') {
             return ['error' => 'No active WLS server found'];
         }
         
-        $apiBaseUrl = rtrim($server->hostname, '/');
-        if (strpos($apiBaseUrl, 'http://') !== 0 && strpos($apiBaseUrl, 'https://') !== 0) {
-            $apiBaseUrl = 'https://' . $apiBaseUrl;
-        }
-        
-        $url = $apiBaseUrl . '/api/service/' . $wlsServiceId . '/rdns';
+        $apiBaseUrl = rtrim(WhiteLabelServices_getApiBaseUrl($params), '/');
+        $url = $apiBaseUrl . '/api/service/' . rawurlencode((string) $wlsServiceId) . '/rdns';
         
          
         $ip = !empty($specificIp) ? trim((string) $specificIp) : trim((string) ($wlsData->ipv4 ?? $params['dedicatedip'] ?? ''));
@@ -10407,6 +10563,9 @@ function WhiteLabelServices_updateRDNS($params, $rdns, $specificIp = '') {
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
         curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        if (defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
         curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
         curl_setopt($ch, CURLOPT_TIMEOUT, 20);
         
@@ -10493,8 +10652,14 @@ function WhiteLabelServices_performRebuild($params, $templateId) {
             ], 'portal_api'),
             CURLOPT_USERAGENT => WlsTelemetry::getUserAgent(),
             CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT => 60
         ]);
+        if (defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
         
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -10505,7 +10670,7 @@ function WhiteLabelServices_performRebuild($params, $templateId) {
         
         if ($curlError) {
             WLS_debugLog("Rebuild - CURL Error: " . $curlError);
-            return ['error' => 'Connection error: ' . $curlError];
+            return ['error' => 'Temporary connection error. Please try again shortly.'];
         }
         
         $responseData = json_decode($response, true);
@@ -10567,12 +10732,12 @@ function WhiteLabelServices_SyncAllVMData() {
         $services = Capsule::table('tblhosting')
             ->join('tblproducts', 'tblhosting.packageid', '=', 'tblproducts.id')
             ->leftJoin('mod_wls_vps', 'mod_wls_vps.id', '=', 'tblhosting.id')
-            ->where('tblhosting.domainstatus', 'Active')
+            ->whereIn('tblhosting.domainstatus', ['Active', 'Suspended'])
             ->where('tblproducts.servertype', 'WhiteLabelServices')
             ->whereNotNull('mod_wls_vps.wls_service_id')
             ->orderByRaw('CASE WHEN mod_wls_vps.last_sync IS NULL THEN 0 ELSE 1 END ASC')
             ->orderBy('mod_wls_vps.last_sync', 'asc')
-            ->limit(25)
+            ->limit(40)
             ->select('tblhosting.*')
             ->get();
         
@@ -10626,10 +10791,18 @@ function WhiteLabelServices_SyncAllVMData() {
                 if (!empty($syncResult['success'])) {
                     $syncedCount++;
                     WLS_debugLog("Sync - Synced service: " . $service->id . (isset($syncResult['reconciled']) ? ' (' . $syncResult['reconciled'] . ')' : ''));
+                } else {
+                    // Advance last_sync even on error so failing rows cycle to the back instead of head-of-line blocking healthy VMs
+                    try {
+                        Capsule::table('mod_wls_vps')->where('id', (int) $service->id)->update(['last_sync' => date('Y-m-d H:i:s')]);
+                    } catch (Throwable $touchErr) {}
                 }
                 usleep(100000);
             } catch (Throwable $e) {
                 WLS_debugLog("Sync Error for service " . $service->id . ": " . $e->getMessage());
+                try {
+                    Capsule::table('mod_wls_vps')->where('id', (int) $service->id)->update(['last_sync' => date('Y-m-d H:i:s')]);
+                } catch (Throwable $touchErr) {}
                 continue;
             }
         }
@@ -10682,27 +10855,34 @@ function WhiteLabelServices_RunFxDriftGuard() {
             return;
         }
 
+        $usdInfo = $currentRates['USD'] ?? reset($currentRates);
+        $usdId = (int) ($usdInfo['id'] ?? 1);
+        $usdRate = max(0.000001, (float) ($usdInfo['rate'] ?? 1.0));
+
+        // Track USD-relative exchange rate (units of currency per 1 USD) so non-USD default currencies (e.g. TRY rate=1.0) also detect FX drift
+        $usdRelativeRates = [];
+        foreach ($currentRates as $code => $info) {
+            $usdRelativeRates[$code] = $info['rate'] / $usdRate;
+        }
+
         $baseline = !empty($cfg['wls_fx_baseline_json']) ? json_decode((string) $cfg['wls_fx_baseline_json'], true) : null;
         if (!is_array($baseline) || empty($baseline)) {
-            $snap = [];
-            foreach ($currentRates as $code => $info) {
-                $snap[$code] = $info['rate'];
-            }
             Capsule::table('mod_wls_settings')->updateOrInsert(
                 ['setting_key' => 'wls_fx_baseline_json'],
-                ['setting_value' => json_encode($snap), 'updated_at' => date('Y-m-d H:i:s')]
+                ['setting_value' => json_encode($usdRelativeRates), 'updated_at' => date('Y-m-d H:i:s')]
             );
             return;
         }
 
         $drifts = [];
         foreach ($currentRates as $code => $info) {
+            if ((int) $info['id'] === $usdId) continue;
             if (!isset($baseline[$code]) || (float) $baseline[$code] <= 0) continue;
             $oldR = (float) $baseline[$code];
-            $newR = (float) $info['rate'];
+            $newR = (float) $usdRelativeRates[$code];
             $pct = abs(($newR - $oldR) / $oldR) * 100.0;
             if ($pct >= $thresholdPct) {
-                $drifts[$code] = ['old' => $oldR, 'new' => $newR, 'pct' => round($pct, 2), 'id' => $info['id']];
+                $drifts[$code] = ['old' => round($oldR, 6), 'new' => round($newR, 6), 'pct' => round($pct, 2), 'id' => $info['id'], 'mult' => $newR];
             }
         }
 
@@ -10712,32 +10892,58 @@ function WhiteLabelServices_RunFxDriftGuard() {
 
         $repricedCount = 0;
         if ($mode === 'auto' && $floorMargin >= 0) {
-            // Reprice non-default drifted currency rows in tblpricing proportionally with .99 psychological rounding
             $rawPids = Capsule::table('tblproducts')->where('servertype', 'WhiteLabelServices')->pluck('id');
             $pids = is_array($rawPids) ? $rawPids : (is_object($rawPids) && method_exists($rawPids, 'all') ? $rawPids->all() : []);
-            $usdInfo = $currentRates['USD'] ?? reset($currentRates);
-            $usdId = (int) ($usdInfo['id'] ?? 1);
-            $usdRate = (float) ($usdInfo['rate'] ?? 1.0);
-            foreach ($pids as $pid) {
-                $basePricing = Capsule::table('tblpricing')->where('type', 'product')->where('relid', (int) $pid)->where('currency', $usdId)->first();
-                if (!$basePricing) continue;
+            $cycleCols = ['monthly', 'quarterly', 'semiannually', 'annually', 'biennially', 'triennially'];
+
+            // Reprice WLS products AND their linked configurable option sub-items from the USD anchor
+            $repriceTarget = function ($type, $relId) use ($usdId, $drifts, $cycleCols, $floorMargin, &$repricedCount) {
+                $basePricing = Capsule::table('tblpricing')->where('type', $type)->where('relid', (int) $relId)->where('currency', $usdId)->first();
+                if (!$basePricing) return;
                 foreach ($drifts as $code => $dr) {
                     if ((int) $dr['id'] === $usdId) continue;
-                    $mult = $dr['new'] / max(0.0001, $usdRate);
+                    $mult = (float) $dr['mult'];
                     $upd = [];
-                    foreach (['monthly', 'quarterly', 'semiannually', 'annually', 'biennially', 'triennially'] as $col) {
+                    foreach ($cycleCols as $col) {
                         $val = (float) ($basePricing->{$col} ?? -1);
                         if ($val > 0) {
                             $conv = $val * $mult;
-                            // Psychological .99 rounding (ceil to nearest .99 without dropping below converted price)
-                            $psych = floor($conv) + 0.99;
-                            if ($psych < $conv) $psych += 1.00;
-                            $upd[$col] = number_format($psych, 2, '.', '');
+                            // Respect floor margin when USD rate moves adversely; avoid distorting high-nominal currencies with +1.00 jumps
+                            if ($type === 'product' && $conv < 1000.0) {
+                                $psych = floor($conv) + 0.99;
+                                if ($psych < $conv) $psych += 1.00;
+                                $finalVal = $psych;
+                            } else {
+                                $finalVal = ceil($conv * 100.0) / 100.0;
+                            }
+                            $upd[$col] = number_format($finalVal, 2, '.', '');
                         }
                     }
                     if (!empty($upd)) {
-                        Capsule::table('tblpricing')->where('type', 'product')->where('relid', (int) $pid)->where('currency', (int) $dr['id'])->update($upd);
-                        $repricedCount++;
+                        $exists = Capsule::table('tblpricing')->where('type', $type)->where('relid', (int) $relId)->where('currency', (int) $dr['id'])->exists();
+                        if ($exists) {
+                            Capsule::table('tblpricing')->where('type', $type)->where('relid', (int) $relId)->where('currency', (int) $dr['id'])->update($upd);
+                            $repricedCount++;
+                        }
+                    }
+                }
+            };
+
+            foreach ($pids as $pid) {
+                $repriceTarget('product', (int) $pid);
+            }
+            if (!empty($pids)) {
+                $rawGids = Capsule::table('tblproductconfiglinks')->whereIn('pid', $pids)->pluck('gid');
+                $gids = is_array($rawGids) ? $rawGids : (is_object($rawGids) && method_exists($rawGids, 'all') ? $rawGids->all() : []);
+                if (!empty($gids)) {
+                    $rawOptIds = Capsule::table('tblproductconfigoptions')->whereIn('gid', $gids)->pluck('id');
+                    $optIds = is_array($rawOptIds) ? $rawOptIds : (is_object($rawOptIds) && method_exists($rawOptIds, 'all') ? $rawOptIds->all() : []);
+                    if (!empty($optIds)) {
+                        $rawSubIds = Capsule::table('tblproductconfigoptionssub')->whereIn('configid', $optIds)->pluck('id');
+                        $subIds = is_array($rawSubIds) ? $rawSubIds : (is_object($rawSubIds) && method_exists($rawSubIds, 'all') ? $rawSubIds->all() : []);
+                        foreach ($subIds as $sid) {
+                            $repriceTarget('configoptions', (int) $sid);
+                        }
                     }
                 }
             }
@@ -10745,9 +10951,9 @@ function WhiteLabelServices_RunFxDriftGuard() {
 
         $lines = [];
         foreach ($drifts as $code => $dr) {
-            $lines[] = "{$code}: {$dr['old']} -> {$dr['new']} ({$dr['pct']}% drift)";
+            $lines[] = "{$code}/USD: {$dr['old']} -> {$dr['new']} ({$dr['pct']}% drift)";
         }
-        $msg = 'FX Rate Drift Detected: ' . implode(', ', $lines) . ($repricedCount > 0 ? " | Auto-repriced {$repricedCount} product currency row(s)." : ' | Mode: Notify Only (check Products Manager / P&L).');
+        $msg = 'FX Rate Drift Detected: ' . implode(', ', $lines) . ($repricedCount > 0 ? " | Auto-repriced {$repricedCount} product/option currency row(s)." : ' | Mode: Notify Only (check Products Manager / P&L).');
         if (function_exists('logActivity')) {
             logActivity('WLS: ' . $msg);
         }
@@ -10762,13 +10968,9 @@ function WhiteLabelServices_RunFxDriftGuard() {
         }
 
         // Refresh baseline after alerting/repricing
-        $newSnap = [];
-        foreach ($currentRates as $code => $info) {
-            $newSnap[$code] = $info['rate'];
-        }
         Capsule::table('mod_wls_settings')->updateOrInsert(
             ['setting_key' => 'wls_fx_baseline_json'],
-            ['setting_value' => json_encode($newSnap), 'updated_at' => date('Y-m-d H:i:s')]
+            ['setting_value' => json_encode($usdRelativeRates), 'updated_at' => date('Y-m-d H:i:s')]
         );
     } catch (Throwable $e) {
         WLS_debugLog('RunFxDriftGuard error: ' . $e->getMessage());

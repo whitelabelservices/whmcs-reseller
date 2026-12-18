@@ -105,7 +105,10 @@ class WlsNotifier {
 
         $enc = function ($val) {
             if ($val === '') return '';
-            return class_exists('WLSTokenManager') ? (string) WLSTokenManager::encryptSecret($val) : $val;
+            if (!class_exists('WLSTokenManager')) {
+                require_once __DIR__ . '/TokenManager.php';
+            }
+            return (string) WLSTokenManager::encryptSecret($val);
         };
 
         $out['slack_webhook'] = $enc($slack);
@@ -135,6 +138,9 @@ class WlsNotifier {
         if (!$parts || strtolower((string) ($parts['scheme'] ?? '')) !== 'https') {
             return false;
         }
+        if (isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
         if (isset($parts['port']) && (int) $parts['port'] !== 443) {
             return false;
         }
@@ -144,7 +150,17 @@ class WlsNotifier {
             return false;
         }
         if (filter_var($host, FILTER_VALIDATE_IP)) {
-            return (bool) filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+            if (!filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                return false;
+            }
+            if (stripos($host, '::ffff:') === 0) {
+                return false;
+            }
+            $long = ip2long($host);
+            if ($long !== false && (($long & 0xFFC00000) === 0x64400000)) {
+                return false;
+            }
+            return true;
         }
         return true;
     }

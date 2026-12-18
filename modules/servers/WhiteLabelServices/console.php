@@ -41,6 +41,18 @@ try {
         throw new RuntimeException('Console access is disabled for this plan');
     }
 
+    if (class_exists('WLSTokenManager')) {
+        $vps = WLSTokenManager::getVPSDetails($serviceId);
+        if ($vps) {
+            $vmStatusNorm = strtolower(trim((string) ($vps->vm_status ?? '')));
+            $vmIsRunning = ($vmStatusNorm === 'running') || ($vmStatusNorm === '' && !empty($vps->vm_powered));
+            if (!$vmIsRunning) {
+                http_response_code(409);
+                throw new RuntimeException('Server is currently stopped. Please start the server before opening the console.');
+            }
+        }
+    }
+
     WhiteLabelServices_renderConsolePage($params);
 } catch (Throwable $e) {
     while (ob_get_level()) {
@@ -61,6 +73,7 @@ try {
         'Service is not active',
         'Service not found',
         'Console access is disabled for this plan',
+        'Server is currently stopped. Please start the server before opening the console.',
     ];
     $publicMsg = in_array((string) $e->getMessage(), $safePublicErrors, true)
         ? (string) $e->getMessage()

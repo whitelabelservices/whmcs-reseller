@@ -2163,3 +2163,22 @@ html[data-wls-theme="pearl"] .wls-badge-terminated { background: rgba(100, 116, 
     .wls-card { padding: 16px; }
     .table-responsive .wls-table { min-width: 540px; }
 }
+
+/* WCAG 2.1 AA Keyboard Focus Indicators & Reduced Motion */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+    outline: 2px solid var(--wls-accent);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
