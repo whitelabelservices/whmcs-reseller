@@ -25,6 +25,7 @@ wls_require_admin(true);
 
 require_once dirname(dirname(__DIR__)) . '/lib/TokenManager.php';
 require_once dirname(dirname(__DIR__)) . '/lib/WlsCatalogHelper.php';
+require_once dirname(dirname(__DIR__)) . '/lib/WlsResellerProgram.php';
 require_once dirname(dirname(__DIR__)) . '/WhiteLabelServices.php';
 
 $action = $_POST['action'] ?? 'get_products';
@@ -112,18 +113,45 @@ try {
         $categoriesResp = wls_api_call($apiBaseUrl . '/api/category', $token);
         $supportedSlugs = ['clouds', 'vps', 'cloud', 'cloud-server', 'cloud-vps', 'containers', 'container'];
         $filtered = [];
+        $hasResellerCat = false;
         foreach (($categoriesResp['categories'] ?? []) as $cat) {
+            $cid = (int) ($cat['id'] ?? 0);
             $slug = strtolower((string) ($cat['slug'] ?? ''));
-            $isSupported = in_array($slug, $supportedSlugs, true);
+            $isResellerCat = WlsResellerProgram::isResellerExclusiveCategory($cid);
+            if (!empty($cat['subcategories']) && is_array($cat['subcategories'])) {
+                foreach ($cat['subcategories'] as $sub) {
+                    if (WlsResellerProgram::isResellerExclusiveCategory((int) ($sub['id'] ?? 0))) {
+                        $hasResellerCat = true;
+                    }
+                }
+            }
+            $isSupported = in_array($slug, $supportedSlugs, true) || $isResellerCat;
             $cat['wls_supported'] = $isSupported;
+            $cat['is_reseller_exclusive'] = $isResellerCat;
+            $cat['discount_eligible'] = !$isResellerCat;
             if ($isSupported) {
                 $filtered[] = $cat;
+                if ($isResellerCat) {
+                    $hasResellerCat = true;
+                }
             }
+        }
+        // Always expose reseller-exclusive category #77 as its own selectable listing even if omitted from /api/category
+        if (!$hasResellerCat) {
+            $filtered[] = [
+                'id' => WlsResellerProgram::RESELLER_EXCLUSIVE_CATEGORY_ID,
+                'name' => 'Reseller Exclusive VPS',
+                'slug' => 'reseller-vps',
+                'wls_supported' => true,
+                'is_reseller_exclusive' => true,
+                'discount_eligible' => false,
+            ];
         }
         echo json_encode([
             'status' => 'success',
+            'reseller_exclusive_category_id' => WlsResellerProgram::RESELLER_EXCLUSIVE_CATEGORY_ID,
             'categories' => ['categories' => !empty($filtered) ? $filtered : ($categoriesResp['categories'] ?? [])],
-        ]);
+        ], JSON_UNESCAPED_UNICODE);
         exit;
     }
 
@@ -173,6 +201,7 @@ try {
 
             if ($categoryId) {
                 $safeCatId = wls_sanitize_api_segment($categoryId, true);
+                $isSelectedResellerCat = WlsResellerProgram::isResellerExclusiveCategory($safeCatId);
                 $wlsResponse = $safeCatId !== '' ? wls_api_call($apiBaseUrl . '/api/category/' . rawurlencode($safeCatId) . '/product', $token) : [];
                 if (!empty($wlsResponse['products']) && is_array($wlsResponse['products'])) {
                     foreach ($wlsResponse['products'] as $prod) {
@@ -181,7 +210,7 @@ try {
                         $priceInfo = WlsCatalogHelper::extractPriceInfo($prod);
                         $locCode = WlsCatalogHelper::detectLocationCode($name, $description);
                         $locMeta = WlsCatalogHelper::getLocationMeta($locCode);
-                        $series = WlsCatalogHelper::detectSeries($name, $selectedCategorySlug);
+                        $series = $isSelectedResellerCat ? 'reseller' : WlsCatalogHelper::detectSeries($name, $selectedCategorySlug);
                         $specs = WlsCatalogHelper::extractSpecsSummary($description);
 
                         $wlsProducts[(string) $prod['id']] = [
@@ -190,6 +219,9 @@ try {
                             'price' => $priceInfo['price'],
                             'currency' => $priceInfo['currency'],
                             'price_cycle' => $priceInfo['cycle'],
+                            'category_id' => (int) $safeCatId,
+                            'is_reseller_exclusive' => $isSelectedResellerCat,
+                            'discount_eligible' => !$isSelectedResellerCat,
                             'location_code' => $locCode,
                             'location' => $locMeta['short'],
                             'location_flag' => $locMeta['flag'],
@@ -241,9 +273,12 @@ try {
         } catch (Throwable $ackErr) {
         }
 
+        $uiReqLang = (($_POST['lang'] ?? 'en') === 'tr') ? 'tr' : 'en';
+        $persistedRsIds = WlsResellerProgram::getResellerExclusiveProductIds();
         $matchedWlsIds = [];
         $matched = [];
         $matchedCounts = ['all' => 0, 'tr' => 0, 'de' => 0, 'us' => 0];
+        $resellerMatchedCounts = ['all' => 0, 'tr' => 0, 'de' => 0, 'us' => 0];
 
         foreach ($whmcsProducts as $p) {
             $extractedId = WhiteLabelServices_ExtractProductId((string) ($p->wls_id ?? ''));
@@ -281,6 +316,21 @@ try {
             $srcToDefRate = $wlsInfo ? $resolveSourceToDefaultRate($wlsCurr) : null;
             $costDefault = ($wlsInfo && $srcToDefRate !== null) ? round($wlsPrice * $srcToDefRate, 6) : null;
 
+            $isPersistedRs = isset($persistedRsIds[(int) $p->id]);
+            $isItemRs = $wlsInfo ? (!empty($wlsInfo['is_reseller_exclusive']) || $isPersistedRs) : $isPersistedRs;
+            $resolvedCatId = $wlsInfo ? (int) ($wlsInfo['category_id'] ?? $categoryId) : ($isPersistedRs ? WlsResellerProgram::RESELLER_EXCLUSIVE_CATEGORY_ID : 0);
+
+            $matchedCounts['all']++;
+            if (isset($matchedCounts[$locCode])) {
+                $matchedCounts[$locCode]++;
+            }
+            if ($isItemRs) {
+                $resellerMatchedCounts['all']++;
+                if (isset($resellerMatchedCounts[$locCode])) {
+                    $resellerMatchedCounts[$locCode]++;
+                }
+            }
+
             $matched[] = [
                 'whmcs_id' => (int) $p->id,
                 'whmcs_name' => (string) $p->name,
@@ -291,9 +341,12 @@ try {
                 'price_cycle' => $priceCycle,
                 'currency' => $p->currency ?: $defaultCurrencyId,
                 'wls_id' => $wlsId,
-                'wls_name' => $wlsInfo ? $wlsInfo['name'] : 'Kategori Dışı / Bulunamadı',
+                'wls_name' => $wlsInfo ? $wlsInfo['name'] : ($uiReqLang === 'tr' ? 'Kategori Dışı / Bulunamadı' : 'Out of category / Not found'),
                 'wls_price' => $wlsPrice,
                 'wls_currency' => $wlsCurr,
+                'category_id' => $resolvedCatId,
+                'is_reseller_exclusive' => $isItemRs,
+                'discount_eligible' => !$isItemRs,
                 'source_to_default_rate' => $srcToDefRate !== null ? round($srcToDefRate, 8) : null,
                 'cost_default' => $costDefault,
                 'location_code' => $locCode,
@@ -328,6 +381,9 @@ try {
                     'wls_name' => $wls['name'],
                     'wls_price' => $wls['price'],
                     'wls_currency' => $wls['currency'],
+                    'category_id' => (int) ($wls['category_id'] ?? $categoryId),
+                    'is_reseller_exclusive' => !empty($wls['is_reseller_exclusive']),
+                    'discount_eligible' => !empty($wls['discount_eligible']),
                     'source_to_default_rate' => $uSrcRate !== null ? round($uSrcRate, 8) : null,
                     'cost_default' => $uSrcRate !== null ? round((float) $wls['price'] * $uSrcRate, 6) : null,
                     'price_cycle' => $wls['price_cycle'],
@@ -349,10 +405,26 @@ try {
             ->get();
         $whmcsGroups = is_array($rawGroups) ? $rawGroups : (is_object($rawGroups) && method_exists($rawGroups, 'all') ? $rawGroups->all() : []);
 
+        $isCatResellerExclusive = WlsResellerProgram::isResellerExclusiveCategory($categoryId);
+        $cachedReseller = WlsResellerProgram::getCachedSummary($params);
+        $resellerTierInfo = null;
+        if (is_array($cachedReseller) && strtolower((string) ($cachedReseller['status'] ?? '')) === 'active' && is_array($cachedReseller['plan'] ?? null)) {
+            $resellerTierInfo = [
+                'plan_key' => (string) ($cachedReseller['plan']['key'] ?? ''),
+                'plan_name' => (string) ($cachedReseller['plan']['name'] ?? ''),
+                'discount_rate' => (float) ($cachedReseller['plan']['discount_rate'] ?? 0),
+                'discount_active' => !empty($cachedReseller['plan']['discount_active']),
+            ];
+        }
+
         echo json_encode([
             'status' => 'success',
             'selected_category_id' => $categoryId,
             'selected_category_slug' => $selectedCategorySlug,
+            'is_reseller_exclusive_category' => $isCatResellerExclusive,
+            'reseller_exclusive_category_id' => WlsResellerProgram::RESELLER_EXCLUSIVE_CATEGORY_ID,
+            'discount_eligible' => !$isCatResellerExclusive,
+            'reseller_tier' => $resellerTierInfo,
             'default_currency_code' => $defaultCurrencyCode,
             'has_usd_currency' => $hasUsdCurrency,
             'usd_to_default_rate' => $hasUsdCurrency ? round($usdToDefaultRate, 6) : null,
@@ -360,6 +432,7 @@ try {
             'locations' => WlsCatalogHelper::getLocations(),
             'location_counts' => [
                 'matched' => $matchedCounts,
+                'matched_reseller' => $resellerMatchedCounts,
                 'unmatched' => $unmatchedCounts,
             ],
             'whmcs_groups' => $whmcsGroups,
@@ -482,12 +555,15 @@ try {
         }
         $wlsId = wls_sanitize_api_segment($_POST['wls_id'] ?? '', true);
         $customName = trim((string) ($_POST['name'] ?? ''));
-        $margin = isset($_POST['margin']) && is_numeric($_POST['margin']) ? (float) $_POST['margin'] : 20.0;
+        $margin = isset($_POST['margin']) && is_numeric($_POST['margin']) ? max(0.0, min(500.0, (float) $_POST['margin'])) : 20.0;
         $groupMode = (string) ($_POST['group_mode'] ?? 'by_location');
         $targetGroupId = (int) ($_POST['target_group_id'] ?? 0);
         $brandPrefix = trim((string) ($_POST['brand_prefix'] ?? ''));
         $stripLocPrefix = !empty($_POST['strip_loc_prefix']) && $_POST['strip_loc_prefix'] !== '0';
         $hiddenFlag = (!empty($_POST['hidden']) && $_POST['hidden'] !== '0') ? 1 : 0;
+        $reqCatId = (int) ($_POST['category_id'] ?? 0);
+        $reqLocCode = strtolower(trim((string) ($_POST['location'] ?? '')));
+        $isResellerImport = !empty($_POST['is_reseller_exclusive']) || WlsResellerProgram::isResellerExclusiveCategory($reqCatId) || ($groupMode === 'reseller');
         $sysWhmcsLang = preg_replace('/[^a-z0-9_-]/', '', strtolower(trim((string) Capsule::table('tblconfiguration')->where('setting', 'Language')->value('value'))));
         if ($sysWhmcsLang === '') {
             $sysWhmcsLang = 'english';
@@ -526,9 +602,19 @@ try {
         $prod = $productDetails['product'];
         $rawApiName = (string) ($prod['name'] ?? 'Unknown Product');
         $description = (string) ($prod['description'] ?? '');
-        $locCode = WlsCatalogHelper::detectLocationCode($rawApiName, $description);
+        if (!$isResellerImport && WlsResellerProgram::isResellerExclusiveCategory((int) ($prod['category_id'] ?? 0))) {
+            $isResellerImport = true;
+        }
+        if (in_array($reqLocCode, ['tr', 'de', 'us'], true)) {
+            $locCode = $reqLocCode;
+        } else {
+            $locCode = WlsCatalogHelper::detectLocationCode($customName !== '' ? $customName : $rawApiName, $description);
+            if ($locCode === 'tr' && $customName !== '' && $customName !== $rawApiName) {
+                $locCode = WlsCatalogHelper::detectLocationCode($rawApiName, $description);
+            }
+        }
         $locMeta = WlsCatalogHelper::getLocationMeta($locCode);
-        $series = WlsCatalogHelper::detectSeries($rawApiName);
+        $series = $isResellerImport ? 'reseller' : WlsCatalogHelper::detectSeries($rawApiName);
 
         if ($brandPrefix !== '' || $stripLocPrefix) {
             $productName = WlsCatalogHelper::formatBrandedName($customName !== '' ? $customName : $rawApiName, $brandPrefix, $stripLocPrefix);
@@ -562,7 +648,19 @@ try {
         }
 
         if ($groupId <= 0) {
-            if ($groupMode === 'single') {
+            if ($groupMode === 'reseller' || ($isResellerImport && $groupMode !== 'single')) {
+                $targetSlug = 'reseller-vps';
+                $groupTranslations = [
+                    'english' => ['Reseller Exclusive VPS', 'Base-Priced VPS Packages for Resellers'],
+                    'turkish' => ['Bayilere Özel VPS', 'Bayiler İçin Sabit Temel Fiyatlı VPS Paketleri'],
+                    'german' => ['Reseller-Exklusive VPS', 'Basispreis-VPS-Pakete für Wiederverkäufer'],
+                    'french' => ['VPS Exclusifs Revendeurs', 'Forfaits VPS à tarif revendeur'],
+                    'spanish' => ['VPS Exclusivos Revendedores', 'Paquetes VPS a precio base para revendedores'],
+                    'russian' => ['VPS для реселлеров', 'Специальные пакеты VPS для реселлеров'],
+                    'arabic' => ['VPS حصري للموزعين', 'باقات VPS بأسعار أساسية للموزعين'],
+                    'azerbaijani' => ['Satıcılara Xüsusi VPS', 'Satıcılar üçün əsas qiymətli VPS paketləri'],
+                ];
+            } elseif ($groupMode === 'single') {
                 $targetSlug = 'cloud-vps';
                 $groupTranslations = [
                     'english' => ['Cloud Servers', 'High-Performance NVMe Cloud Servers'],
@@ -695,6 +793,9 @@ try {
             }
         }
         $productId = (int) Capsule::table('tblproducts')->insertGetId($productInsert);
+        if ($isResellerImport) {
+            WlsResellerProgram::markProductResellerExclusive($productId, $wlsId);
+        }
 
         $marginMult = 1.0 + ($margin / 100.0);
 
@@ -953,9 +1054,14 @@ function wls_auto_link_upgrade_ladders() {
             ->where('retired', 0)
             ->get();
         $prods = is_array($rawProds) ? $rawProds : (is_object($rawProds) && method_exists($rawProds, 'all') ? $rawProds->all() : []);
+        $resellerExclusiveIds = class_exists('WlsResellerProgram') ? WlsResellerProgram::getResellerExclusiveProductIds() : [];
 
         $buckets = [];
         foreach ($prods as $p) {
+            // Keep reseller-exclusive (#77) packages strictly isolated from retail upgrade ladders
+            if (isset($resellerExclusiveIds[(int) $p->id])) {
+                continue;
+            }
             $loc = WlsCatalogHelper::detectLocationCode((string) $p->name, (string) ($p->description ?? ''));
             $isLxc = (stripos((string) $p->name, 'lxc') !== false || stripos((string) $p->name, 'container') !== false);
             $bucketKey = $loc . '|' . ($isLxc ? 'lxc' : 'vds');

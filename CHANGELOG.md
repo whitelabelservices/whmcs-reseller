@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.3.0] - 2026-12-24
+
+### Added
+- **Reseller Program & Discount API Integration (`lib/WlsResellerProgram.php`, `admin/ajax/reseller.php`, `admin/reseller.php`, `admin/includes/layout.php`, `admin/index.php`):**
+  - Integrated all 6 Reseller API endpoints (`/api/reseller`, `/plans`, `/services`, `/history`, `/packages`, `POST /apply`) with strict TLS, `CURLPROTO_HTTPS` guard, HTTP 200 `error`-array detection, `success === true` validation, terminal auth-error retry prevention (`owner_only`, `wronglogin`, `invalid_brand_host`, `program_not_available`), and 10–15 minute per-`server_id` caching with 60 KB `TEXT`-column protection and explicit key invalidation.
+  - Added full bilingual (TR/EN) **Reseller Program** admin console handling all 7 statuses (`none`, `applied`, `active`, `refused`, `closed`, `on_hold`, `unavailable`), dynamic tier cards & milestone stepper (`Starter` / `Silver` / `Gold`), next-tier progress bar, 30-day downgrade warning, Gold fast-track top-up deep link (`index.php?add_funds=<amount>`), promo-code override warning, qualifying services table, history timeline (`joined`, `upgrade`, `downgrade`, `topup`, `granted`, `applied`, `closed`), and validated application form with live `0 / 1000` counter.
+  - Added compact cached **Reseller Tier** status strip on the Dashboard and sidebar navigation entry.
+- **Reseller-Exclusive Category `#77` Isolation (`admin/ajax/pricing.php`, `admin/pricing.php`, `WhiteLabelServices.php`):**
+  - Added dedicated **Reseller Exclusive (`#77`)** listing in **Products & Locations**, always exposed even if omitted from `/api/category` (including `subcategories` and `WhiteLabelServices_RunCatalogSpecSync()`).
+  - Enforced non-discountable base-price messaging (`Bayiye Özel · Ek İndirim Yok`), persisted imported `#77` product IDs so badges stay accurate across every category view, added dedicated `group_mode: 'reseller'` (`Reseller Exclusive VPS`) with default hidden-draft import and live selling-price preview on `admin/reseller.php`, and excluded `#77` products from retail `wls_auto_link_upgrade_ladders()`.
+
+### Fixed & Improved
+- **Security, State & Accessibility Remediation (`admin/reseller.php`, `admin/ajax/reseller.php`, `admin/pricing.php`, `admin/index.php`):**
+  - Enforced `XMLHttpRequest` and CSRF checks on `apply`, `refresh`, and `overview` with `force=1`, safe `json_encode()` output wrapper, sanitized exception messages, and partial `section_errors` reporting.
+  - Fixed `unavailable` -> refresh blank-pane bug, dual active tab state, `seriesFilter` hiding `#77` items, `#77` location card installed counts, duplicate `switchTab()` definition, `rsImportMargin` reset on refresh, `apply()` cache overwrite, and `on_hold`/`refused`/`closed` dashboard badges.
+  - Added theme-aware Gold tokens (`#92400e` light / `#fbbf24` dark), high-contrast active tabs (`>= 6.9:1`), native `.wls-page-kicker` / `.wls-page-header h1`, full ARIA tablist + keyboard navigation, `role="alert"`, `role="progressbar"`, mobile table `min-width`, and TR/EN copy parity.
+
 ## [1.2.3] - 2026-12-23
 
 ### Fixed

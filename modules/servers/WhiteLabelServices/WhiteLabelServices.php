@@ -11267,13 +11267,27 @@ function WhiteLabelServices_RunCatalogSpecSync() {
         $catRes = WhiteLabelServices_ApiCall($apiBaseUrl . '/api/category', $token, 'GET', null, 'catalog_spec_sync');
         $categories = is_array($catRes['body']['categories'] ?? null) ? $catRes['body']['categories'] : [];
         $supportedSlugs = ['clouds', 'vps', 'cloud', 'cloud-server', 'cloud-vps', 'containers', 'container'];
-        $liveById = [];
+        $catIdsToScan = [];
         foreach ($categories as $cat) {
             $slug = strtolower((string) ($cat['slug'] ?? ''));
             $cid = isset($cat['id']) ? (string) $cat['id'] : '';
-            if ($cid === '' || (!empty($categories) && !in_array($slug, $supportedSlugs, true))) {
-                continue;
+            if ($cid !== '' && ((int) $cid === 77 || in_array($slug, $supportedSlugs, true))) {
+                $catIdsToScan[$cid] = true;
             }
+            if (!empty($cat['subcategories']) && is_array($cat['subcategories'])) {
+                foreach ($cat['subcategories'] as $sub) {
+                    $subSlug = strtolower((string) ($sub['slug'] ?? ''));
+                    $subId = isset($sub['id']) ? (string) $sub['id'] : '';
+                    if ($subId !== '' && ((int) $subId === 77 || in_array($subSlug, $supportedSlugs, true))) {
+                        $catIdsToScan[$subId] = true;
+                    }
+                }
+            }
+        }
+        // Always poll reseller-exclusive category #77 even if omitted from /api/category
+        $catIdsToScan['77'] = true;
+        $liveById = [];
+        foreach (array_keys($catIdsToScan) as $cid) {
             $prodRes = WhiteLabelServices_ApiCall($apiBaseUrl . '/api/category/' . rawurlencode($cid) . '/product', $token, 'GET', null, 'catalog_spec_sync');
             $prods = is_array($prodRes['body']['products'] ?? null) ? $prodRes['body']['products'] : [];
             foreach ($prods as $prod) {

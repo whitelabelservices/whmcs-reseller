@@ -98,6 +98,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'grp_system' => 'System',
             'dashboard' => 'Dashboard',
             'analytics' => 'P&L & MRR',
+            'reseller' => 'Reseller Program',
             'tickets' => 'Tickets',
             'ticket_management' => 'Ticket Queue',
             'cancel_management' => 'Cancellations',
@@ -127,6 +128,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'grp_system' => 'Sistem',
             'dashboard' => 'Kontrol Paneli',
             'analytics' => 'Kâr & MRR',
+            'reseller' => 'Bayilik Programı',
             'tickets' => 'Destek Talepleri',
             'ticket_management' => 'Talep Kuyruğu',
             'cancel_management' => 'İptal Yönetimi',
@@ -147,7 +149,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'theme_light' => 'Pearl Light',
             'theme_dark' => 'Obsidian Dark',
             'role_admin' => 'Yönetici',
-            'reseller_sub' => 'Reseller Cloud',
+            'reseller_sub' => 'Bayi Bulut',
         ],
     ];
     $t = $translations[$lang] ?? $translations['en'];
@@ -158,6 +160,7 @@ function wls_render_sidebar($currentPage = 'dashboard', $lang = 'en') {
             'items' => [
                 'dashboard' => ['icon' => 'fas fa-th-large', 'label' => $t['dashboard'], 'url' => 'index.php', 'count' => 0, 'warn' => false],
                 'analytics' => ['icon' => 'fas fa-chart-pie', 'label' => $t['analytics'], 'url' => 'analytics.php', 'count' => 0, 'warn' => false],
+                'reseller' => ['icon' => 'fas fa-award', 'label' => $t['reseller'], 'url' => 'reseller.php', 'count' => 0, 'warn' => false],
             ],
         ],
         [

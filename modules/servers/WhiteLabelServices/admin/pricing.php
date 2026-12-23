@@ -165,7 +165,9 @@ $extraStyles = '
         font-size: 0.74rem;
         font-variant-numeric: tabular-nums;
     }
-    .tab-btn.active .badge { background: var(--wls-accent); color: #fff; border-color: transparent; }
+    .tab-btn.active .badge { background: var(--wls-accent-soft); color: var(--wls-accent-text); border-color: var(--wls-accent-border); }
+    :root { --rs-gold-text: #92400e; --rs-gold-border: rgba(217, 119, 6, 0.42); }
+    html.dark, [data-theme="dark"], body.wls-dark { --rs-gold-text: #fbbf24; --rs-gold-border: rgba(251, 191, 36, 0.42); }
     .tab-content { display: none; }
     .tab-content.active { display: block; }
 
@@ -433,21 +435,35 @@ $extraStyles = '
         </div>
 
         <div class="top-bar">
-            <div class="tab-buttons">
-                <button class="tab-btn active" onclick="switchTab('matched')" id="tabMatched">
+            <div class="tab-buttons" role="tablist" aria-label="<?= $lang === 'tr' ? 'Ürün Görünümleri' : 'Product Views' ?>">
+                <button type="button" class="tab-btn active" role="tab" aria-selected="true" onclick="switchTab('matched')" id="tabMatched">
                     <i class="fas fa-check-circle"></i> <?= $t['matched_products'] ?>
                     <span class="badge" id="matchedCount">0</span>
                 </button>
-                <button class="tab-btn" onclick="switchTab('unmatched')" id="tabUnmatched">
+                <button type="button" class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('unmatched')" id="tabUnmatched">
                     <i class="fas fa-cloud-download-alt"></i> <?= $t['unmatched_products'] ?>
                     <span class="badge" id="unmatchedCount">0</span>
+                </button>
+                <button type="button" class="tab-btn" role="tab" aria-selected="false" onclick="openResellerExclusiveListing()" id="tabResellerExclusive" style="border:1px solid var(--rs-gold-border, rgba(217,119,6,0.42));">
+                    <i class="fas fa-award" style="color:var(--rs-gold-text, var(--wls-amber));"></i> <?= $lang === 'tr' ? 'Bayilere Özel' : 'Reseller Exclusive' ?>
+                    <span class="badge" style="background:rgba(245,158,11,0.18);color:var(--rs-gold-text, var(--wls-amber));">#77</span>
                 </button>
             </div>
             <input type="text" id="productSearch" class="search-input" placeholder="<?= wls_e($t['search_placeholder']) ?>" oninput="renderAll()">
         </div>
 
+        <div id="resellerCatBanner" class="wls-alert wls-alert-warning" role="alert" style="display:none;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+                <i class="fas fa-award" id="resellerCatBannerIcon" style="color:var(--wls-amber);"></i>
+                <span id="resellerCatBannerTxt"></span>
+            </div>
+            <a href="reseller.php?lang=<?= wls_e($lang) ?>" class="wls-btn wls-btn-secondary wls-btn-sm">
+                <i class="fas fa-award"></i> <?= $lang === 'tr' ? 'Bayilik Programı' : 'Reseller Program' ?>
+            </a>
+        </div>
+
         <div class="tab-content active" id="contentMatched">
-            <div id="missingUsdBanner" class="wls-alert wls-alert-error" style="display:none;align-items:center;gap:10px;margin-bottom:12px;">
+            <div id="missingUsdBanner" class="wls-alert wls-alert-error" role="alert" style="display:none;align-items:center;gap:10px;margin-bottom:12px;">
                 <i class="fas fa-exclamation-triangle"></i>
                 <span><?= $lang === 'tr'
                     ? '<strong>Kritik Uyarı:</strong> WHMCS Para Birimleri tablosunda <strong>USD</strong> tanımlı değil! Yanlış fiyat (1:1 dolar/lira hatası) yazılmasını önlemek için fiyat güncelleme ve içe aktarma kilitlendi. Lütfen <em>Sistem Ayarları &gt; Para Birimleri</em> altından USD ekleyin.'
@@ -641,7 +657,11 @@ function loadCategories(doneCb) {
         var currentVal = $sel.val();
         var html = '';
         d.categories.categories.forEach(function(cat) {
-            html += '<option value="' + wlsEsc(cat.id) + '">' + wlsEsc(cat.name) + '</option>';
+            var isRs = !!cat.is_reseller_exclusive || String(cat.id) === String(d.reseller_exclusive_category_id || 77);
+            var label = isRs
+                ? ('★ [' + (uiLang === 'tr' ? 'Bayilere Özel' : 'Reseller Exclusive') + '] ' + cat.name)
+                : cat.name;
+            html += '<option value="' + wlsEsc(cat.id) + '">' + wlsEsc(label) + '</option>';
             if (Array.isArray(cat.subcategories)) {
                 cat.subcategories.forEach(function(sub) {
                     html += '<option value="' + wlsEsc(sub.id) + '">&nbsp;&nbsp;&mdash; ' + wlsEsc(sub.name) + '</option>';
@@ -680,18 +700,6 @@ function getSelectedGroupParams() {
     return { group_mode: val, target_group_id: 0 };
 }
 
-function switchTab(tab) {
-    $('.tab-btn').removeClass('active');
-    $('.tab-content').removeClass('active');
-    if (tab === 'matched') {
-        $('#tabMatched').addClass('active');
-        $('#contentMatched').addClass('active');
-    } else {
-        $('#tabUnmatched').addClass('active');
-        $('#contentUnmatched').addClass('active');
-    }
-}
-
 function setLocationFilter(loc) {
     state.locationFilter = loc;
     $("#locationCards .loc-card").removeClass("active");
@@ -706,10 +714,56 @@ function setSeriesFilter(series) {
     renderUnmatched();
 }
 
+function openResellerExclusiveListing() {
+    var rsCatId = String(state.resellerExclusiveCatId || 77);
+    var $sel = $("#categoryFilter");
+    var curVal = String($sel.val() || '');
+    if (curVal !== '' && curVal !== rsCatId) {
+        state.lastStandardCategoryId = curVal;
+    }
+    if ($sel.find('option[value="' + rsCatId + '"]').length === 0) {
+        var fallbackLabel = '★ [' + (uiLang === 'tr' ? 'Bayilere Özel' : 'Reseller Exclusive') + '] ' + (uiLang === 'tr' ? 'Bayiye Özel VPS' : 'Reseller Exclusive VPS');
+        $sel.append('<option value="' + wlsEsc(rsCatId) + '">' + wlsEsc(fallbackLabel) + '</option>');
+    }
+    $sel.val(rsCatId);
+    state.seriesFilter = 'all';
+    state.locationFilter = 'all';
+    $("#locationCards .loc-card").removeClass("active");
+    $('#locationCards .loc-card[data-loc="all"]').addClass("active");
+    $("#seriesPills .series-pill").removeClass("active");
+    $('#seriesPills .series-pill[data-series="all"]').addClass("active");
+    $("#tabMatched, #tabUnmatched").removeClass("active").attr("aria-selected", "false");
+    $("#tabResellerExclusive").addClass("active").attr("aria-selected", "true");
+    $("#contentMatched").removeClass("active");
+    $("#contentUnmatched").addClass("active");
+    loadProducts();
+}
+
+function switchTab(tab) {
+    var rsCatId = String(state.resellerExclusiveCatId || 77);
+    var $sel = $("#categoryFilter");
+    var leavingRs = (String($sel.val() || '') === rsCatId && state.lastStandardCategoryId);
+    if (leavingRs) {
+        $sel.val(state.lastStandardCategoryId);
+    }
+    $("#tabMatched, #tabUnmatched, #tabResellerExclusive").removeClass("active").attr("aria-selected", "false");
+    $(".tab-content").removeClass("active");
+    if (tab === 'matched') {
+        $("#tabMatched").addClass("active").attr("aria-selected", "true");
+        $("#contentMatched").addClass("active");
+    } else {
+        $("#tabUnmatched").addClass("active").attr("aria-selected", "true");
+        $("#contentUnmatched").addClass("active");
+    }
+    if (leavingRs) {
+        loadProducts();
+    }
+}
+
 function loadProducts() {
     var catId = $("#categoryFilter").val() || "";
     $("#matchedTable tbody, #unmatchedTable tbody").html('<tr><td colspan="8" style="text-align:center;"><i class="fas fa-spinner fa-spin"></i> ' + wlsEsc(lang.loading) + '</td></tr>');
-    $.post("ajax/pricing.php", {action: "get_products", category_id: catId}, function(d) {
+    $.post("ajax/pricing.php", {action: "get_products", category_id: catId, lang: uiLang}, function(d) {
         if (d.status === "success") {
             if (!catId && d.selected_category_id) {
                 $("#categoryFilter").val(String(d.selected_category_id));
@@ -721,7 +775,40 @@ function loadProducts() {
             state.usdToDefaultRate = parseFloat(d.usd_to_default_rate) > 0 ? parseFloat(d.usd_to_default_rate) : null;
             state.currencyToDefaultRates = d.currency_to_default_rates || {};
             state.defaultCurrencyCode = d.default_currency_code || 'USD';
+            state.resellerExclusiveCatId = d.reseller_exclusive_category_id || 77;
+            state.isResellerExclusiveCat = !!d.is_reseller_exclusive_category;
+            state.resellerTier = d.reseller_tier || null;
             state.selectedIds = {};
+            if (state.isResellerExclusiveCat) {
+                $("#seriesPills").hide();
+                $("#tabMatched, #tabUnmatched").removeClass("active").attr("aria-selected", "false");
+                $("#tabResellerExclusive").addClass("active").attr("aria-selected", "true");
+                $("#resellerCatBanner").removeClass("wls-alert-info").addClass("wls-alert-warning");
+                $("#resellerCatBannerIcon").css("color", "var(--wls-amber)");
+                $("#resellerCatBannerTxt").html(uiLang === 'tr'
+                    ? '<strong>Bayilere Özel Kategori (#77):</strong> Bu ürünler zaten temel bayi fiyatıyla sunulmaktadır. Silver/Gold bayilik planı indirimi bu kategoriye uygulanmaz. Diğer kategorilerdeki ürünler normal olarak ayrıca satılabilir.'
+                    : '<strong>Reseller-Exclusive Category (#77):</strong> These packages already carry base reseller pricing. Silver/Gold tier discounts do not apply to this category. Products in other categories remain sellable separately.');
+                $("#resellerCatBanner").css("display", "flex");
+            } else if (state.resellerTier && state.resellerTier.discount_active && parseFloat(state.resellerTier.discount_rate) > 0) {
+                if (catId && String(catId) !== String(state.resellerExclusiveCatId)) {
+                    state.lastStandardCategoryId = String(catId);
+                }
+                $("#seriesPills").show();
+                $("#tabResellerExclusive").removeClass("active").attr("aria-selected", "false");
+                $("#resellerCatBanner").removeClass("wls-alert-warning").addClass("wls-alert-info");
+                $("#resellerCatBannerIcon").css("color", "var(--wls-accent-text)");
+                $("#resellerCatBannerTxt").html(uiLang === 'tr'
+                    ? 'Aktif <strong>' + wlsEsc(state.resellerTier.plan_name) + ' (%' + wlsEsc(state.resellerTier.discount_rate) + ')</strong> bayilik planınız bu kategorideki standart ürünlerde geçerlidir (<em>Bayilere Özel #77 hariç</em>).'
+                    : 'Your active <strong>' + wlsEsc(state.resellerTier.plan_name) + ' (' + wlsEsc(state.resellerTier.discount_rate) + '%)</strong> tier discount applies to standard products in this category (<em>excluding Reseller Exclusive #77</em>).');
+                $("#resellerCatBanner").css("display", "flex");
+            } else {
+                if (catId && String(catId) !== String(state.resellerExclusiveCatId)) {
+                    state.lastStandardCategoryId = String(catId);
+                }
+                $("#seriesPills").show();
+                $("#tabResellerExclusive").removeClass("active").attr("aria-selected", "false");
+                $("#resellerCatBanner").hide();
+            }
             if (!state.hasUsdCurrency) {
                 $("#missingUsdBanner").css("display", "flex");
                 $("#btnBulkImport").prop("disabled", true);
@@ -741,7 +828,7 @@ function loadProducts() {
 }
 
 function updateLocationCounters(counts) {
-    var m = counts.matched || {};
+    var m = (state.isResellerExclusiveCat && counts.matched_reseller) ? counts.matched_reseller : (counts.matched || {});
     var u = counts.unmatched || {};
     $("#locInAll").text(m.all || 0); $("#locAvAll").text(u.all || 0);
     $("#locInTr").text(m.tr || 0);   $("#locAvTr").text(u.tr || 0);
@@ -872,7 +959,10 @@ function renderMatched() {
             var diffHint = diffCount > 0 ? (' (' + diffCount + ')') : '';
             specChangeBtn = ' <button type="button" class="wls-badge wls-badge-warning js-spec-diff" data-whmcs-id="' + wlsEsc(p.whmcs_id) + '" style="cursor:pointer;border:1px solid rgba(217,119,6,0.45);background:rgba(245,158,11,0.14);font-size:0.7rem;padding:2px 7px;vertical-align:middle;"><i class="fas fa-exchange-alt"></i> ' + wlsEsc(lang.spec_changed_badge) + diffHint + '</button>';
         }
-        html += '<td><div>' + wlsEsc(p.wls_name) + ' <small style="color:var(--wls-text-muted);">(#' + wlsEsc(p.wls_id) + ')</small>' + specChangeBtn + '</div>' + renderSpecTags(p.specs) + '</td>';
+        var rsBadgeM = p.is_reseller_exclusive
+            ? ' <span class="wls-badge wls-badge-warning" style="font-size:0.68rem;padding:2px 6px;"><i class="fas fa-award"></i> ' + (uiLang === 'tr' ? 'Bayiye Özel · Ek İndirim Yok' : 'Reseller Exclusive · No Extra Discount') + '</span>'
+            : '';
+        html += '<td><div>' + wlsEsc(p.wls_name) + ' <small style="color:var(--wls-text-muted);">(#' + wlsEsc(p.wls_id) + ')</small>' + rsBadgeM + specChangeBtn + '</div>' + renderSpecTags(p.specs) + '</td>';
         var costSub = (srcNorm !== '' && srcNorm !== '-' && srcNorm !== defNorm && costDef !== null && costDef > 0) ? ('<div style="font-size:0.72rem;color:var(--wls-text-muted);">&asymp; ' + costDef.toFixed(2) + ' ' + wlsEsc(defCurr) + '</div>') : '';
         html += '<td class="wls-tabular"><strong style="color:var(--wls-emerald);">' + costSrc.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small>' + costSub + '</td>';
         html += '<td class="wls-tabular">' + curr.toFixed(2) + ' <small style="color:var(--wls-text-muted);">' + wlsEsc(defCurr) + wlsEsc(cyc) + '</small><div style="margin-top:4px;">' + marginBadge + '</div></td>';
@@ -951,7 +1041,10 @@ function renderUnmatched() {
         html += '<tr id="unmatched-row-' + wlsEsc(p.wls_id) + '">';
         html += '<td><input type="checkbox" class="js-unmatched-chk" data-wls-id="' + wlsEsc(p.wls_id) + '"' + checked + '></td>';
         html += '<td><strong style="color:var(--wls-accent-text);">#' + wlsEsc(p.wls_id) + '</strong></td>';
-        html += '<td><div class="product-name">' + wlsEsc(previewName) + '</div>' + (previewName !== p.wls_name ? '<div class="product-sub">WLS: ' + wlsEsc(p.wls_name) + '</div>' : '') + '</td>';
+        var rsBadgeU = p.is_reseller_exclusive
+            ? ' <span class="wls-badge wls-badge-warning" style="font-size:0.68rem;padding:2px 6px;"><i class="fas fa-award"></i> ' + (uiLang === 'tr' ? 'Bayiye Özel · Ek İndirim Yok' : 'Reseller Exclusive · No Extra Discount') + '</span>'
+            : '';
+        html += '<td><div class="product-name">' + wlsEsc(previewName) + rsBadgeU + '</div>' + (previewName !== p.wls_name ? '<div class="product-sub">WLS: ' + wlsEsc(p.wls_name) + '</div>' : '') + '</td>';
         html += '<td>' + renderLocPill(p.location_code, p.wls_location, p.location_flag) + '</td>';
         html += '<td>' + (renderSpecTags(p.specs) || '<span style="color:var(--wls-text-muted);font-size:0.78rem;">' + wlsEsc(p.series || '-') + '</span>') + '</td>';
         html += '<td><strong style="color:var(--wls-emerald);">' + cost.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small></td>';

@@ -290,6 +290,62 @@ $extraStyles = '
             </div>
         </div>
 
+        <?php
+        $rsSummary = null;
+        if (file_exists(dirname(__DIR__) . '/lib/WlsResellerProgram.php')) {
+            require_once dirname(__DIR__) . '/lib/WlsResellerProgram.php';
+            if (class_exists('WlsResellerProgram')) {
+                $rsSummary = WlsResellerProgram::getCachedSummary();
+            }
+        }
+        $rsDashStatus = is_array($rsSummary) ? strtolower((string) ($rsSummary['status'] ?? '')) : '';
+        if ($rsDashStatus !== '' && $rsDashStatus !== 'unavailable'):
+            $rsPlan = is_array($rsSummary['plan'] ?? null) ? $rsSummary['plan'] : null;
+            $rsNext = is_array($rsSummary['next_plan'] ?? null) ? $rsSummary['next_plan'] : null;
+            $rsSav = is_array($rsSummary['savings'] ?? null) ? $rsSummary['savings'] : null;
+        ?>
+        <div class="wls-card" style="margin-bottom:16px;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                <span class="wls-badge <?= ($rsDashStatus === 'active' && !empty($rsPlan['discount_active'])) ? 'wls-badge-success' : ($rsDashStatus === 'applied' ? 'wls-badge-warning' : (($rsDashStatus === 'on_hold' || $rsDashStatus === 'refused') ? 'wls-badge-danger' : ($rsDashStatus === 'closed' ? 'wls-badge-neutral' : 'wls-badge-info'))) ?>">
+                    <i class="fas fa-award"></i>
+                    <?php if ($rsDashStatus === 'active' && $rsPlan): ?>
+                        <?= wls_e($rsPlan['name'] ?? strtoupper((string) ($rsPlan['key'] ?? ''))) ?> (<?= $lang === 'tr' ? ('%' . (float) ($rsPlan['discount_rate'] ?? 0)) : ((float) ($rsPlan['discount_rate'] ?? 0) . '%') ?>)
+                    <?php elseif ($rsDashStatus === 'applied'): ?>
+                        <?= $lang === 'tr' ? 'Başvuru İnceleniyor' : 'Application Pending' ?>
+                    <?php elseif ($rsDashStatus === 'on_hold'): ?>
+                        <?= $lang === 'tr' ? 'Hesap İncelemede' : 'On Hold' ?>
+                    <?php elseif ($rsDashStatus === 'refused'): ?>
+                        <?= $lang === 'tr' ? 'Başvuru Reddedildi' : 'Not Approved' ?>
+                    <?php elseif ($rsDashStatus === 'closed'): ?>
+                        <?= $lang === 'tr' ? 'Bayilik Kapatıldı' : 'Closed' ?>
+                    <?php else: ?>
+                        <?= $lang === 'tr' ? 'Bayilik Programı' : 'Reseller Program' ?>
+                    <?php endif; ?>
+                </span>
+                <span style="font-size:0.84rem;color:var(--wls-text-secondary);" class="wls-tabular">
+                    <?php if ($rsDashStatus === 'active' && $rsPlan): ?>
+                        <?= (int) ($rsSummary['servers']['counted'] ?? 0) ?> <?= $lang === 'tr' ? 'sunucu' : 'servers' ?>
+                        <?php if ($rsSav && (float) ($rsSav['saving_monthly'] ?? 0) > 0): ?>
+                            &bull; <strong style="color:var(--wls-emerald);"><?= number_format((float) $rsSav['saving_monthly'], 2) ?> <?= wls_e($rsSav['currency'] ?? 'USD') ?>/<?= $lang === 'tr' ? 'ay tasarruf' : 'mo saved' ?></strong>
+                        <?php endif; ?>
+                        <?php if ($rsNext): ?>
+                            &bull; <?= wls_e($rsNext['name'] ?? '') ?>: <?= (int) ($rsNext['servers_needed'] ?? 0) ?> <?= $lang === 'tr' ? 'kaldı' : 'left' ?>
+                        <?php endif; ?>
+                    <?php elseif ($rsDashStatus === 'on_hold'): ?>
+                        <?= $lang === 'tr' ? 'Detaylar için destek talebi açın' : 'Please open a support ticket for details' ?>
+                    <?php elseif ($rsDashStatus === 'refused' || $rsDashStatus === 'closed'): ?>
+                        <?= $lang === 'tr' ? 'Durum detaylarını Bayilik Programı sayfasında görüntüleyin' : 'View details on the Reseller Program page' ?>
+                    <?php else: ?>
+                        <?= $lang === 'tr' ? '%20\'ye varan bayilik indirimi ve özel VPS paketleri' : 'Up to 20% reseller discount and exclusive VPS packages' ?>
+                    <?php endif; ?>
+                </span>
+            </div>
+            <a href="reseller.php?lang=<?= wls_e($lang) ?>" class="wls-btn wls-btn-secondary wls-btn-sm">
+                <?= $lang === 'tr' ? 'Detayları Gör' : 'View Details' ?> &rarr;
+            </a>
+        </div>
+        <?php endif; ?>
+
         <!-- Wallet Runway Forecaster & 7/14/30-Day Cashflow Strip -->
         <div class="wls-card" id="runwayCard" style="margin-bottom:20px;">
             <div class="wls-card-header">
@@ -434,7 +490,10 @@ var dashLang = <?= json_encode($t, JSON_UNESCAPED_UNICODE) ?>;
 var isTrDash = <?= $lang === 'tr' ? 'true' : 'false' ?>;
 var addFundsConfig = { min: 1, max: 1000, loaded: false };
 
-function openAddFundsModal() {
+function openAddFundsModal(prefillAmount) {
+    if (prefillAmount && parseFloat(prefillAmount) > 0) {
+        $("#addFundsAmount").val(parseFloat(prefillAmount).toFixed(2));
+    }
     $("#addFundsStatus").empty();
     $("#addFundsModal").addClass("open");
     if (!addFundsConfig.loaded) {
@@ -544,6 +603,10 @@ function runHealthCheck() {
 $(document).keyup(function(e) { if (e.key === "Escape") { closeAddFundsModal(); closeHealthModal(); } });
 
 $(document).ready(function() {
+    var qsAddFunds = new URLSearchParams(window.location.search).get('add_funds');
+    if (qsAddFunds && parseFloat(qsAddFunds) > 0) {
+        openAddFundsModal(qsAddFunds);
+    }
     $.post("ajax/get_stats.php", {}, function(data) {
         if (data && data.status == "success") {
             $("#stats-wls-active").text(data.wls_active || 0);
