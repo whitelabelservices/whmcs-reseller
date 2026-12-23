@@ -6359,21 +6359,35 @@ function WhiteLabelServices_CreateConfigurableOptions($productId, $formConfig) {
             $marginPct = 0.0;
         }
         $currencies = Capsule::table('tblcurrencies')->get();
-        $usdRate = 1.0;
+        $defaultCurrCode = 'USD';
+        $usdRate = null;
         foreach ($currencies as $c) {
-            if (strtoupper((string) ($c->code ?? '')) === 'USD' && (float) ($c->rate ?? 0) > 0) {
+            $code = strtoupper(trim((string) ($c->code ?? '')));
+            if ($code === 'TL') $code = 'TRY';
+            if (!empty($c->default)) {
+                $defaultCurrCode = $code !== '' ? $code : 'USD';
+            }
+            if ($code === 'USD' && (float) ($c->rate ?? 0) > 0) {
                 $usdRate = (float) $c->rate;
-                break;
             }
         }
-        $insertConfigPricing = function ($subId, $usdCost) use ($currencies, $usdRate, $marginPct) {
-            $usdSellPrice = round(max(0.0, (float) $usdCost) * (1.0 + ($marginPct / 100.0)), 2);
+        $hasUsdCurrency = ($usdRate !== null || $defaultCurrCode === 'USD');
+        if ($usdRate === null) {
+            $usdRate = 1.0;
+        }
+        $insertConfigPricing = function ($subId, $usdCost) use ($currencies, $usdRate, $marginPct, $hasUsdCurrency, $productId) {
+            if (!$hasUsdCurrency) {
+                WLS_debugLog("CreateConfigurableOptions - Skipped tblpricing insert for sub #{$subId} (product #{$productId}): USD currency is missing from tblcurrencies.");
+                return;
+            }
+            $marginMult = 1.0 + ($marginPct / 100.0);
             foreach ($currencies as $currency) {
                 $curRate = (float) ($currency->rate ?? 1.0);
                 if ($curRate <= 0) {
                     $curRate = 1.0;
                 }
-                $converted = round($usdSellPrice * ($curRate / $usdRate), 2);
+                // Round ONLY after margin AND FX conversion
+                $converted = round(max(0.0, (float) $usdCost) * $marginMult * ($curRate / $usdRate), 2);
                 Capsule::table('tblpricing')->insert([
                     'type' => 'configoptions',
                     'currency' => $currency->id,
@@ -6611,24 +6625,35 @@ function WhiteLabelServices_UpdateConfigurableOptionsPricing($productId, $formCo
                         if ($marginPct < 0) {
                             $marginPct = 0.0;
                         }
-                        $usdSellPrice = round((float) $newPrice * (1.0 + ($marginPct / 100.0)), 2);
-
                         $currencies = Capsule::table('tblcurrencies')->get();
-                        $usdCurrency = null;
+                        $defaultCurrCode = 'USD';
+                        $usdRate = null;
                         foreach ($currencies as $c) {
-                            if (strtoupper((string) ($c->code ?? '')) === 'USD') {
-                                $usdCurrency = $c;
-                                break;
+                            $code = strtoupper(trim((string) ($c->code ?? '')));
+                            if ($code === 'TL') $code = 'TRY';
+                            if (!empty($c->default)) {
+                                $defaultCurrCode = $code !== '' ? $code : 'USD';
+                            }
+                            if ($code === 'USD' && (float) ($c->rate ?? 0) > 0) {
+                                $usdRate = (float) $c->rate;
                             }
                         }
-                        $usdRate = ($usdCurrency && (float) ($usdCurrency->rate ?? 0) > 0) ? (float) $usdCurrency->rate : 1.0;
+                        if ($usdRate === null && $defaultCurrCode !== 'USD') {
+                            WLS_debugLog("UpdateConfigurableOptionsPricing - Aborted for product #{$productId}: USD currency is missing from tblcurrencies (refusing 1:1 USD-to-{$defaultCurrCode} write).");
+                            return false;
+                        }
+                        if ($usdRate === null) {
+                            $usdRate = 1.0;
+                        }
+                        $marginMult = 1.0 + ($marginPct / 100.0);
 
                         foreach ($currencies as $currency) {
                             $curRate = (float) ($currency->rate ?? 1.0);
                             if ($curRate <= 0) {
                                 $curRate = 1.0;
                             }
-                            $converted = round($usdSellPrice * ($curRate / $usdRate), 2);
+                            // Round ONLY after margin AND FX conversion
+                            $converted = round((float) $newPrice * $marginMult * ($curRate / $usdRate), 2);
                             Capsule::table('tblpricing')
                                 ->where('type', 'configoptions')
                                 ->where('currency', $currency->id)
@@ -6642,8 +6667,8 @@ function WhiteLabelServices_UpdateConfigurableOptionsPricing($productId, $formCo
                                     'triennially' => round($converted * 36, 2)
                                 ]);
                         }
-                        
-                        WLS_debugLog("Debug - Updated pricing for: " . $subOption->optionname . " to USD $" . $usdSellPrice . " (margin " . $marginPct . "%)");
+
+                        WLS_debugLog("Debug - Updated pricing for: " . $subOption->optionname . " (margin " . $marginPct . "%)");
                     }
                 }
             }
@@ -11039,7 +11064,11 @@ function WhiteLabelServices_RunFxDriftGuard() {
             return;
         }
 
-        $usdInfo = $currentRates['USD'] ?? reset($currentRates);
+        if (!isset($currentRates['USD'])) {
+            WLS_debugLog('RunFxDriftGuard skipped: USD currency is missing from tblcurrencies.');
+            return;
+        }
+        $usdInfo = $currentRates['USD'];
         $usdId = (int) ($usdInfo['id'] ?? 1);
         $usdRate = max(0.000001, (float) ($usdInfo['rate'] ?? 1.0));
 

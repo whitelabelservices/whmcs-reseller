@@ -101,7 +101,8 @@ $t = [
                         <h2><?= wls_e($t['simulator']) ?></h2>
                     </div>
                 </div>
-                <div class="wls-grid-3" style="gap:10px;margin-bottom:12px;">
+        <div id="pnlWarningsWrap"></div>
+        <div class="wls-grid-3" style="gap:10px;margin-bottom:12px;">
                     <div class="wls-form-group" style="margin:0;">
                         <label><?= wls_e($t['sim_product']) ?></label>
                         <select id="simProd"></select>
@@ -198,6 +199,14 @@ function loadAnalytics() {
             return;
         }
         pnlData = d;
+        var warnHtml = '';
+        if (d.has_usd_currency === false) {
+            warnHtml += '<div class="wls-alert wls-alert-error" style="margin-bottom:12px;display:flex;align-items:center;gap:8px;"><i class="fas fa-exclamation-triangle"></i><span>' + (isTr ? 'WHMCS Para Birimleri altında <strong>USD</strong> tanımlı değil; kâr/zarar rakamları gerçek USD karşılığını yansıtmayabilir.' : '<strong>USD</strong> currency is missing in WHMCS Currencies; P&L figures may not reflect true USD values.') + '</span></div>';
+        }
+        if (d.portal_truncated) {
+            warnHtml += '<div class="wls-alert wls-alert-warning" style="margin-bottom:12px;display:flex;align-items:center;gap:8px;"><i class="fas fa-info-circle"></i><span>' + (isTr ? 'WLS hizmet listesi sayfa sınırına ulaştı; bazı hizmetlerin maliyeti eksik olabilir.' : 'WLS service list hit the pagination cap; some wholesale costs may be omitted.') + '</span></div>';
+        }
+        $("#pnlWarningsWrap").html(warnHtml);
         var s = d.summary || {};
         $("#pnlSvcCount").text((s.active_services || 0) + (isTr ? ' aktif' : ' active'));
         $("#pnlMrr").text('$' + Number(s.total_mrr_usd || 0).toFixed(2));

@@ -447,6 +447,12 @@ $extraStyles = '
         </div>
 
         <div class="tab-content active" id="contentMatched">
+            <div id="missingUsdBanner" class="wls-alert wls-alert-error" style="display:none;align-items:center;gap:10px;margin-bottom:12px;">
+                <i class="fas fa-exclamation-triangle"></i>
+                <span><?= $lang === 'tr'
+                    ? '<strong>Kritik Uyarı:</strong> WHMCS Para Birimleri tablosunda <strong>USD</strong> tanımlı değil! Yanlış fiyat (1:1 dolar/lira hatası) yazılmasını önlemek için fiyat güncelleme ve içe aktarma kilitlendi. Lütfen <em>Sistem Ayarları &gt; Para Birimleri</em> altından USD ekleyin.'
+                    : '<strong>Critical Warning:</strong> <strong>USD</strong> currency is missing from WHMCS Currencies! Price updates and imports are locked to prevent 1:1 USD-to-local mispricing. Please add USD under <em>System Settings &gt; Currencies</em>.' ?></span>
+            </div>
             <div id="specDiffBanner" class="wls-alert wls-alert-warning" style="display:none;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:10px;">
                     <i class="fas fa-exchange-alt"></i>
@@ -711,9 +717,17 @@ function loadProducts() {
             state.matched = d.matched || [];
             state.unmatched = d.unmatched || [];
             state.whmcsGroups = d.whmcs_groups || [];
-            state.usdToDefaultRate = parseFloat(d.usd_to_default_rate) > 0 ? parseFloat(d.usd_to_default_rate) : 1.0;
+            state.hasUsdCurrency = d.has_usd_currency !== false;
+            state.usdToDefaultRate = parseFloat(d.usd_to_default_rate) > 0 ? parseFloat(d.usd_to_default_rate) : null;
+            state.currencyToDefaultRates = d.currency_to_default_rates || {};
             state.defaultCurrencyCode = d.default_currency_code || 'USD';
             state.selectedIds = {};
+            if (!state.hasUsdCurrency) {
+                $("#missingUsdBanner").css("display", "flex");
+                $("#btnBulkImport").prop("disabled", true);
+            } else {
+                $("#missingUsdBanner").hide();
+            }
             populateGroupModeSelect(state.whmcsGroups);
             updateLocationCounters(d.location_counts || {});
             renderAll();
@@ -789,6 +803,21 @@ function renderAll() {
     renderUnmatched();
 }
 
+function getSourceToDefaultRate(p) {
+    if (p && p.source_to_default_rate !== null && p.source_to_default_rate !== undefined && parseFloat(p.source_to_default_rate) > 0) {
+        return parseFloat(p.source_to_default_rate);
+    }
+    var src = String((p && p.wls_currency) || '').toUpperCase().trim();
+    if (src === 'TL') src = 'TRY';
+    var def = String(state.defaultCurrencyCode || 'USD').toUpperCase().trim();
+    if (def === 'TL') def = 'TRY';
+    if (src !== '' && src === def) return 1.0;
+    if (src !== '' && state.currencyToDefaultRates && parseFloat(state.currencyToDefaultRates[src]) > 0) {
+        return parseFloat(state.currencyToDefaultRates[src]);
+    }
+    return null;
+}
+
 function renderMatched() {
     var q = ($("#productSearch").val() || '').trim().toLowerCase();
     var list = state.matched.filter(function(p) {
@@ -805,15 +834,20 @@ function renderMatched() {
     var html = '';
     var belowCostCount = 0;
     var specChangedCount = 0;
-    var fxRate = (state.usdToDefaultRate && state.usdToDefaultRate > 0) ? state.usdToDefaultRate : 1.0;
     var defCurr = state.defaultCurrencyCode || 'USD';
+    var defNorm = defCurr === 'TL' ? 'TRY' : defCurr;
     list.forEach(function(p) {
-        var costUsd = parseFloat(p.wls_price) || 0;
-        var costDef = costUsd * fxRate;
+        var costSrc = parseFloat(p.wls_price) || 0;
+        var srcCurr = String(p.wls_currency || '').toUpperCase().trim();
+        var srcNorm = srcCurr === 'TL' ? 'TRY' : srcCurr;
+        var srcRate = getSourceToDefaultRate(p);
+        var costDef = (p.cost_default !== null && p.cost_default !== undefined && isFinite(parseFloat(p.cost_default)))
+            ? parseFloat(p.cost_default)
+            : (srcRate !== null ? costSrc * srcRate : null);
         var curr = parseFloat(p.current_price) || 0;
         var cyc = cycleSuffix(p.price_cycle);
         var marginBadge = '';
-        if (costDef > 0) {
+        if (costDef !== null && costDef > 0) {
             var pct = ((curr - costDef) / costDef) * 100;
             if (curr < costDef) {
                 belowCostCount++;
@@ -823,8 +857,11 @@ function renderMatched() {
             } else {
                 marginBadge = ' <span class="wls-badge wls-badge-success wls-tabular">+' + pct.toFixed(0) + '%</span>';
             }
+        } else if (costSrc > 0 && srcRate === null) {
+            marginBadge = ' <span class="wls-badge wls-badge-warning">' + (uiLang === 'tr' ? 'Kur eksik' : 'FX missing') + '</span>';
         }
-        html += '<tr data-id="' + wlsEsc(p.whmcs_id) + '" data-wls-id="' + wlsEsc(p.wls_id) + '" data-cost="' + wlsEsc(costUsd) + '" data-cost-default="' + wlsEsc(costDef.toFixed(4)) + '" data-cycle="' + wlsEsc(p.price_cycle || 'm') + '">';
+        var dataCostDefAttr = (costDef !== null && costDef > 0) ? costDef.toFixed(6) : '';
+        html += '<tr data-id="' + wlsEsc(p.whmcs_id) + '" data-wls-id="' + wlsEsc(p.wls_id) + '" data-cost="' + wlsEsc(costSrc) + '" data-cost-currency="' + wlsEsc(srcNorm) + '" data-cost-default="' + wlsEsc(dataCostDefAttr) + '" data-cycle="' + wlsEsc(p.price_cycle || 'm') + '">';
         html += '<td><div class="product-name">' + wlsEsc(p.whmcs_name) + (p.whmcs_hidden ? ' <small style="color:var(--wls-amber);">(' + (<?= $lang === 'tr' ? "'Gizli'" : "'Hidden'" ?>) + ')</small>' : '') + '</div><div class="product-sub">WHMCS #' + wlsEsc(p.whmcs_id) + '</div></td>';
         html += '<td>' + renderLocPill(p.location_code, p.wls_location, p.location_flag) + '</td>';
         html += '<td><span class="grp-badge">' + wlsEsc(p.whmcs_group_name || '-') + '</span></td>';
@@ -836,8 +873,8 @@ function renderMatched() {
             specChangeBtn = ' <button type="button" class="wls-badge wls-badge-warning js-spec-diff" data-whmcs-id="' + wlsEsc(p.whmcs_id) + '" style="cursor:pointer;border:1px solid rgba(217,119,6,0.45);background:rgba(245,158,11,0.14);font-size:0.7rem;padding:2px 7px;vertical-align:middle;"><i class="fas fa-exchange-alt"></i> ' + wlsEsc(lang.spec_changed_badge) + diffHint + '</button>';
         }
         html += '<td><div>' + wlsEsc(p.wls_name) + ' <small style="color:var(--wls-text-muted);">(#' + wlsEsc(p.wls_id) + ')</small>' + specChangeBtn + '</div>' + renderSpecTags(p.specs) + '</td>';
-        var costSub = (defCurr !== 'USD' && costDef > 0) ? ('<div style="font-size:0.72rem;color:var(--wls-text-muted);">&asymp; ' + costDef.toFixed(2) + ' ' + wlsEsc(defCurr) + '</div>') : '';
-        html += '<td class="wls-tabular"><strong style="color:var(--wls-emerald);">' + costUsd.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small>' + costSub + '</td>';
+        var costSub = (srcNorm !== '' && srcNorm !== '-' && srcNorm !== defNorm && costDef !== null && costDef > 0) ? ('<div style="font-size:0.72rem;color:var(--wls-text-muted);">&asymp; ' + costDef.toFixed(2) + ' ' + wlsEsc(defCurr) + '</div>') : '';
+        html += '<td class="wls-tabular"><strong style="color:var(--wls-emerald);">' + costSrc.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small>' + costSub + '</td>';
         html += '<td class="wls-tabular">' + curr.toFixed(2) + ' <small style="color:var(--wls-text-muted);">' + wlsEsc(defCurr) + wlsEsc(cyc) + '</small><div style="margin-top:4px;">' + marginBadge + '</div></td>';
         html += '<td><input type="number" class="price-input newp" value="' + curr.toFixed(2) + '" step="0.01" min="0"></td>';
         html += '<td><div style="display:inline-flex;gap:5px;flex-wrap:wrap;"><button type="button" class="btn-sync-opt js-sync-opt" data-whmcs-id="' + wlsEsc(p.whmcs_id) + '" data-wls-id="' + wlsEsc(p.wls_id) + '"><i class="fas fa-sync-alt"></i> ' + wlsEsc(lang.sync_options) + '</button><button type="button" class="wls-btn wls-btn-secondary wls-btn-sm js-prod-policy" data-whmcs-id="' + wlsEsc(p.whmcs_id) + '" data-name="' + wlsEsc(p.whmcs_name) + '" title="' + (<?= $lang === 'tr' ? "'Müşteri İzin Politikası'" : "'Client Feature Policy'" ?>) + '"><i class="fas fa-user-shield"></i></button></div></td>';
@@ -888,20 +925,29 @@ function renderUnmatched() {
         return;
     }
 
-    var fxRate = (state.usdToDefaultRate && state.usdToDefaultRate > 0) ? state.usdToDefaultRate : 1.0;
     var defCur = state.defaultCurrencyCode || 'USD';
+    var defNorm = defCur === 'TL' ? 'TRY' : defCur;
     var html = '';
     list.forEach(function(p) {
         var cost = parseFloat(p.wls_price) || 0;
-        var sellUsd = cost * (1 + m / 100);
-        var sell = sellUsd.toFixed(2);
-        var sellDef = (sellUsd * fxRate).toFixed(2);
+        var srcCurr = String(p.wls_currency || '').toUpperCase().trim();
+        var srcNorm = srcCurr === 'TL' ? 'TRY' : srcCurr;
+        var srcRate = getSourceToDefaultRate(p);
+        var costDef = (p.cost_default !== null && p.cost_default !== undefined && isFinite(parseFloat(p.cost_default)))
+            ? parseFloat(p.cost_default)
+            : (srcRate !== null ? cost * srcRate : null);
+        var sell = (cost * (1 + m / 100)).toFixed(2);
         var cyc = cycleSuffix(p.price_cycle);
         var previewName = formatPreviewName(p.wls_name);
         var checked = state.selectedIds[String(p.wls_id)] ? ' checked' : '';
-        var defNote = (defCur !== 'USD' && Math.abs(fxRate - 1.0) > 0.0001)
-            ? '<div style="font-size:0.72rem;color:var(--wls-text-muted);">&approx; ' + sellDef + ' ' + wlsEsc(defCur) + wlsEsc(cyc) + '</div>'
-            : '';
+        var defNote = '';
+        if (srcNorm !== '' && srcNorm !== '-' && srcNorm !== defNorm) {
+            if (costDef !== null && costDef > 0) {
+                defNote = '<div style="font-size:0.72rem;color:var(--wls-text-muted);">&approx; ' + (costDef * (1 + m / 100)).toFixed(2) + ' ' + wlsEsc(defCur) + wlsEsc(cyc) + '</div>';
+            } else {
+                defNote = '<div style="font-size:0.72rem;color:var(--wls-amber);">' + (uiLang === 'tr' ? 'Kur tanımlı değil' : 'FX rate missing') + '</div>';
+            }
+        }
         html += '<tr id="unmatched-row-' + wlsEsc(p.wls_id) + '">';
         html += '<td><input type="checkbox" class="js-unmatched-chk" data-wls-id="' + wlsEsc(p.wls_id) + '"' + checked + '></td>';
         html += '<td><strong style="color:var(--wls-accent-text);">#' + wlsEsc(p.wls_id) + '</strong></td>';
@@ -1056,20 +1102,31 @@ function bulkImportSelected() {
 }
 
 function applyMargin() {
+    if (state.hasUsdCurrency === false) {
+        showToast(uiLang === 'tr' ? 'Önce WHMCS Para Birimleri altına USD ekleyin.' : 'Add USD under WHMCS Currencies first.', 'error');
+        return;
+    }
     var m = getMarginValue();
-    var fxRate = (state.usdToDefaultRate && state.usdToDefaultRate > 0) ? state.usdToDefaultRate : 1.0;
+    var skipped = 0;
     $("#matchedTable tbody tr").each(function() {
-        var cDef = parseFloat($(this).attr("data-cost-default"));
-        if (!isFinite(cDef) || cDef <= 0) {
-            cDef = (parseFloat($(this).data("cost")) || 0) * fxRate;
-        }
-        if (cDef > 0) {
+        var cDefRaw = $(this).attr("data-cost-default");
+        var cDef = (cDefRaw !== undefined && cDefRaw !== '') ? parseFloat(cDefRaw) : NaN;
+        if (isFinite(cDef) && cDef > 0) {
             $(this).find(".newp").val((cDef * (1 + m / 100)).toFixed(2)).addClass("updated");
+        } else if ((parseFloat($(this).data("cost")) || 0) > 0) {
+            skipped++;
         }
     });
+    if (skipped > 0) {
+        showToast(skipped + (uiLang === 'tr' ? ' ürünün kaynak para birimi kuru eksik olduğu için atlandı.' : ' product(s) skipped due to missing FX rate.'), 'error');
+    }
 }
 
 function savePrices() {
+    if (state.hasUsdCurrency === false) {
+        showToast(uiLang === 'tr' ? 'Önce WHMCS Para Birimleri altına USD ekleyin.' : 'Add USD under WHMCS Currencies first.', 'error');
+        return;
+    }
     if (!confirm(lang.confirm_save)) return;
     var margin = getMarginValue();
     var updates = [];

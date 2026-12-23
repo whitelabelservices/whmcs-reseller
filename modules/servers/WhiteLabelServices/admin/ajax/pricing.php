@@ -49,12 +49,51 @@ try {
     }
     $defaultCurrencyId = $defaultCurrency ? (int) $defaultCurrency->id : 1;
     $defaultCurrencyCode = $defaultCurrency ? strtoupper(trim((string) ($defaultCurrency->code ?? 'USD'))) : 'USD';
+    if ($defaultCurrencyCode === 'TL') {
+        $defaultCurrencyCode = 'TRY';
+    }
     $defaultCurrencyRate = ($defaultCurrency && (float) $defaultCurrency->rate > 0) ? (float) $defaultCurrency->rate : 1.0;
 
-    // WLS wholesale prices are denominated in USD; anchor currency conversion to USD rate
-    $usdCurrency = Capsule::table('tblcurrencies')->where('code', 'USD')->first();
-    $usdRate = ($usdCurrency && (float) ($usdCurrency->rate ?? 0) > 0) ? (float) $usdCurrency->rate : $defaultCurrencyRate;
-    $usdToDefaultRate = $defaultCurrencyRate / max(0.000001, $usdRate);
+    // Build full currency-rate map from WHMCS tblcurrencies (never silently treat missing USD as 1:1 with TRY/EUR)
+    $allCurrenciesRaw = Capsule::table('tblcurrencies')->get();
+    $allCurrenciesList = is_array($allCurrenciesRaw) ? $allCurrenciesRaw : (is_object($allCurrenciesRaw) && method_exists($allCurrenciesRaw, 'all') ? $allCurrenciesRaw->all() : []);
+    $currencyRatesByCode = [];
+    foreach ($allCurrenciesList as $cRow) {
+        $cCode = strtoupper(trim((string) ($cRow->code ?? '')));
+        if ($cCode === 'TL') {
+            $cCode = 'TRY';
+        }
+        $cRate = (float) ($cRow->rate ?? 0);
+        if ($cCode !== '' && $cRate > 0) {
+            $currencyRatesByCode[$cCode] = $cRate;
+        }
+    }
+    $hasUsdCurrency = isset($currencyRatesByCode['USD']) || $defaultCurrencyCode === 'USD';
+    $usdRate = isset($currencyRatesByCode['USD']) ? $currencyRatesByCode['USD'] : $defaultCurrencyRate;
+    $usdToDefaultRate = $hasUsdCurrency ? ($defaultCurrencyRate / max(0.000001, $usdRate)) : 1.0;
+
+    $currencyToDefaultRates = [];
+    foreach ($currencyRatesByCode as $cCode => $cRate) {
+        $currencyToDefaultRates[$cCode] = round($defaultCurrencyRate / max(0.000001, $cRate), 8);
+    }
+    $currencyToDefaultRates[$defaultCurrencyCode] = 1.0;
+
+    $resolveSourceToDefaultRate = function ($sourceCode) use ($currencyRatesByCode, $defaultCurrencyCode, $defaultCurrencyRate) {
+        $src = strtoupper(trim((string) $sourceCode));
+        if ($src === 'TL') {
+            $src = 'TRY';
+        }
+        if ($src === '' || $src === '-') {
+            return null;
+        }
+        if ($src === $defaultCurrencyCode) {
+            return 1.0;
+        }
+        if (isset($currencyRatesByCode[$src]) && $currencyRatesByCode[$src] > 0) {
+            return $defaultCurrencyRate / $currencyRatesByCode[$src];
+        }
+        return null;
+    };
 
     $params = [
         'serverhostname' => $server->hostname,
@@ -237,6 +276,11 @@ try {
                 $matchedCounts[$locCode]++;
             }
 
+            $wlsPrice = $wlsInfo ? (float) $wlsInfo['price'] : 0.0;
+            $wlsCurr = $wlsInfo ? (string) $wlsInfo['currency'] : '-';
+            $srcToDefRate = $wlsInfo ? $resolveSourceToDefaultRate($wlsCurr) : null;
+            $costDefault = ($wlsInfo && $srcToDefRate !== null) ? round($wlsPrice * $srcToDefRate, 6) : null;
+
             $matched[] = [
                 'whmcs_id' => (int) $p->id,
                 'whmcs_name' => (string) $p->name,
@@ -248,8 +292,10 @@ try {
                 'currency' => $p->currency ?: $defaultCurrencyId,
                 'wls_id' => $wlsId,
                 'wls_name' => $wlsInfo ? $wlsInfo['name'] : 'Kategori Dışı / Bulunamadı',
-                'wls_price' => $wlsInfo ? $wlsInfo['price'] : 0,
-                'wls_currency' => $wlsInfo ? $wlsInfo['currency'] : '-',
+                'wls_price' => $wlsPrice,
+                'wls_currency' => $wlsCurr,
+                'source_to_default_rate' => $srcToDefRate !== null ? round($srcToDefRate, 8) : null,
+                'cost_default' => $costDefault,
                 'location_code' => $locCode,
                 'wls_location' => $locMeta['short'],
                 'location_flag' => $locMeta['flag'],
@@ -276,11 +322,14 @@ try {
                 if (isset($unmatchedCounts[$lc])) {
                     $unmatchedCounts[$lc]++;
                 }
+                $uSrcRate = $resolveSourceToDefaultRate($wls['currency']);
                 $unmatched[] = [
                     'wls_id' => $wls['id'],
                     'wls_name' => $wls['name'],
                     'wls_price' => $wls['price'],
                     'wls_currency' => $wls['currency'],
+                    'source_to_default_rate' => $uSrcRate !== null ? round($uSrcRate, 8) : null,
+                    'cost_default' => $uSrcRate !== null ? round((float) $wls['price'] * $uSrcRate, 6) : null,
                     'price_cycle' => $wls['price_cycle'],
                     'location_code' => $lc,
                     'wls_location' => $wls['location'],
@@ -305,7 +354,9 @@ try {
             'selected_category_id' => $categoryId,
             'selected_category_slug' => $selectedCategorySlug,
             'default_currency_code' => $defaultCurrencyCode,
-            'usd_to_default_rate' => round($usdToDefaultRate, 6),
+            'has_usd_currency' => $hasUsdCurrency,
+            'usd_to_default_rate' => $hasUsdCurrency ? round($usdToDefaultRate, 6) : null,
+            'currency_to_default_rates' => $currencyToDefaultRates,
             'locations' => WlsCatalogHelper::getLocations(),
             'location_counts' => [
                 'matched' => $matchedCounts,
@@ -320,6 +371,9 @@ try {
     }
 
     if ($action === 'update_price') {
+        if (!$hasUsdCurrency) {
+            throw new Exception('WLS toptan maliyetleri USD bazlıdır. Fiyat güncellemeden önce WHMCS > Sistem Ayarları > Para Birimleri altında USD tanımlayın ve güncel kurunu girin.');
+        }
         $items = $_POST['items'] ?? [];
         $margin = isset($_POST['margin']) && is_numeric($_POST['margin']) ? (float) $_POST['margin'] : 20.0;
 
@@ -328,9 +382,7 @@ try {
         }
 
         $count = 0;
-        $applyMargin = function ($price) use ($margin) {
-            return round($price * (1 + $margin / 100), 2);
-        };
+        $marginMult = 1.0 + ($margin / 100.0);
         $currencies = Capsule::table('tblcurrencies')->get();
 
         foreach ($items as $item) {
@@ -377,11 +429,12 @@ try {
                     }
 
                     if (!empty($periods)) {
-                        if (isset($periods['q'])) $updateData['quarterly'] = number_format(round($applyMargin($periods['q']) * $usdMult, 2), 2, '.', '');
-                        if (isset($periods['s'])) $updateData['semiannually'] = number_format(round($applyMargin($periods['s']) * $usdMult, 2), 2, '.', '');
-                        if (isset($periods['a']) && !isset($updateData['annually'])) $updateData['annually'] = number_format(round($applyMargin($periods['a']) * $usdMult, 2), 2, '.', '');
-                        if (isset($periods['b'])) $updateData['biennially'] = number_format(round($applyMargin($periods['b']) * $usdMult, 2), 2, '.', '');
-                        if (isset($periods['t'])) $updateData['triennially'] = number_format(round($applyMargin($periods['t']) * $usdMult, 2), 2, '.', '');
+                        // Round ONLY after margin AND FX conversion (prevents intermediate USD rounding drift like 167.50 vs 167.40)
+                        if (isset($periods['q'])) $updateData['quarterly'] = number_format(round((float) $periods['q'] * $marginMult * $usdMult, 2), 2, '.', '');
+                        if (isset($periods['s'])) $updateData['semiannually'] = number_format(round((float) $periods['s'] * $marginMult * $usdMult, 2), 2, '.', '');
+                        if (isset($periods['a']) && !isset($updateData['annually'])) $updateData['annually'] = number_format(round((float) $periods['a'] * $marginMult * $usdMult, 2), 2, '.', '');
+                        if (isset($periods['b'])) $updateData['biennially'] = number_format(round((float) $periods['b'] * $marginMult * $usdMult, 2), 2, '.', '');
+                        if (isset($periods['t'])) $updateData['triennially'] = number_format(round((float) $periods['t'] * $marginMult * $usdMult, 2), 2, '.', '');
                     }
 
                     $pricingExists = Capsule::table('tblpricing')
@@ -424,6 +477,9 @@ try {
     }
 
     if ($action === 'create_product') {
+        if (!$hasUsdCurrency) {
+            throw new Exception('WLS toptan maliyetleri USD bazlıdır. Ürün içe aktarmadan önce WHMCS > Sistem Ayarları > Para Birimleri altında USD tanımlayın ve güncel kurunu girin.');
+        }
         $wlsId = wls_sanitize_api_segment($_POST['wls_id'] ?? '', true);
         $customName = trim((string) ($_POST['name'] ?? ''));
         $margin = isset($_POST['margin']) && is_numeric($_POST['margin']) ? (float) $_POST['margin'] : 20.0;
@@ -640,31 +696,30 @@ try {
         }
         $productId = (int) Capsule::table('tblproducts')->insertGetId($productInsert);
 
-        $applyMargin = function ($price) use ($margin) {
-            return round($price * (1 + $margin / 100), 2);
-        };
+        $marginMult = 1.0 + ($margin / 100.0);
 
         $currencies = Capsule::table('tblcurrencies')->get();
         foreach ($currencies as $curr) {
             $currRate = ((float) ($curr->rate ?? 1.0)) > 0 ? (float) $curr->rate : 1.0;
             $rateMult = $currRate / $usdRate;
-            $conv = function ($val) use ($rateMult) {
-                return round($val * $rateMult, 2);
+            // Round ONLY after margin AND FX conversion (consistent 167.40 TL parity with bulk update & JS preview)
+            $conv = function ($val) use ($marginMult, $rateMult) {
+                return round((float) $val * $marginMult * $rateMult, 2);
             };
 
-            $monthly = isset($periods['m']) ? $conv($applyMargin($periods['m']['price'])) : -1;
-            $quarterly = isset($periods['q']) ? $conv($applyMargin($periods['q']['price'])) : -1;
-            $semiannually = isset($periods['s']) ? $conv($applyMargin($periods['s']['price'])) : -1;
-            $annually = isset($periods['a']) ? $conv($applyMargin($periods['a']['price'])) : -1;
-            $biennially = isset($periods['b']) ? $conv($applyMargin($periods['b']['price'])) : -1;
-            $triennially = isset($periods['t']) ? $conv($applyMargin($periods['t']['price'])) : -1;
+            $monthly = isset($periods['m']) ? $conv($periods['m']['price']) : -1;
+            $quarterly = isset($periods['q']) ? $conv($periods['q']['price']) : -1;
+            $semiannually = isset($periods['s']) ? $conv($periods['s']['price']) : -1;
+            $annually = isset($periods['a']) ? $conv($periods['a']['price']) : -1;
+            $biennially = isset($periods['b']) ? $conv($periods['b']['price']) : -1;
+            $triennially = isset($periods['t']) ? $conv($periods['t']['price']) : -1;
 
-            $msetup = isset($periods['m']) ? $conv($applyMargin($periods['m']['setup'])) : 0;
-            $qsetup = isset($periods['q']) ? $conv($applyMargin($periods['q']['setup'])) : 0;
-            $ssetup = isset($periods['s']) ? $conv($applyMargin($periods['s']['setup'])) : 0;
-            $asetup = isset($periods['a']) ? $conv($applyMargin($periods['a']['setup'])) : 0;
-            $bsetup = isset($periods['b']) ? $conv($applyMargin($periods['b']['setup'])) : 0;
-            $tsetup = isset($periods['t']) ? $conv($applyMargin($periods['t']['setup'])) : 0;
+            $msetup = isset($periods['m']) ? $conv($periods['m']['setup']) : 0;
+            $qsetup = isset($periods['q']) ? $conv($periods['q']['setup']) : 0;
+            $ssetup = isset($periods['s']) ? $conv($periods['s']['setup']) : 0;
+            $asetup = isset($periods['a']) ? $conv($periods['a']['setup']) : 0;
+            $bsetup = isset($periods['b']) ? $conv($periods['b']['setup']) : 0;
+            $tsetup = isset($periods['t']) ? $conv($periods['t']['setup']) : 0;
 
             Capsule::table('tblpricing')->insert([
                 'type' => 'product',
@@ -713,6 +768,9 @@ try {
     }
 
     if ($action === 'sync_config_options') {
+        if (!$hasUsdCurrency) {
+            throw new Exception('WLS toptan maliyetleri USD bazlıdır. Seçenek fiyatlarını senkronlamadan önce WHMCS > Sistem Ayarları > Para Birimleri altında USD tanımlayın ve güncel kurunu girin.');
+        }
         $whmcsId = (int) ($_POST['whmcs_id'] ?? 0);
         $wlsId = wls_sanitize_api_segment($_POST['wls_id'] ?? '', true);
         $margin = isset($_POST['margin']) && is_numeric($_POST['margin']) ? (float) $_POST['margin'] : 20.0;

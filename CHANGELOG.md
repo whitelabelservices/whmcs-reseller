@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.2.3] - 2026-12-23
+
+### Fixed
+- **Multi-Currency Portal Pricing & Missing-USD Fail-Closed Guards (`admin/ajax/pricing.php`, `admin/pricing.php`, `WhiteLabelServices.php`):**
+  - Fixed a 50× monthly bulk price overcharge (`8,370 TL` instead of `167.40 TL`) on non-USD portal accounts (e.g., TRY/EUR): `admin/pricing.php` (`renderMatched`, `renderUnmatched`, `applyMargin`) now converts costs using each product's actual `wls_currency` via `source_to_default_rate` / `currency_to_default_rates` instead of unconditionally multiplying by `usd_to_default_rate`.
+  - Fixed silent `1:1` USD-to-local mispricing (`3.35 TL` instead of `167.40 TL`) when `USD` is missing from WHMCS `tblcurrencies`: `update_price`, `create_product`, and `sync_config_options` now fail closed with an explicit error; `admin/pricing.php` displays a blocking `#missingUsdBanner` and disables margin/save actions; `CreateConfigurableOptions()`, `UpdateConfigurableOptionsPricing()`, and `RunFxDriftGuard()` skip/abort safely instead of writing raw USD values or picking an arbitrary base currency.
+  - Normalized rounding order across `create_product`, `update_price`, `CreateConfigurableOptions()`, and `UpdateConfigurableOptionsPricing()` to round only **after** margin and FX conversion (eliminating the `167.50` vs `167.40` intermediate USD rounding drift).
+- **P&L Analytics Warning Banners (`admin/analytics.php`):** Surfaced `has_usd_currency === false` and `portal_truncated === true` warnings directly in the P&L dashboard UI.
+
 ## [1.2.2] - 2026-12-23
 
 ### Added
