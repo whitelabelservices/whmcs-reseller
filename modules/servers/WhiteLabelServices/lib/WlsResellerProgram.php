@@ -562,4 +562,70 @@ class WlsResellerProgram {
         }
         return $data;
     }
+
+    /**
+     * Resolve the active reseller tier discount (verified: /api/category and /api/order return un-discounted list prices).
+     * When a global WHMCS promo_code is configured, coupons REPLACE (never stack with) reseller discounts,
+     * so callers receive effective_rate = 0 and promo_override = true as a conservative margin safeguard.
+     */
+    public static function getActiveDiscountInfo(array $params = [], $allowLiveFetch = false) {
+        $info = [
+            'active' => false,
+            'rate' => 0.0,
+            'effective_rate' => 0.0,
+            'plan_key' => '',
+            'plan_name' => '',
+            'promo_override' => false,
+            'promo_code' => '',
+        ];
+        $statusData = self::getCachedSummary($params);
+        if (!is_array($statusData) && $allowLiveFetch) {
+            $res = self::getStatus(false, $params);
+            if (!empty($res['ok']) && is_array($res['data'] ?? null)) {
+                $statusData = $res['data'];
+            }
+        }
+        if (is_array($statusData)
+            && strtolower((string) ($statusData['status'] ?? '')) === 'active'
+            && is_array($statusData['plan'] ?? null)
+            && !empty($statusData['plan']['discount_active'])) {
+            $rate = (float) ($statusData['plan']['discount_rate'] ?? 0);
+            if ($rate > 0 && $rate <= 100) {
+                $info['active'] = true;
+                $info['rate'] = $rate;
+                $info['effective_rate'] = $rate;
+                $info['plan_key'] = (string) ($statusData['plan']['key'] ?? '');
+                $info['plan_name'] = (string) ($statusData['plan']['name'] ?? strtoupper($info['plan_key']));
+            }
+        }
+        if ($info['active']) {
+            try {
+                if (Capsule::schema()->hasTable('mod_wls_settings')) {
+                    $promo = trim((string) Capsule::table('mod_wls_settings')->where('setting_key', 'promo_code')->value('setting_value'));
+                    if ($promo !== '') {
+                        $info['promo_override'] = true;
+                        $info['promo_code'] = $promo;
+                        $info['effective_rate'] = 0.0;
+                    }
+                }
+            } catch (Throwable $e) {
+            }
+        }
+        return $info;
+    }
+
+    /**
+     * Apply reseller tier discount to a list price (NEVER applies to reseller-exclusive catid #77).
+     */
+    public static function applyDiscountToPrice($listPrice, $discountRate, $isResellerExclusive = false) {
+        $p = (float) $listPrice;
+        if ($isResellerExclusive || $p <= 0) {
+            return $p;
+        }
+        $r = (float) $discountRate;
+        if ($r <= 0 || $r > 100) {
+            return $p;
+        }
+        return max(0.0, $p * (1.0 - ($r / 100.0)));
+    }
 }

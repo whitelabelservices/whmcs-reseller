@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.1] - 2026-12-24
+
+### Added & Fixed
+- **Live Reseller Tier Net Cost Application (`lib/WlsResellerProgram.php`, `admin/ajax/pricing.php`, `admin/pricing.php`):**
+  - Added `WlsResellerProgram::getActiveDiscountInfo()` and `applyDiscountToPrice()` after live API verification confirmed that `/api/category/{id}/product` and `/api/order/{id}` return un-discounted list prices while `/api/reseller/services` bills at the active tier discount rate (and `#77` stays at fixed base pricing).
+  - Updated **Products & Locations** (`get_products`, `update_price`, `create_product`) to automatically apply the active reseller tier discount to standard-category recurring costs and selling prices (rounding only after `discount × margin × FX`), while keeping setup fees and Reseller Exclusive (`#77`) products strictly undiscounted.
+  - Added a conservative `promo_override` safeguard: when a global `promo_code` is configured in settings, coupons replace (never stack with) reseller discounts, so effective discount falls back to `0%` and list cost is shown with an explanatory banner.
+  - Updated `renderMatched()` and `renderUnmatched()` to display strikethrough list prices alongside a green discount badge (`-10%` / `-%10`) above bold net reseller costs.
+
 ## [1.3.0] - 2026-12-24
 
 ### Added

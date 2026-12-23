@@ -275,6 +275,8 @@ try {
 
         $uiReqLang = (($_POST['lang'] ?? 'en') === 'tr') ? 'tr' : 'en';
         $persistedRsIds = WlsResellerProgram::getResellerExclusiveProductIds();
+        $resellerDiscInfo = WlsResellerProgram::getActiveDiscountInfo($params, true);
+        $effDiscRate = (float) ($resellerDiscInfo['effective_rate'] ?? 0.0);
         $matchedWlsIds = [];
         $matched = [];
         $matchedCounts = ['all' => 0, 'tr' => 0, 'de' => 0, 'us' => 0];
@@ -311,14 +313,20 @@ try {
                 $matchedCounts[$locCode]++;
             }
 
-            $wlsPrice = $wlsInfo ? (float) $wlsInfo['price'] : 0.0;
+            $wlsListPrice = $wlsInfo ? (float) $wlsInfo['price'] : 0.0;
             $wlsCurr = $wlsInfo ? (string) $wlsInfo['currency'] : '-';
             $srcToDefRate = $wlsInfo ? $resolveSourceToDefaultRate($wlsCurr) : null;
-            $costDefault = ($wlsInfo && $srcToDefRate !== null) ? round($wlsPrice * $srcToDefRate, 6) : null;
 
             $isPersistedRs = isset($persistedRsIds[(int) $p->id]);
             $isItemRs = $wlsInfo ? (!empty($wlsInfo['is_reseller_exclusive']) || $isPersistedRs) : $isPersistedRs;
             $resolvedCatId = $wlsInfo ? (int) ($wlsInfo['category_id'] ?? $categoryId) : ($isPersistedRs ? WlsResellerProgram::RESELLER_EXCLUSIVE_CATEGORY_ID : 0);
+
+            // Live verified: /api/category and /api/order return un-discounted list prices.
+            // Apply active reseller tier discount ONLY to non-#77 products when no promo_code overrides it.
+            $itemDiscRate = (!$isItemRs && $wlsInfo && $effDiscRate > 0) ? $effDiscRate : 0.0;
+            $wlsNetPrice = $wlsInfo ? WlsResellerProgram::applyDiscountToPrice($wlsListPrice, $itemDiscRate, $isItemRs) : 0.0;
+            $costListDefault = ($wlsInfo && $srcToDefRate !== null) ? round($wlsListPrice * $srcToDefRate, 6) : null;
+            $costDefault = ($wlsInfo && $srcToDefRate !== null) ? round($wlsNetPrice * $srcToDefRate, 6) : null;
 
             $matchedCounts['all']++;
             if (isset($matchedCounts[$locCode])) {
@@ -342,12 +350,15 @@ try {
                 'currency' => $p->currency ?: $defaultCurrencyId,
                 'wls_id' => $wlsId,
                 'wls_name' => $wlsInfo ? $wlsInfo['name'] : ($uiReqLang === 'tr' ? 'Kategori Dışı / Bulunamadı' : 'Out of category / Not found'),
-                'wls_price' => $wlsPrice,
+                'wls_list_price' => round($wlsListPrice, 2),
+                'wls_price' => round($wlsNetPrice, 2),
+                'reseller_discount_rate' => $itemDiscRate,
                 'wls_currency' => $wlsCurr,
                 'category_id' => $resolvedCatId,
                 'is_reseller_exclusive' => $isItemRs,
                 'discount_eligible' => !$isItemRs,
                 'source_to_default_rate' => $srcToDefRate !== null ? round($srcToDefRate, 8) : null,
+                'cost_list_default' => $costListDefault,
                 'cost_default' => $costDefault,
                 'location_code' => $locCode,
                 'wls_location' => $locMeta['short'],
@@ -376,16 +387,23 @@ try {
                     $unmatchedCounts[$lc]++;
                 }
                 $uSrcRate = $resolveSourceToDefaultRate($wls['currency']);
+                $uIsRs = !empty($wls['is_reseller_exclusive']);
+                $uListPrice = (float) $wls['price'];
+                $uDiscRate = (!$uIsRs && $effDiscRate > 0) ? $effDiscRate : 0.0;
+                $uNetPrice = WlsResellerProgram::applyDiscountToPrice($uListPrice, $uDiscRate, $uIsRs);
                 $unmatched[] = [
                     'wls_id' => $wls['id'],
                     'wls_name' => $wls['name'],
-                    'wls_price' => $wls['price'],
+                    'wls_list_price' => round($uListPrice, 2),
+                    'wls_price' => round($uNetPrice, 2),
+                    'reseller_discount_rate' => $uDiscRate,
                     'wls_currency' => $wls['currency'],
                     'category_id' => (int) ($wls['category_id'] ?? $categoryId),
-                    'is_reseller_exclusive' => !empty($wls['is_reseller_exclusive']),
+                    'is_reseller_exclusive' => $uIsRs,
                     'discount_eligible' => !empty($wls['discount_eligible']),
                     'source_to_default_rate' => $uSrcRate !== null ? round($uSrcRate, 8) : null,
-                    'cost_default' => $uSrcRate !== null ? round((float) $wls['price'] * $uSrcRate, 6) : null,
+                    'cost_list_default' => $uSrcRate !== null ? round($uListPrice * $uSrcRate, 6) : null,
+                    'cost_default' => $uSrcRate !== null ? round($uNetPrice * $uSrcRate, 6) : null,
                     'price_cycle' => $wls['price_cycle'],
                     'location_code' => $lc,
                     'wls_location' => $wls['location'],
@@ -406,14 +424,16 @@ try {
         $whmcsGroups = is_array($rawGroups) ? $rawGroups : (is_object($rawGroups) && method_exists($rawGroups, 'all') ? $rawGroups->all() : []);
 
         $isCatResellerExclusive = WlsResellerProgram::isResellerExclusiveCategory($categoryId);
-        $cachedReseller = WlsResellerProgram::getCachedSummary($params);
         $resellerTierInfo = null;
-        if (is_array($cachedReseller) && strtolower((string) ($cachedReseller['status'] ?? '')) === 'active' && is_array($cachedReseller['plan'] ?? null)) {
+        if (!empty($resellerDiscInfo['active'])) {
             $resellerTierInfo = [
-                'plan_key' => (string) ($cachedReseller['plan']['key'] ?? ''),
-                'plan_name' => (string) ($cachedReseller['plan']['name'] ?? ''),
-                'discount_rate' => (float) ($cachedReseller['plan']['discount_rate'] ?? 0),
-                'discount_active' => !empty($cachedReseller['plan']['discount_active']),
+                'plan_key' => $resellerDiscInfo['plan_key'],
+                'plan_name' => $resellerDiscInfo['plan_name'],
+                'discount_rate' => $resellerDiscInfo['rate'],
+                'effective_discount_rate' => $resellerDiscInfo['effective_rate'],
+                'discount_active' => true,
+                'promo_override' => !empty($resellerDiscInfo['promo_override']),
+                'promo_code' => (string) ($resellerDiscInfo['promo_code'] ?? ''),
             ];
         }
 
@@ -457,6 +477,9 @@ try {
         $count = 0;
         $marginMult = 1.0 + ($margin / 100.0);
         $currencies = Capsule::table('tblcurrencies')->get();
+        $updDiscInfo = WlsResellerProgram::getActiveDiscountInfo($params, true);
+        $updEffDiscRate = (float) ($updDiscInfo['effective_rate'] ?? 0.0);
+        $updExclusiveIds = WlsResellerProgram::getResellerExclusiveProductIds();
 
         foreach ($items as $item) {
             $whmcsId = (int) ($item['whmcs_id'] ?? 0);
@@ -472,6 +495,8 @@ try {
                 if (!$isWlsProduct) {
                     continue;
                 }
+                $isItemExclusive = isset($updExclusiveIds[$whmcsId]);
+                $costMult = (!$isItemExclusive && $updEffDiscRate > 0) ? (1.0 - ($updEffDiscRate / 100.0)) : 1.0;
                 $periods = [];
                 if ($wlsId !== '') {
                     try {
@@ -502,12 +527,12 @@ try {
                     }
 
                     if (!empty($periods)) {
-                        // Round ONLY after margin AND FX conversion (prevents intermediate USD rounding drift like 167.50 vs 167.40)
-                        if (isset($periods['q'])) $updateData['quarterly'] = number_format(round((float) $periods['q'] * $marginMult * $usdMult, 2), 2, '.', '');
-                        if (isset($periods['s'])) $updateData['semiannually'] = number_format(round((float) $periods['s'] * $marginMult * $usdMult, 2), 2, '.', '');
-                        if (isset($periods['a']) && !isset($updateData['annually'])) $updateData['annually'] = number_format(round((float) $periods['a'] * $marginMult * $usdMult, 2), 2, '.', '');
-                        if (isset($periods['b'])) $updateData['biennially'] = number_format(round((float) $periods['b'] * $marginMult * $usdMult, 2), 2, '.', '');
-                        if (isset($periods['t'])) $updateData['triennially'] = number_format(round((float) $periods['t'] * $marginMult * $usdMult, 2), 2, '.', '');
+                        // Round ONLY after reseller discount, margin, and FX conversion (prevents intermediate USD rounding drift)
+                        if (isset($periods['q'])) $updateData['quarterly'] = number_format(round((float) $periods['q'] * $costMult * $marginMult * $usdMult, 2), 2, '.', '');
+                        if (isset($periods['s'])) $updateData['semiannually'] = number_format(round((float) $periods['s'] * $costMult * $marginMult * $usdMult, 2), 2, '.', '');
+                        if (isset($periods['a']) && !isset($updateData['annually'])) $updateData['annually'] = number_format(round((float) $periods['a'] * $costMult * $marginMult * $usdMult, 2), 2, '.', '');
+                        if (isset($periods['b'])) $updateData['biennially'] = number_format(round((float) $periods['b'] * $costMult * $marginMult * $usdMult, 2), 2, '.', '');
+                        if (isset($periods['t'])) $updateData['triennially'] = number_format(round((float) $periods['t'] * $costMult * $marginMult * $usdMult, 2), 2, '.', '');
                     }
 
                     $pricingExists = Capsule::table('tblpricing')
@@ -798,14 +823,18 @@ try {
         }
 
         $marginMult = 1.0 + ($margin / 100.0);
+        $createDiscInfo = WlsResellerProgram::getActiveDiscountInfo($params, true);
+        $createDiscRate = (!$isResellerImport && !empty($createDiscInfo['effective_rate'])) ? (float) $createDiscInfo['effective_rate'] : 0.0;
+        $costMult = $createDiscRate > 0 ? (1.0 - ($createDiscRate / 100.0)) : 1.0;
 
         $currencies = Capsule::table('tblcurrencies')->get();
         foreach ($currencies as $curr) {
             $currRate = ((float) ($curr->rate ?? 1.0)) > 0 ? (float) $curr->rate : 1.0;
             $rateMult = $currRate / $usdRate;
-            // Round ONLY after margin AND FX conversion (consistent 167.40 TL parity with bulk update & JS preview)
-            $conv = function ($val) use ($marginMult, $rateMult) {
-                return round((float) $val * $marginMult * $rateMult, 2);
+            // Round ONLY after reseller discount (non-#77 only), margin, and FX conversion
+            $conv = function ($val, $applyDisc = true) use ($costMult, $marginMult, $rateMult) {
+                $dm = $applyDisc ? $costMult : 1.0;
+                return round((float) $val * $dm * $marginMult * $rateMult, 2);
             };
 
             $monthly = isset($periods['m']) ? $conv($periods['m']['price']) : -1;
@@ -815,12 +844,12 @@ try {
             $biennially = isset($periods['b']) ? $conv($periods['b']['price']) : -1;
             $triennially = isset($periods['t']) ? $conv($periods['t']['price']) : -1;
 
-            $msetup = isset($periods['m']) ? $conv($periods['m']['setup']) : 0;
-            $qsetup = isset($periods['q']) ? $conv($periods['q']['setup']) : 0;
-            $ssetup = isset($periods['s']) ? $conv($periods['s']['setup']) : 0;
-            $asetup = isset($periods['a']) ? $conv($periods['a']['setup']) : 0;
-            $bsetup = isset($periods['b']) ? $conv($periods['b']['setup']) : 0;
-            $tsetup = isset($periods['t']) ? $conv($periods['t']['setup']) : 0;
+            $msetup = isset($periods['m']) ? $conv($periods['m']['setup'], false) : 0;
+            $qsetup = isset($periods['q']) ? $conv($periods['q']['setup'], false) : 0;
+            $ssetup = isset($periods['s']) ? $conv($periods['s']['setup'], false) : 0;
+            $asetup = isset($periods['a']) ? $conv($periods['a']['setup'], false) : 0;
+            $bsetup = isset($periods['b']) ? $conv($periods['b']['setup'], false) : 0;
+            $tsetup = isset($periods['t']) ? $conv($periods['t']['setup'], false) : 0;
 
             Capsule::table('tblpricing')->insert([
                 'type' => 'product',

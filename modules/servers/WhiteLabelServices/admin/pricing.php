@@ -797,9 +797,15 @@ function loadProducts() {
                 $("#tabResellerExclusive").removeClass("active").attr("aria-selected", "false");
                 $("#resellerCatBanner").removeClass("wls-alert-warning").addClass("wls-alert-info");
                 $("#resellerCatBannerIcon").css("color", "var(--wls-accent-text)");
-                $("#resellerCatBannerTxt").html(uiLang === 'tr'
-                    ? 'Aktif <strong>' + wlsEsc(state.resellerTier.plan_name) + ' (%' + wlsEsc(state.resellerTier.discount_rate) + ')</strong> bayilik planınız bu kategorideki standart ürünlerde geçerlidir (<em>Bayilere Özel #77 hariç</em>).'
-                    : 'Your active <strong>' + wlsEsc(state.resellerTier.plan_name) + ' (' + wlsEsc(state.resellerTier.discount_rate) + '%)</strong> tier discount applies to standard products in this category (<em>excluding Reseller Exclusive #77</em>).');
+                if (state.resellerTier.promo_override) {
+                    $("#resellerCatBannerTxt").html(uiLang === 'tr'
+                        ? 'Aktif <strong>' + wlsEsc(state.resellerTier.plan_name) + ' (%' + wlsEsc(state.resellerTier.discount_rate) + ')</strong> planınız var ancak Ayarlar\'da kupon kodu (<strong>' + wlsEsc(state.resellerTier.promo_code || '') + '</strong>) tanımlı. Kupon indirimi bayilik indiriminin yerine geçtiği için güvenli marj adına <strong>liste maliyeti</strong> gösteriliyor.'
+                        : 'You have an active <strong>' + wlsEsc(state.resellerTier.plan_name) + ' (' + wlsEsc(state.resellerTier.discount_rate) + '%)</strong> plan, but a global promo code (<strong>' + wlsEsc(state.resellerTier.promo_code || '') + '</strong>) is set. Because coupons replace reseller discounts, <strong>list cost</strong> is shown for safe margins.');
+                } else {
+                    $("#resellerCatBannerTxt").html(uiLang === 'tr'
+                        ? 'Aktif <strong>' + wlsEsc(state.resellerTier.plan_name) + ' (%' + wlsEsc(state.resellerTier.discount_rate) + ')</strong> bayilik indiriminiz otomatik uygulandı — gösterilen maliyet ve kâr marjı <strong>net bayi fiyatı</strong> üzerindendir (<em>Bayilere Özel #77 hariç</em>).'
+                        : 'Your active <strong>' + wlsEsc(state.resellerTier.plan_name) + ' (' + wlsEsc(state.resellerTier.discount_rate) + '%)</strong> tier discount is automatically applied — costs and margins reflect your <strong>net reseller cost</strong> (<em>excluding Reseller Exclusive #77</em>).');
+                }
                 $("#resellerCatBanner").css("display", "flex");
             } else {
                 if (catId && String(catId) !== String(state.resellerExclusiveCatId)) {
@@ -964,7 +970,13 @@ function renderMatched() {
             : '';
         html += '<td><div>' + wlsEsc(p.wls_name) + ' <small style="color:var(--wls-text-muted);">(#' + wlsEsc(p.wls_id) + ')</small>' + rsBadgeM + specChangeBtn + '</div>' + renderSpecTags(p.specs) + '</td>';
         var costSub = (srcNorm !== '' && srcNorm !== '-' && srcNorm !== defNorm && costDef !== null && costDef > 0) ? ('<div style="font-size:0.72rem;color:var(--wls-text-muted);">&asymp; ' + costDef.toFixed(2) + ' ' + wlsEsc(defCurr) + '</div>') : '';
-        html += '<td class="wls-tabular"><strong style="color:var(--wls-emerald);">' + costSrc.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small>' + costSub + '</td>';
+        var listStrikeM = '';
+        var discRateM = parseFloat(p.reseller_discount_rate) || 0;
+        var listSrcM = parseFloat(p.wls_list_price) || 0;
+        if (discRateM > 0 && listSrcM > costSrc) {
+            listStrikeM = '<div style="font-size:0.72rem;color:var(--wls-text-muted);"><span style="text-decoration:line-through;">' + listSrcM.toFixed(2) + ' ' + wlsEsc(p.wls_currency) + '</span> <span class="wls-badge wls-badge-success" style="font-size:0.65rem;padding:1px 5px;">-' + (uiLang === 'tr' ? ('%' + discRateM) : (discRateM + '%')) + '</span></div>';
+        }
+        html += '<td class="wls-tabular">' + listStrikeM + '<strong style="color:var(--wls-emerald);">' + costSrc.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small>' + costSub + '</td>';
         html += '<td class="wls-tabular">' + curr.toFixed(2) + ' <small style="color:var(--wls-text-muted);">' + wlsEsc(defCurr) + wlsEsc(cyc) + '</small><div style="margin-top:4px;">' + marginBadge + '</div></td>';
         html += '<td><input type="number" class="price-input newp" value="' + curr.toFixed(2) + '" step="0.01" min="0"></td>';
         html += '<td><div style="display:inline-flex;gap:5px;flex-wrap:wrap;"><button type="button" class="btn-sync-opt js-sync-opt" data-whmcs-id="' + wlsEsc(p.whmcs_id) + '" data-wls-id="' + wlsEsc(p.wls_id) + '"><i class="fas fa-sync-alt"></i> ' + wlsEsc(lang.sync_options) + '</button><button type="button" class="wls-btn wls-btn-secondary wls-btn-sm js-prod-policy" data-whmcs-id="' + wlsEsc(p.whmcs_id) + '" data-name="' + wlsEsc(p.whmcs_name) + '" title="' + (<?= $lang === 'tr' ? "'Müşteri İzin Politikası'" : "'Client Feature Policy'" ?>) + '"><i class="fas fa-user-shield"></i></button></div></td>';
@@ -1047,7 +1059,13 @@ function renderUnmatched() {
         html += '<td><div class="product-name">' + wlsEsc(previewName) + rsBadgeU + '</div>' + (previewName !== p.wls_name ? '<div class="product-sub">WLS: ' + wlsEsc(p.wls_name) + '</div>' : '') + '</td>';
         html += '<td>' + renderLocPill(p.location_code, p.wls_location, p.location_flag) + '</td>';
         html += '<td>' + (renderSpecTags(p.specs) || '<span style="color:var(--wls-text-muted);font-size:0.78rem;">' + wlsEsc(p.series || '-') + '</span>') + '</td>';
-        html += '<td><strong style="color:var(--wls-emerald);">' + cost.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small></td>';
+        var listStrikeU = '';
+        var discRateU = parseFloat(p.reseller_discount_rate) || 0;
+        var listSrcU = parseFloat(p.wls_list_price) || 0;
+        if (discRateU > 0 && listSrcU > cost) {
+            listStrikeU = '<div style="font-size:0.72rem;color:var(--wls-text-muted);"><span style="text-decoration:line-through;">' + listSrcU.toFixed(2) + ' ' + wlsEsc(p.wls_currency) + '</span> <span class="wls-badge wls-badge-success" style="font-size:0.65rem;padding:1px 5px;">-' + (uiLang === 'tr' ? ('%' + discRateU) : (discRateU + '%')) + '</span></div>';
+        }
+        html += '<td>' + listStrikeU + '<strong style="color:var(--wls-emerald);">' + cost.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small></td>';
         html += '<td><strong style="color:var(--wls-text);">' + sell + '</strong> <small style="color:var(--wls-text-muted);">' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small>' + defNote + '</td>';
         html += '<td><button type="button" class="btn-create js-create-product" data-wls-id="' + wlsEsc(p.wls_id) + '" data-wls-name="' + wlsEsc(p.wls_name) + '"><i class="fas fa-plus"></i> ' + wlsEsc(lang.create_product) + '</button></td>';
         html += '</tr>';
