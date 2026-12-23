@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.2.2] - 2026-12-23
+
+### Added
+- **Catalog Spec & Traffic Quota Change Tracking (`lib/WlsCatalogHelper.php`, `admin/ajax/pricing.php`, `admin/pricing.php`, `admin/settings.php`, `WhiteLabelServices.php`, `hooks_register.php`, `lib/WlsNotifier.php`):**
+  - Extended `WlsCatalogHelper::extractSpecsSummary()` to parse `bandwidth` / `traffic` quotas (EN/TR, `GB`/`TB`, `Unlimited`/`Sınırsız`), `port`, `ip`, `snapshot`, and `backup` alongside `cpu`, `ram`, and `disk`.
+  - Added marker-independent SHA-256 description hashing, structured `diffSpecs()`, invisible `<!-- wls:specs --> ... <!-- /wls:specs -->` marker wrapping on import/replace, and safe `marker`-only updates that preserve custom reseller copy.
+  - Added CSRF-protected `sync_description` (with pre-overwrite backup in `mod_wls_settings`) and `ack_description` actions, plus a **Spec Changed** badge, warning banner, and side-by-side diff modal in **Products & Locations**.
+  - Added `WhiteLabelServices_RunCatalogSpecSync()` to `DailyCronJob`, a 3-mode `catalog_spec_sync_mode` setting (`notify` default / `marker` / `disabled`), and the `catalog_spec_change` notification event.
+
+### Fixed
+- **API Authentication & Special-Character Passwords (`lib/TokenManager.php`, `WhiteLabelServices.php`):**
+  - Consolidated `/api/login` requests with safe `json_encode()` UTF-8 validation and `CURLPROTO_HTTPS` `defined()` guards.
+  - Always sends the stored password verbatim first (preserving literal `&amp;` passwords); retries **once** with `html_entity_decode(..., ENT_QUOTES | ENT_HTML5, 'UTF-8')` only after HTTP 200 `{"error":["wronglogin"]}` or `401`/`403`.
+  - Returns `Authentication failed — invalid username or password` on HTTP 200 `wronglogin` instead of `Invalid API login response`, passes `$params` to `getApiBaseUrl()` in `validateClientLogin()`, accepts literal `"0"` passwords, eliminates the duplicate `/api/login` call in `TestConnection()`, and normalizes hostnames in `WhiteLabelServices_getApiBaseUrl()`.
+- **Core Billing & Lifecycle Reliability (`WhiteLabelServices.php`, `lib/TokenManager.php`, `hooks_register.php`):**
+  - `CreateConfigurableOptions()`: unlinks only the current product before checking shared config groups, deletes `tblpricing` before `tblproductconfigoptionssub` (preventing orphan pricing rows), applies `default_margin` and USD-to-currency FX conversion, and supports `metadata.variable`, `snapshot_limit`, and API-provided slider bounds.
+  - `ChangePackage()` / `InvoicePaid` / `addUpgradeTask()`: resolves canonical `upgrade_id`/`order_id` from `tblupgrades`, ignores initial `tblhosting.orderid` collisions, and prevents distinct consecutive paid upgrades (`order_id=0`) from being dropped while still merging unnumbered `ChangePackage` + numbered `InvoicePaid` triggers.
+  - `TerminateAccount()`: executes `POST /api/service/{id}/cancel` **before** `DELETE /api/service/{id}/vms/{vmId}` and narrows "already terminated" matching so non-service `"not found"` errors never delete live service links.
+  - `BuildServiceUpgradePostData()` / `ProcessUpdateTasks()` / `ProcessUpgradeTasks()`: fails and alerts instead of silently marking paid package upgrades `Completed` when the target package is rejected by `allowed_packages`.
+- **Order Manager Closed-Orphan Guard:** Hid cancel/import actions and blocked backend cancellation for already `Cancelled`/`Terminated` orphan WLS services.
+
+### Security
+- **Cloud Firewall Trusted-Proxy IP Detection (`lib/WlsCloudFirewall.php`):** `detectClientIp()` now trusts `CF-Connecting-IP` / `X-Forwarded-For` only when `REMOTE_ADDR` matches trusted private/loopback/Cloudflare CIDRs (plus optional `trusted_proxy_cidrs`) and walks `X-Forwarded-For` right-to-left to block spoofed leftmost headers.
+- **Updater Redirect & Post-Commit Safety (`lib/WlsUpdater.php`):** Eliminated duplicate `Accept:` headers on GitHub/S3 redirects in `safeGithubGet()` and cleared `$writesStarted = false` before post-commit housekeeping/audit/notifications so committed updates can never roll back on non-fatal logging errors.
+
 ## [1.2.1] - 2026-12-18
 
 ### Security

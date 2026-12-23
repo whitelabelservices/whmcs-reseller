@@ -11,7 +11,7 @@ function wlsportal_config()
     return array(
         'name' => 'WLS Panel',
         'description' => 'Launcher shortcut and role-based access controller for the WhiteLabelServices Reseller Admin Portal.',
-        'version' => '1.2.1',
+        'version' => '1.2.2',
         'author' => 'WhiteLabelServices',
         'language' => 'english',
         'fields' => array(),
