@@ -366,6 +366,9 @@ class WlsCatalogHelper {
         return ['price' => $price, 'currency' => $currency, 'cycle' => $cycle];
     }
 
+    public const SPECS_MARKER_START = '<!-- wls:specs -->';
+    public const SPECS_MARKER_END = '<!-- /wls:specs -->';
+
     public static function extractSpecsSummary($description) {
         $raw = (string) $description;
         // Insert separators between block tags so stripped text keeps boundaries
@@ -387,16 +390,147 @@ class WlsCatalogHelper {
         } elseif (stripos($plain, 'Custom RAM') !== false) {
             $specs['ram'] = 'Custom RAM';
         }
-        if (preg_match('/(\d+(?:\s*-\s*\d+)?)\s*(GB|TB)\s*(?:NVMe|SSD|STORAGE)/i', $plain, $m)) {
+        if (preg_match('/(\d+(?:\s*-\s*\d+)?)\s*(GB|TB)\s*(?:NVMe|SSD|HDD|STORAGE)/i', $plain, $m)) {
             $specs['disk'] = $m[1] . ' ' . strtoupper($m[2]) . ' NVMe';
         } elseif (stripos($plain, 'Custom STORAGE') !== false) {
             $specs['disk'] = 'Custom Disk';
         }
-        if (preg_match('/(2x25\s*Gbit|10\s*Gbps|10\s*Gbit|1\s*Gbit)/i', $plain, $m)) {
-            $specs['port'] = $m[1];
+        // Traffic / Bandwidth quota (e.g. "5 TB Traffic", "Traffic: 2 TB", "Bandwidth: 500 GB", "Unlimited Bandwidth", "Sınırsız Trafik")
+        if (preg_match('/(?:traffic|bandwidth|trafik|bant\s*geni[sş]li[gğ]i|quota|kota)\s*[:\-]?\s*(unlimited|unmetered|s[ıi]n[ıi]rs[ıi]z)/iu', $plain, $m)) {
+            $specs['bandwidth'] = 'Unlimited';
+        } elseif (preg_match('/(unlimited|unmetered|s[ıi]n[ıi]rs[ıi]z)\s*(?:monthly\s*)?(?:traffic|bandwidth|trafik|bant\s*geni[sş]li[gğ]i)/iu', $plain, $m)) {
+            $specs['bandwidth'] = 'Unlimited';
+        } elseif (preg_match('/(?:traffic|bandwidth|trafik|bant\s*geni[sş]li[gğ]i)\s*[:\-]?\s*(\d+(?:[.,]\d+)?(?:\s*-\s*\d+)?)\s*(TB|GB|PB)\b/iu', $plain, $m)) {
+            $specs['bandwidth'] = str_replace(',', '.', $m[1]) . ' ' . strtoupper($m[2]);
+        } elseif (preg_match('/(\d+(?:[.,]\d+)?(?:\s*-\s*\d+)?)\s*(TB|GB|PB)\s*(?:monthly\s*|ayl[ıi]k\s*)?(?:traffic|bandwidth|trafik|transfer|quota|kota)/iu', $plain, $m)) {
+            $specs['bandwidth'] = str_replace(',', '.', $m[1]) . ' ' . strtoupper($m[2]);
+        }
+        if (preg_match('/(2x25\s*Gbit|100\s*Gbps|40\s*Gbps|25\s*Gbps|10\s*Gbps|10\s*Gbit|2\.5\s*Gbps|1\s*Gbps|1\s*Gbit|100\s*Mbps)/i', $plain, $m)) {
+            $specs['port'] = preg_replace('/\s+/', ' ', trim($m[1]));
+        }
+        if (preg_match('/(\d+)\s*(?:x\s*)?(?:IPv4(?:\s*\+\s*IPv6)?|Dedicated\s*IP|Public\s*IP|IP\s*Address|IP\s*Adresi)\b/iu', $plain, $m)) {
+            $specs['ip'] = $m[1] . ' IP';
+        }
+        if (preg_match('/(\d+)\s*(?:Free\s*|Ücretsiz\s*)?Snapshots?\b/iu', $plain, $m)) {
+            $specs['snapshot'] = $m[1] . ' Snapshot';
+        }
+        if (preg_match('/(\d+)\s*(?:Free\s*|Ücretsiz\s*)?(?:Backups?|Yedek(?:leme)?)\b/iu', $plain, $m)) {
+            $specs['backup'] = $m[1] . ' Backup';
         }
 
         return $specs;
+    }
+
+    public static function getSpecLabels() {
+        return [
+            'cpu'       => ['en' => 'CPU',       'tr' => 'İşlemci (CPU)'],
+            'ram'       => ['en' => 'RAM',       'tr' => 'Bellek (RAM)'],
+            'disk'      => ['en' => 'Disk',      'tr' => 'Disk'],
+            'bandwidth' => ['en' => 'Traffic',   'tr' => 'Trafik Kotası'],
+            'port'      => ['en' => 'Port',      'tr' => 'Port Hızı'],
+            'ip'        => ['en' => 'IP',        'tr' => 'IP Adedi'],
+            'snapshot'  => ['en' => 'Snapshot',  'tr' => 'Snapshot'],
+            'backup'    => ['en' => 'Backup',    'tr' => 'Yedekleme'],
+        ];
+    }
+
+    /**
+     * Normalize HTML/text description for reliable change-detection hashing
+     * (ignores HTML comment markers, CRLF/whitespace jitter, and entity casing).
+     */
+    public static function normalizeDescriptionForHash($description) {
+        $raw = (string) $description;
+        // Strip HTML comments (including our own <!-- wls:specs --> markers)
+        $clean = preg_replace('/<!--.*?-->/s', ' ', $raw);
+        $clean = preg_replace('/<\/(?:li|p|div|tr|td|br)\s*>/i', "\n", (string) $clean);
+        $clean = preg_replace('/<br\s*\/?>/i', "\n", (string) $clean);
+        $plain = html_entity_decode(strip_tags((string) $clean), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $plain = preg_replace('/[ \t]+/', ' ', (string) $plain);
+        $lines = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string) $plain)), function ($ln) {
+            return $ln !== '';
+        }));
+        return mb_strtolower(implode("\n", $lines), 'UTF-8');
+    }
+
+    public static function descriptionHash($description) {
+        $norm = self::normalizeDescriptionForHash($description);
+        if ($norm === '') {
+            return '';
+        }
+        return hash('sha256', $norm);
+    }
+
+    /**
+     * Compare parsed specs from local WHMCS description vs live API description.
+     */
+    public static function diffSpecs(array $localSpecs, array $apiSpecs) {
+        $labels = self::getSpecLabels();
+        $diffs = [];
+        foreach ($labels as $key => $lbl) {
+            $oldVal = isset($localSpecs[$key]) ? trim((string) $localSpecs[$key]) : '';
+            $newVal = isset($apiSpecs[$key]) ? trim((string) $apiSpecs[$key]) : '';
+            if ($oldVal === '' && $newVal === '') {
+                continue;
+            }
+            $oldNorm = strtolower(preg_replace('/\s+/', ' ', $oldVal));
+            $newNorm = strtolower(preg_replace('/\s+/', ' ', $newVal));
+            if ($oldNorm !== $newNorm) {
+                $diffs[] = [
+                    'key'      => $key,
+                    'label_en' => $lbl['en'],
+                    'label_tr' => $lbl['tr'],
+                    'old'      => $oldVal,
+                    'new'      => $newVal,
+                ];
+            }
+        }
+        return $diffs;
+    }
+
+    public static function hasSpecsMarker($html) {
+        $str = (string) $html;
+        $startPos = stripos($str, self::SPECS_MARKER_START);
+        if ($startPos === false) {
+            return false;
+        }
+        $endPos = stripos($str, self::SPECS_MARKER_END, $startPos + strlen(self::SPECS_MARKER_START));
+        return $endPos !== false;
+    }
+
+    public static function wrapSpecsMarker($html) {
+        $str = (string) $html;
+        if (trim($str) === '' || self::hasSpecsMarker($str)) {
+            return $str;
+        }
+        return self::SPECS_MARKER_START . "\n" . trim($str) . "\n" . self::SPECS_MARKER_END;
+    }
+
+    /**
+     * Safely apply an API description update without losing custom reseller text in 'marker' mode.
+     */
+    public static function applyDescriptionUpdate($currentDesc, $newApiDesc, $mode = 'replace') {
+        $current = (string) $currentDesc;
+        $incoming = (string) $newApiDesc;
+        if (trim($incoming) === '') {
+            return ['ok' => false, 'reason' => 'empty_api_description', 'html' => $current];
+        }
+
+        if ($mode === 'marker') {
+            if (!self::hasSpecsMarker($current)) {
+                return ['ok' => false, 'reason' => 'no_marker', 'html' => $current];
+            }
+            $startPos = stripos($current, self::SPECS_MARKER_START);
+            $endPos = stripos($current, self::SPECS_MARKER_END, $startPos + strlen(self::SPECS_MARKER_START));
+            $before = substr($current, 0, $startPos);
+            $after = substr($current, $endPos + strlen(self::SPECS_MARKER_END));
+            // Strip any nested markers from incoming API payload before inserting
+            $inner = preg_replace('/<!--\s*\/?wls:specs\s*-->/i', '', $incoming);
+            $updated = $before . self::SPECS_MARKER_START . "\n" . trim((string) $inner) . "\n" . self::SPECS_MARKER_END . $after;
+            return ['ok' => true, 'mode' => 'marker', 'html' => $updated];
+        }
+
+        // 'replace' mode wraps cleanly with invisible markers so future edits can use marker-only updates
+        return ['ok' => true, 'mode' => 'replace', 'html' => self::wrapSpecsMarker($incoming)];
     }
 
     public static function formatBrandedName($originalName, $brandPrefix = '', $stripLocationPrefix = false) {

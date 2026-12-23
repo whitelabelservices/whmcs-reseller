@@ -28,7 +28,7 @@ require_once dirname(dirname(__DIR__)) . '/lib/WlsCatalogHelper.php';
 require_once dirname(dirname(__DIR__)) . '/WhiteLabelServices.php';
 
 $action = $_POST['action'] ?? 'get_products';
-if (in_array($action, ['update_price', 'create_product', 'sync_config_options', 'auto_link_upgrades'], true)) {
+if (in_array($action, ['update_price', 'create_product', 'sync_config_options', 'auto_link_upgrades', 'sync_description', 'ack_description'], true)) {
     wls_require_admin_csrf(true);
 }
 
@@ -170,6 +170,7 @@ try {
             ->select(
                 'tblproducts.id',
                 'tblproducts.name',
+                'tblproducts.description',
                 'tblproducts.gid',
                 'tblproducts.hidden',
                 Capsule::raw('`tblproducts`.`' . $wlsApiCol . '` as wls_id'),
@@ -189,6 +190,18 @@ try {
             ->orderBy('tblproducts.id', 'asc')
             ->get();
 
+        $ackHashes = [];
+        try {
+            if (Capsule::schema()->hasTable('mod_wls_settings')) {
+                $ackRaw = Capsule::table('mod_wls_settings')->where('setting_key', 'product_desc_ack_hashes')->value('setting_value');
+                $ackDecoded = is_string($ackRaw) && $ackRaw !== '' ? json_decode($ackRaw, true) : null;
+                if (is_array($ackDecoded)) {
+                    $ackHashes = $ackDecoded;
+                }
+            }
+        } catch (Throwable $ackErr) {
+        }
+
         $matchedWlsIds = [];
         $matched = [];
         $matchedCounts = ['all' => 0, 'tr' => 0, 'de' => 0, 'us' => 0];
@@ -207,6 +220,17 @@ try {
             $currentPrice = ($priceCycle === 'a' && (float) ($p->monthly ?? -1) < 0)
                 ? max(0.0, (float) ($p->annually ?? 0))
                 : max(0.0, (float) ($p->monthly ?? 0));
+
+            $localDesc = (string) ($p->description ?? '');
+            $apiDesc = $wlsInfo ? (string) ($wlsInfo['description'] ?? '') : '';
+            $localSpecs = WlsCatalogHelper::extractSpecsSummary($localDesc);
+            $apiSpecs = $wlsInfo ? ($wlsInfo['specs'] ?? []) : [];
+            $localHash = WlsCatalogHelper::descriptionHash($localDesc);
+            $apiHash = $apiDesc !== '' ? WlsCatalogHelper::descriptionHash($apiDesc) : '';
+            $ackHash = (string) ($ackHashes[(string) $p->id] ?? '');
+            $specDiff = ($wlsInfo && $apiDesc !== '') ? WlsCatalogHelper::diffSpecs($localSpecs, $apiSpecs) : [];
+            $hasMarker = WlsCatalogHelper::hasSpecsMarker($localDesc);
+            $descChanged = ($apiHash !== '' && $apiHash !== $localHash && $ackHash !== $apiHash);
 
             $matchedCounts['all']++;
             if (isset($matchedCounts[$locCode])) {
@@ -230,8 +254,16 @@ try {
                 'wls_location' => $locMeta['short'],
                 'location_flag' => $locMeta['flag'],
                 'series' => $wlsInfo ? $wlsInfo['series'] : WlsCatalogHelper::detectSeries($p->name),
-                'specs' => $wlsInfo ? $wlsInfo['specs'] : [],
-                'wls_description' => $wlsInfo ? ($wlsInfo['description'] ?? '') : '',
+                'specs' => $wlsInfo ? $apiSpecs : $localSpecs,
+                'local_specs' => $localSpecs,
+                'spec_diff' => $specDiff,
+                'has_spec_diff' => !empty($specDiff),
+                'description_changed' => $descChanged,
+                'description_has_marker' => $hasMarker,
+                'local_description' => $localDesc,
+                'wls_description' => $apiDesc,
+                'local_hash' => $localHash,
+                'api_hash' => $apiHash,
             ];
         }
 
@@ -557,7 +589,7 @@ try {
             'type' => 'server',
             'gid' => $groupId,
             'name' => $productName,
-            'description' => $description,
+            'description' => WlsCatalogHelper::wrapSpecsMarker($description),
             'hidden' => $hiddenFlag,
             'showdomainoptions' => 0,
             'welcomeemail' => $welcomeEmailId,
@@ -723,6 +755,122 @@ try {
             'config_options' => $syncRes['count'],
             'config_group_id' => $syncRes['group_id'],
         ]);
+        exit;
+    }
+
+    if ($action === 'sync_description') {
+        $whmcsId = (int) ($_POST['whmcs_id'] ?? 0);
+        $wlsId = wls_sanitize_api_segment($_POST['wls_id'] ?? '', true);
+        $mode = strtolower(trim((string) ($_POST['mode'] ?? 'replace')));
+        if (!in_array($mode, ['replace', 'marker'], true)) {
+            $mode = 'replace';
+        }
+        if ($whmcsId <= 0 || $wlsId === '') {
+            throw new Exception('Geçersiz ürün ID');
+        }
+
+        $whmcsProd = Capsule::table('tblproducts')->where('id', $whmcsId)->where('servertype', 'WhiteLabelServices')->first();
+        if (!$whmcsProd) {
+            throw new Exception('WHMCS ürünü bulunamadı');
+        }
+
+        $productDetails = wls_api_call($apiBaseUrl . '/api/order/' . rawurlencode($wlsId), $token);
+        if (!isset($productDetails['product'])) {
+            throw new Exception("Ürün açıklaması API'den alınamadı");
+        }
+
+        $apiDesc = (string) ($productDetails['product']['description'] ?? '');
+        $currentDesc = (string) ($whmcsProd->description ?? '');
+        $applyRes = WlsCatalogHelper::applyDescriptionUpdate($currentDesc, $apiDesc, $mode);
+        if (empty($applyRes['ok'])) {
+            if (($applyRes['reason'] ?? '') === 'no_marker') {
+                throw new Exception('Bu ürün açıklamasında korumalı <!-- wls:specs --> bloğu bulunamadı. Birebir değiştirme seçeneğini kullanabilirsiniz.');
+            }
+            throw new Exception('API ürün açıklaması boş döndü.');
+        }
+
+        $nowSql = date('Y-m-d H:i:s');
+        // Back up previous description before overwriting so resellers can recover custom copy
+        try {
+            if (Capsule::schema()->hasTable('mod_wls_settings')) {
+                Capsule::table('mod_wls_settings')->updateOrInsert(
+                    ['setting_key' => 'product_desc_backup_' . $whmcsId],
+                    ['setting_value' => $currentDesc, 'updated_at' => $nowSql]
+                );
+            }
+        } catch (Throwable $bkErr) {
+        }
+
+        Capsule::table('tblproducts')->where('id', $whmcsId)->update([
+            'description' => $applyRes['html'],
+            'updated_at' => $nowSql,
+        ]);
+
+        // Mark this API version as acknowledged
+        $newApiHash = WlsCatalogHelper::descriptionHash($apiDesc);
+        try {
+            if (Capsule::schema()->hasTable('mod_wls_settings') && $newApiHash !== '') {
+                $ackRaw = Capsule::table('mod_wls_settings')->where('setting_key', 'product_desc_ack_hashes')->value('setting_value');
+                $ackMap = is_string($ackRaw) && $ackRaw !== '' ? json_decode($ackRaw, true) : [];
+                if (!is_array($ackMap)) {
+                    $ackMap = [];
+                }
+                $ackMap[(string) $whmcsId] = $newApiHash;
+                Capsule::table('mod_wls_settings')->updateOrInsert(
+                    ['setting_key' => 'product_desc_ack_hashes'],
+                    ['setting_value' => json_encode($ackMap), 'updated_at' => $nowSql]
+                );
+            }
+        } catch (Throwable $ackSaveErr) {
+        }
+
+        if (class_exists('WlsAuditLog')) {
+            WlsAuditLog::record(0, 'catalog_desc_sync', 'ok', "Product #{$whmcsId} ({$whmcsProd->name}) description updated ({$mode}) from WLS #{$wlsId}");
+        }
+
+        echo json_encode([
+            'status' => 'success',
+            'mode' => $applyRes['mode'],
+            'whmcs_id' => $whmcsId,
+            'description' => $applyRes['html'],
+            'api_hash' => $newApiHash,
+            'specs' => WlsCatalogHelper::extractSpecsSummary($applyRes['html']),
+            'message' => $applyRes['mode'] === 'marker'
+                ? "{$whmcsProd->name}: Yalnız özellik bloğu güncellendi (özel metniniz korundu)."
+                : "{$whmcsProd->name}: Ürün açıklaması API'den güncellendi (önceki metin yedeklendi).",
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($action === 'ack_description') {
+        $whmcsId = (int) ($_POST['whmcs_id'] ?? 0);
+        $apiHash = strtolower(trim((string) ($_POST['api_hash'] ?? '')));
+        if ($whmcsId <= 0 || !preg_match('/^[a-f0-9]{64}$/', $apiHash)) {
+            throw new Exception('Geçersiz ürün veya hash');
+        }
+        $whmcsProd = Capsule::table('tblproducts')->where('id', $whmcsId)->where('servertype', 'WhiteLabelServices')->first();
+        if (!$whmcsProd) {
+            throw new Exception('WHMCS ürünü bulunamadı');
+        }
+        $nowSql = date('Y-m-d H:i:s');
+        if (Capsule::schema()->hasTable('mod_wls_settings')) {
+            $ackRaw = Capsule::table('mod_wls_settings')->where('setting_key', 'product_desc_ack_hashes')->value('setting_value');
+            $ackMap = is_string($ackRaw) && $ackRaw !== '' ? json_decode($ackRaw, true) : [];
+            if (!is_array($ackMap)) {
+                $ackMap = [];
+            }
+            $ackMap[(string) $whmcsId] = $apiHash;
+            Capsule::table('mod_wls_settings')->updateOrInsert(
+                ['setting_key' => 'product_desc_ack_hashes'],
+                ['setting_value' => json_encode($ackMap), 'updated_at' => $nowSql]
+            );
+        }
+        echo json_encode([
+            'status' => 'success',
+            'whmcs_id' => $whmcsId,
+            'api_hash' => $apiHash,
+            'message' => "{$whmcsProd->name}: Bu değişiklik yoksayıldı (yeni bir değişiklik olana kadar uyarı gösterilmez).",
+        ], JSON_UNESCAPED_UNICODE);
         exit;
     }
 

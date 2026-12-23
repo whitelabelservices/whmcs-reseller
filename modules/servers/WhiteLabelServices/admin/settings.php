@@ -57,6 +57,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $fxAutoRepriceMode = 'notify';
         }
         $fxFloorMargin = max(0.0, min(200.0, (float) ($_POST['fx_floor_margin'] ?? 15)));
+        $catalogSpecSyncMode = strtolower(trim((string) ($_POST['catalog_spec_sync_mode'] ?? 'notify')));
+        if (!in_array($catalogSpecSyncMode, ['notify', 'marker', 'disabled'], true)) {
+            $catalogSpecSyncMode = 'notify';
+        }
         $rawConsoleCustomDomain = trim((string) ($_POST['console_custom_domain'] ?? ''));
         $portalTicketDeptId = trim((string) ($_POST['portal_ticket_dept_id'] ?? ''));
         if ($portalTicketDeptId !== '' && !preg_match('/^[0-9]+$/', $portalTicketDeptId)) {
@@ -100,6 +104,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     'fx_drift_alert_pct' => $fxDriftAlertPct,
                     'fx_auto_reprice_mode' => $fxAutoRepriceMode,
                     'fx_floor_margin' => $fxFloorMargin,
+                    'catalog_spec_sync_mode' => $catalogSpecSyncMode,
                 ];
                 foreach ($pairs as $k => $v) {
                     Capsule::table('mod_wls_settings')->updateOrInsert(
@@ -154,6 +159,7 @@ $currentAutoApplyCreditCap = 100;
 $currentFxDriftAlertPct = 3;
 $currentFxAutoRepriceMode = 'notify';
 $currentFxFloorMargin = 15;
+$currentCatalogSpecSyncMode = 'notify';
 
 try {
     if (Capsule::schema()->hasTable('mod_wls_settings')) {
@@ -163,6 +169,7 @@ try {
                 'default_margin', 'debug_mode', 'auto_forward_tickets', 'cancel_forward_mode',
                 'console_custom_domain', 'portal_ticket_dept_id',
                 'auto_renew_on_paid', 'auto_apply_credit_cap', 'fx_drift_alert_pct', 'fx_auto_reprice_mode', 'fx_floor_margin',
+                'catalog_spec_sync_mode',
             ])
             ->get();
         foreach ($rows as $row) {
@@ -181,6 +188,7 @@ try {
             if ($row->setting_key === 'fx_drift_alert_pct') $currentFxDriftAlertPct = max(0.0, floatval($row->setting_value));
             if ($row->setting_key === 'fx_auto_reprice_mode' && in_array($row->setting_value, ['notify', 'auto', 'disabled'], true)) $currentFxAutoRepriceMode = (string) $row->setting_value;
             if ($row->setting_key === 'fx_floor_margin') $currentFxFloorMargin = max(0.0, floatval($row->setting_value));
+            if ($row->setting_key === 'catalog_spec_sync_mode' && in_array($row->setting_value, ['notify', 'marker', 'disabled'], true)) $currentCatalogSpecSyncMode = (string) $row->setting_value;
         }
     }
 } catch (Throwable $e) {
@@ -312,6 +320,7 @@ $eventLabels = [
     'cancel_request' => ['icon' => 'fa-ban', 'label' => $isTr ? 'Yeni İptal Talebi' : 'New Cancel Request'],
     'renewal_risk' => ['icon' => 'fa-calendar-times', 'label' => $isTr ? 'Yenileme Riski' : 'Renewal Risk'],
     'fx_drift' => ['icon' => 'fa-chart-line', 'label' => $isTr ? 'Kur (FX) Sapması' : 'FX Rate Drift'],
+    'catalog_spec_change' => ['icon' => 'fa-exchange-alt', 'label' => $isTr ? 'Paket Özellik/Trafik Değişikliği' : 'Catalog Spec Changes'],
     'auto_renew' => ['icon' => 'fa-sync-alt', 'label' => $isTr ? 'Oto Yenileme Özeti' : 'Auto-Renew Events'],
     'ticket_reply' => ['icon' => 'fa-headset', 'label' => $isTr ? 'NOC Bilet Yanıtı' : 'NOC Ticket Reply'],
     'module_update' => ['icon' => 'fa-cloud-download-alt', 'label' => $isTr ? 'Modül Güncellemeleri' : 'Module Updates'],
@@ -685,6 +694,48 @@ $eventLabels = [
                                         </div>
                                     </div>
                                 </div>
+                            </div>
+                        </div>
+
+                        <!-- Row: Catalog Spec & Description Sync Mode -->
+                        <div class="wls-setting-row wls-setting-row-stack" data-search="katalog urun aciklama donanim trafik spec description sync">
+                            <div>
+                                <div class="wls-setting-title-line">
+                                    <span class="wls-setting-title"><?= $isTr ? 'Katalog Özellik & Trafik Kotası Takibi' : 'Catalog Spec & Traffic Quota Sync' ?></span>
+                                    <span class="wls-badge wls-badge-success"><?= $isTr ? 'Önerilen: Sadece Bildir' : 'Recommended: Notify Only' ?></span>
+                                </div>
+                                <p class="wls-setting-desc"><?= $isTr ? 'WLS paketlerinde trafik kotası, CPU, RAM, disk veya port gibi özellikler değiştiğinde günlük kontrolün nasıl davranacağını belirleyin.' : 'Choose how daily cron reacts when upstream WLS packages change traffic quotas, CPU, RAM, disk, or port specs.' ?></p>
+                            </div>
+                            <div class="wls-choice-grid" data-radio-group="catalog_spec_sync_mode">
+                                <label class="wls-choice-card <?= $currentCatalogSpecSyncMode === 'notify' ? 'selected' : '' ?>">
+                                    <input type="radio" name="catalog_spec_sync_mode" value="notify" <?= $currentCatalogSpecSyncMode === 'notify' ? 'checked' : '' ?>>
+                                    <div class="wls-choice-head">
+                                        <span class="wls-choice-title"><i class="fas fa-bell"></i> <?= $isTr ? 'Sadece Bildir' : 'Notify Only' ?></span>
+                                        <span class="wls-choice-radio-dot"></span>
+                                    </div>
+                                    <div class="wls-choice-desc"><?= $isTr ? 'Değişiklik algılanınca bildirim gönderir ve Ürün & Lokasyon ekranında fark rozeti açar; özel metninize dokunmaz.' : 'Sends an alert and flags changed products in Products & Locations without overwriting your custom copy.' ?></div>
+                                    <span class="wls-choice-tag wls-badge-success"><?= $isTr ? 'Önerilen / Güvenli' : 'Recommended' ?></span>
+                                </label>
+
+                                <label class="wls-choice-card <?= $currentCatalogSpecSyncMode === 'marker' ? 'selected' : '' ?>">
+                                    <input type="radio" name="catalog_spec_sync_mode" value="marker" <?= $currentCatalogSpecSyncMode === 'marker' ? 'checked' : '' ?>>
+                                    <div class="wls-choice-head">
+                                        <span class="wls-choice-title"><i class="fas fa-shield-alt"></i> <?= $isTr ? 'Yalnız İşaretli Bloğu Güncelle' : 'Auto-Update Marker Block' ?></span>
+                                        <span class="wls-choice-radio-dot"></span>
+                                    </div>
+                                    <div class="wls-choice-desc"><?= $isTr ? 'Yalnız &lt;!-- wls:specs --&gt; etiketleri arasındaki donanım bloğunu yeniler; işaret olmayan ürünlerde sadece bildirir.' : 'Auto-updates only text inside &lt;!-- wls:specs --&gt; markers; unmarked products remain notify-only.' ?></div>
+                                    <span class="wls-choice-tag wls-badge-info"><?= $isTr ? 'Korumalı Otomasyon' : 'Safe Autopilot' ?></span>
+                                </label>
+
+                                <label class="wls-choice-card <?= $currentCatalogSpecSyncMode === 'disabled' ? 'selected' : '' ?>">
+                                    <input type="radio" name="catalog_spec_sync_mode" value="disabled" <?= $currentCatalogSpecSyncMode === 'disabled' ? 'checked' : '' ?>>
+                                    <div class="wls-choice-head">
+                                        <span class="wls-choice-title"><i class="fas fa-pause-circle"></i> <?= $isTr ? 'Kapalı' : 'Disabled' ?></span>
+                                        <span class="wls-choice-radio-dot"></span>
+                                    </div>
+                                    <div class="wls-choice-desc"><?= $isTr ? 'Günlük donanım/açıklama değişiklik kontrolünü devre dışı bırakır.' : 'Disables daily upstream spec and description checks.' ?></div>
+                                    <span class="wls-choice-tag wls-badge-neutral"><?= $isTr ? 'Manuel' : 'Manual' ?></span>
+                                </label>
                             </div>
                         </div>
                     </section>

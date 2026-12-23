@@ -25,6 +25,7 @@ class WlsNotifier {
                 'cancel_request' => true,
                 'renewal_risk' => true,
                 'fx_drift' => true,
+                'catalog_spec_change' => true,
                 'auto_renew' => true,
                 'ticket_reply' => true,
                 'module_update' => true,
@@ -61,7 +62,9 @@ class WlsNotifier {
             $cfg['custom_webhook_url'] = trim((string) ($decoded['custom_webhook_url'] ?? ''));
             if (isset($decoded['events']) && is_array($decoded['events'])) {
                 foreach ($cfg['events'] as $ek => $def) {
-                    $cfg['events'][$ek] = !empty($decoded['events'][$ek]);
+                    if (array_key_exists($ek, $decoded['events'])) {
+                        $cfg['events'][$ek] = !empty($decoded['events'][$ek]);
+                    }
                 }
             }
         } catch (Throwable $e) {

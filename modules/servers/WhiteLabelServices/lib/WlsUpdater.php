@@ -341,10 +341,18 @@ class WlsUpdater {
             $respHeaders = [];
             $ch = curl_init($currentUrl);
             $ua = class_exists('WlsTelemetry') ? WlsTelemetry::getUserAgent() : ('WhiteLabelServices-WHMCS/' . self::getCurrentVersion());
-            $headers = array_merge([
-                'User-Agent: ' . $ua,
-                'Accept: application/vnd.github+json',
-            ], $extraHeaders);
+            $hasCustomAccept = false;
+            foreach ($extraHeaders as $eh) {
+                if (stripos((string) $eh, 'accept:') === 0) {
+                    $hasCustomAccept = true;
+                    break;
+                }
+            }
+            $baseHeaders = ['User-Agent: ' . $ua];
+            if (!$hasCustomAccept) {
+                $baseHeaders[] = 'Accept: application/vnd.github+json';
+            }
+            $headers = array_merge($baseHeaders, $extraHeaders);
 
             curl_setopt_array($ch, [
                 CURLOPT_HTTPGET => true,
@@ -415,7 +423,7 @@ class WlsUpdater {
                     $nextUrl = 'https://' . ($p['host'] ?? '') . $nextUrl;
                 }
                 $currentUrl = $nextUrl;
-                // Do not forward GitHub API Accept header to S3/object storage redirects
+                // Do not forward GitHub API Accept / auth / ETag headers to S3/object storage redirects
                 $extraHeaders = ['Accept: application/octet-stream'];
                 continue;
             }
@@ -1518,8 +1526,15 @@ class WlsUpdater {
                 self::flushCaches($root);
             }
 
+            // Files and manifest state are now committed; never roll back files on post-commit audit/notifier errors.
+            $writesStarted = false;
+
             // Success! Prune backups beyond retention limit
-            self::pruneOldBackups($root, self::MAX_BACKUPS_RETAINED);
+            try {
+                self::pruneOldBackups($root, self::MAX_BACKUPS_RETAINED);
+            } catch (Throwable $pruneErr) {
+                // Non-fatal post-commit housekeeping
+            }
 
             $resultObj = [
                 'ok' => true,
@@ -1535,12 +1550,16 @@ class WlsUpdater {
             ];
 
             if ($recordPersistence) {
-                self::setSetting(self::SETTING_LAST_RESULT, json_encode($resultObj, JSON_UNESCAPED_UNICODE));
-                if (class_exists('WlsAuditLog')) {
-                    WlsAuditLog::record(0, 'module_update', 'ok', $resultObj['message']);
-                }
-                if (class_exists('WlsNotifier')) {
-                    WlsNotifier::notify('module_update', 'WLS Module Updated to v' . $manifest['version'], $resultObj['message'], 'success', ['from' => $currentVer, 'to' => $manifest['version'], 'backup_id' => $backupMeta['backup_id']], 10);
+                try {
+                    self::setSetting(self::SETTING_LAST_RESULT, json_encode($resultObj, JSON_UNESCAPED_UNICODE));
+                    if (class_exists('WlsAuditLog')) {
+                        WlsAuditLog::record(0, 'module_update', 'ok', $resultObj['message']);
+                    }
+                    if (class_exists('WlsNotifier')) {
+                        WlsNotifier::notify('module_update', 'WLS Module Updated to v' . $manifest['version'], $resultObj['message'], 'success', ['from' => $currentVer, 'to' => $manifest['version'], 'backup_id' => $backupMeta['backup_id']], 10);
+                    }
+                } catch (Throwable $postErr) {
+                    // Non-fatal post-commit logging/notification failure
                 }
             }
 

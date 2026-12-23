@@ -100,25 +100,7 @@ add_hook('InvoicePaid', 1, function ($vars) {
             $seenServices[$serviceId] = true;
 
             $orderId = (int) ($upgrade->orderid ?? 0);
-            $alreadyQueued = Capsule::table('mod_wls_upgrade_tasks')
-                ->where('service_id', $serviceId)
-                ->where(function ($q) use ($orderId) {
-                    if ($orderId > 0) {
-                        $q->where('order_id', $orderId);
-                    } else {
-                        $q->where('created_at', '>=', date('Y-m-d H:i:s', time() - 300));
-                    }
-                })
-                ->whereIn('status', ['Pending', 'Processing', 'Completed'])
-                ->exists();
-
-            if ($alreadyQueued) {
-                if (function_exists('WLS_debugLog')) {
-                    WLS_debugLog('InvoicePaid - Skipped duplicate upgrade task (already in mod_wls_upgrade_tasks) for service #' . $serviceId);
-                }
-                continue;
-            }
-
+            // Delegate deduplication (upgrade_id + order_id + unnumbered merge) directly to addUpgradeTask
             WLSTokenManager::addUpgradeTask($serviceId, $orderId, 'upgrade', [
                 'invoice_id' => $invoiceId,
                 'upgrade_id' => $upgradeId,
@@ -128,7 +110,7 @@ add_hook('InvoicePaid', 1, function ($vars) {
                 'userid' => (int) $hosting->userid,
             ]);
             if (function_exists('WLS_debugLog')) {
-                WLS_debugLog('InvoicePaid - Queued canonical upgrade task for invoice #' . $invoiceId . ', service #' . $serviceId);
+                WLS_debugLog('InvoicePaid - Processed canonical upgrade task for invoice #' . $invoiceId . ', service #' . $serviceId . ', upgrade #' . $upgradeId);
             }
         }
 
@@ -235,6 +217,9 @@ add_hook('DailyCronJob', 1, function ($vars) {
         }
         if (function_exists('WhiteLabelServices_RunFxDriftGuard')) {
             WhiteLabelServices_RunFxDriftGuard();
+        }
+        if (function_exists('WhiteLabelServices_RunCatalogSpecSync')) {
+            WhiteLabelServices_RunCatalogSpecSync();
         }
         if (function_exists('WLS_debugLog')) {
             WLS_debugLog('Debug - Daily cron job completed');

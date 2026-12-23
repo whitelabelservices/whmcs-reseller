@@ -82,6 +82,10 @@ $t = [
     'below_cost' => $lang === 'tr' ? 'Zararda' : 'Below Cost',
     'low_margin' => $lang === 'tr' ? 'Düşük Marj' : 'Low Margin',
     'margin_warn_banner' => $lang === 'tr' ? 'adet kurulu ürününüz güncel WLS maliyetinin altında (zararda) satılıyor! "Marj Uygula" ile kâr marjınızı koruyabilirsiniz.' : 'installed product(s) are currently priced below live WLS cost! Use "Apply Margin" to protect your profit margin.',
+    'spec_changed_badge' => $lang === 'tr' ? 'Özellik Değişti' : 'Spec Changed',
+    'spec_changed_banner' => $lang === 'tr' ? 'adet kurulu ürünün WLS tarafındaki donanım/trafik veya açıklaması değişmiş! "Özellik Değişti" rozetine tıklayarak farkları inceleyin.' : 'installed product(s) have updated hardware/traffic or description upstream! Click "Spec Changed" to inspect and apply.',
+    'desc_updated_ok' => $lang === 'tr' ? 'Ürün açıklaması güncellendi.' : 'Product description updated.',
+    'desc_acked_ok' => $lang === 'tr' ? 'Bu değişiklik yoksayıldı.' : 'Change acknowledged.',
 ];
 
 $extraStyles = '
@@ -443,6 +447,12 @@ $extraStyles = '
         </div>
 
         <div class="tab-content active" id="contentMatched">
+            <div id="specDiffBanner" class="wls-alert wls-alert-warning" style="display:none;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+                <div style="display:flex;align-items:center;gap:10px;">
+                    <i class="fas fa-exchange-alt"></i>
+                    <span id="specDiffBannerText"></span>
+                </div>
+            </div>
             <div id="marginGuardBanner" class="wls-alert wls-alert-error" style="display:none;justify-content:space-between;flex-wrap:wrap;gap:10px;">
                 <div style="display:flex;align-items:center;gap:10px;">
                     <i class="fas fa-shield-alt"></i>
@@ -752,8 +762,14 @@ function renderLocPill(code, label, flag) {
 function renderSpecTags(specs) {
     if (!specs || typeof specs !== 'object') return '';
     var parts = [];
-    ['cpu', 'ram', 'disk', 'port'].forEach(function(k) {
-        if (specs[k]) parts.push('<span class="spec-tag">' + wlsEsc(specs[k]) + '</span>');
+    ['cpu', 'ram', 'disk', 'bandwidth', 'port', 'ip', 'snapshot', 'backup'].forEach(function(k) {
+        if (specs[k]) {
+            var val = String(specs[k]);
+            if (k === 'bandwidth') {
+                val = (uiLang === 'tr' ? 'Trafik: ' : 'Traffic: ') + val;
+            }
+            parts.push('<span class="spec-tag">' + wlsEsc(val) + '</span>');
+        }
     });
     return parts.length ? ('<div class="spec-tags">' + parts.join('') + '</div>') : '';
 }
@@ -782,11 +798,13 @@ function renderMatched() {
     $("#matchedCount").text(list.length);
     if (list.length === 0) {
         $("#marginGuardBanner").hide();
+        $("#specDiffBanner").hide();
         $("#matchedTable tbody").html('<tr><td colspan="8" class="empty-state"><i class="fas fa-box-open"></i><p>' + wlsEsc(lang.no_products) + '</p></td></tr>');
         return;
     }
     var html = '';
     var belowCostCount = 0;
+    var specChangedCount = 0;
     var fxRate = (state.usdToDefaultRate && state.usdToDefaultRate > 0) ? state.usdToDefaultRate : 1.0;
     var defCurr = state.defaultCurrencyCode || 'USD';
     list.forEach(function(p) {
@@ -810,7 +828,14 @@ function renderMatched() {
         html += '<td><div class="product-name">' + wlsEsc(p.whmcs_name) + (p.whmcs_hidden ? ' <small style="color:var(--wls-amber);">(' + (<?= $lang === 'tr' ? "'Gizli'" : "'Hidden'" ?>) + ')</small>' : '') + '</div><div class="product-sub">WHMCS #' + wlsEsc(p.whmcs_id) + '</div></td>';
         html += '<td>' + renderLocPill(p.location_code, p.wls_location, p.location_flag) + '</td>';
         html += '<td><span class="grp-badge">' + wlsEsc(p.whmcs_group_name || '-') + '</span></td>';
-        html += '<td><div>' + wlsEsc(p.wls_name) + ' <small style="color:var(--wls-text-muted);">(#' + wlsEsc(p.wls_id) + ')</small></div>' + renderSpecTags(p.specs) + '</td>';
+        var specChangeBtn = '';
+        if (p.description_changed) {
+            specChangedCount++;
+            var diffCount = Array.isArray(p.spec_diff) ? p.spec_diff.length : 0;
+            var diffHint = diffCount > 0 ? (' (' + diffCount + ')') : '';
+            specChangeBtn = ' <button type="button" class="wls-badge wls-badge-warning js-spec-diff" data-whmcs-id="' + wlsEsc(p.whmcs_id) + '" style="cursor:pointer;border:1px solid rgba(217,119,6,0.45);background:rgba(245,158,11,0.14);font-size:0.7rem;padding:2px 7px;vertical-align:middle;"><i class="fas fa-exchange-alt"></i> ' + wlsEsc(lang.spec_changed_badge) + diffHint + '</button>';
+        }
+        html += '<td><div>' + wlsEsc(p.wls_name) + ' <small style="color:var(--wls-text-muted);">(#' + wlsEsc(p.wls_id) + ')</small>' + specChangeBtn + '</div>' + renderSpecTags(p.specs) + '</td>';
         var costSub = (defCurr !== 'USD' && costDef > 0) ? ('<div style="font-size:0.72rem;color:var(--wls-text-muted);">&asymp; ' + costDef.toFixed(2) + ' ' + wlsEsc(defCurr) + '</div>') : '';
         html += '<td class="wls-tabular"><strong style="color:var(--wls-emerald);">' + costUsd.toFixed(2) + '</strong> <small>' + wlsEsc(p.wls_currency) + wlsEsc(cyc) + '</small>' + costSub + '</td>';
         html += '<td class="wls-tabular">' + curr.toFixed(2) + ' <small style="color:var(--wls-text-muted);">' + wlsEsc(defCurr) + wlsEsc(cyc) + '</small><div style="margin-top:4px;">' + marginBadge + '</div></td>';
@@ -824,12 +849,21 @@ function renderMatched() {
     } else {
         $("#marginGuardBanner").hide();
     }
+    if (specChangedCount > 0) {
+        $("#specDiffBannerText").html('<strong>' + specChangedCount + '</strong> ' + wlsEsc(lang.spec_changed_banner));
+        $("#specDiffBanner").css("display", "flex");
+    } else {
+        $("#specDiffBanner").hide();
+    }
     $("#matchedTable tbody").html(html);
     $("#matchedTable tbody").off("click", ".js-sync-opt").on("click", ".js-sync-opt", function() {
         syncConfigOptions($(this).attr("data-whmcs-id"), $(this).attr("data-wls-id"), this);
     });
     $("#matchedTable tbody").off("click", ".js-prod-policy").on("click", ".js-prod-policy", function() {
         openProductPolicyModal($(this).attr("data-whmcs-id"), $(this).attr("data-name"));
+    });
+    $("#matchedTable tbody").off("click", ".js-spec-diff").on("click", ".js-spec-diff", function() {
+        openSpecDiffModal($(this).attr("data-whmcs-id"));
     });
 }
 
@@ -1134,6 +1168,113 @@ function syncConfigOptions(whmcsId, wlsId, btn) {
         showToast(lang.save_error, "error");
     });
 }
+
+var activeSpecDiffItem = null;
+function stripHtmlPreview(raw) {
+    var div = document.createElement("div");
+    div.innerHTML = String(raw || "").replace(/<!--[\s\S]*?-->/g, "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(?:li|p|div|tr)>/gi, "\n");
+    return (div.textContent || div.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
+}
+function openSpecDiffModal(whmcsId) {
+    var item = state.matched.find(function(x) { return String(x.whmcs_id) === String(whmcsId); });
+    if (!item) return;
+    activeSpecDiffItem = item;
+    $("#specDiffModalTitle").text((<?= $lang === 'tr' ? "'Özellik & Açıklama Farkı — '" : "'Spec & Description Diff — '" ?>) + item.whmcs_name);
+    var rows = '';
+    var diffs = Array.isArray(item.spec_diff) ? item.spec_diff : [];
+    if (diffs.length > 0) {
+        diffs.forEach(function(df) {
+            var lbl = uiLang === 'tr' ? (df.label_tr || df.label_en || df.key) : (df.label_en || df.key);
+            rows += '<tr><td style="font-weight:600;padding:8px 10px;border-bottom:1px solid var(--wls-border);">' + wlsEsc(lbl) + '</td>';
+            rows += '<td style="padding:8px 10px;border-bottom:1px solid var(--wls-border);color:var(--wls-rose);">' + wlsEsc(df.old || '—') + '</td>';
+            rows += '<td style="padding:8px 10px;border-bottom:1px solid var(--wls-border);color:var(--wls-emerald);font-weight:600;">' + wlsEsc(df.new || '—') + '</td></tr>';
+        });
+        $("#specDiffTableWrap").show();
+        $("#specDiffTable tbody").html(rows);
+        $("#specDiffTextOnlyNote").hide();
+    } else {
+        $("#specDiffTableWrap").hide();
+        $("#specDiffTextOnlyNote").show();
+    }
+    $("#specDiffLocalText").text(stripHtmlPreview(item.local_description));
+    $("#specDiffApiText").text(stripHtmlPreview(item.wls_description));
+    if (item.description_has_marker) {
+        $("#btnSpecSyncMarker").show();
+        $("#specMarkerInfo").show();
+    } else {
+        $("#btnSpecSyncMarker").hide();
+        $("#specMarkerInfo").hide();
+    }
+    $("#specDiffModal").addClass("open");
+}
+function closeSpecDiffModal() {
+    $("#specDiffModal").removeClass("open");
+    activeSpecDiffItem = null;
+}
+function applySpecDescriptionSync(mode) {
+    if (!activeSpecDiffItem) return;
+    if (mode === 'replace' && !activeSpecDiffItem.description_has_marker) {
+        var msg = <?= $lang === 'tr'
+            ? "'Bu ürün açıklamasında korumalı blok işareti yok. Mevcut açıklamanız yedeklenerek API\\'den gelen açıklamayla değiştirilecek. Devam edilsin mi?'"
+            : "'No protected marker block found. Your current description will be backed up and replaced with the live API description. Continue?'" ?>;
+        if (!confirm(msg)) return;
+    }
+    var item = activeSpecDiffItem;
+    $("#btnSpecSyncMarker, #btnSpecSyncReplace, #btnSpecAck").prop("disabled", true);
+    $.post("ajax/pricing.php", {
+        action: "sync_description",
+        whmcs_id: item.whmcs_id,
+        wls_id: item.wls_id,
+        mode: mode
+    }, function(d) {
+        $("#btnSpecSyncMarker, #btnSpecSyncReplace, #btnSpecAck").prop("disabled", false);
+        if (d && d.status === "success") {
+            item.local_description = d.description || item.local_description;
+            item.description_changed = false;
+            item.has_spec_diff = false;
+            item.spec_diff = [];
+            item.description_has_marker = true;
+            if (d.specs) item.specs = d.specs;
+            closeSpecDiffModal();
+            renderMatched();
+            showToast(d.message || lang.desc_updated_ok, "success");
+        } else {
+            showToast((d && d.message) || lang.save_error, "error");
+        }
+    }, "json").fail(function() {
+        $("#btnSpecSyncMarker, #btnSpecSyncReplace, #btnSpecAck").prop("disabled", false);
+        showToast(lang.save_error, "error");
+    });
+}
+function ackSpecDescriptionDiff() {
+    if (!activeSpecDiffItem) return;
+    var item = activeSpecDiffItem;
+    $("#btnSpecSyncMarker, #btnSpecSyncReplace, #btnSpecAck").prop("disabled", true);
+    $.post("ajax/pricing.php", {
+        action: "ack_description",
+        whmcs_id: item.whmcs_id,
+        api_hash: item.api_hash
+    }, function(d) {
+        $("#btnSpecSyncMarker, #btnSpecSyncReplace, #btnSpecAck").prop("disabled", false);
+        if (d && d.status === "success") {
+            item.description_changed = false;
+            closeSpecDiffModal();
+            renderMatched();
+            showToast(d.message || lang.desc_acked_ok, "success");
+        } else {
+            showToast((d && d.message) || lang.save_error, "error");
+        }
+    }, "json").fail(function() {
+        $("#btnSpecSyncMarker, #btnSpecSyncReplace, #btnSpecAck").prop("disabled", false);
+        showToast(lang.save_error, "error");
+    });
+}
+$(document).on("keydown", function(e) {
+    if (e.key === "Escape") {
+        if ($("#specDiffModal").hasClass("open")) closeSpecDiffModal();
+        if ($("#policyModal").hasClass("open")) closeProductPolicyModal();
+    }
+});
 </script>
 
 <!-- Per-Product Client Feature Policy Modal -->
@@ -1185,6 +1326,57 @@ function syncConfigOptions(whmcsId, wlsId, btn) {
         <div class="wls-modal-foot">
             <button type="button" class="wls-btn wls-btn-secondary" onclick="closeProductPolicyModal()"><?= $lang === 'tr' ? 'İptal' : 'Cancel' ?></button>
             <button type="button" class="wls-btn wls-btn-primary" onclick="saveProductPolicy()"><i class="fas fa-check"></i> <?= $lang === 'tr' ? 'Kaydet' : 'Save' ?></button>
+        </div>
+    </div>
+</div>
+
+<!-- Spec & Description Diff Modal -->
+<div class="wls-modal-backdrop" id="specDiffModal" role="dialog" aria-modal="true" aria-labelledby="specDiffModalTitle" onclick="if(event.target===this) closeSpecDiffModal();">
+    <div class="wls-modal-panel" style="max-width:720px;">
+        <div class="wls-modal-head">
+            <h3><i class="fas fa-exchange-alt" style="color:var(--wls-amber);"></i> <span id="specDiffModalTitle"><?= $lang === 'tr' ? 'Özellik & Açıklama Farkı' : 'Spec & Description Diff' ?></span></h3>
+            <button type="button" class="wls-modal-close" aria-label="<?= $lang === 'tr' ? 'Kapat' : 'Close' ?>" onclick="closeSpecDiffModal()"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="wls-modal-body">
+            <div id="specMarkerInfo" style="display:none;padding:10px 12px;border-radius:10px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3);font-size:0.8rem;color:var(--wls-text);margin-bottom:12px;">
+                <i class="fas fa-shield-alt" style="color:var(--wls-emerald);"></i>
+                <?= $lang === 'tr'
+                    ? 'Bu üründe korumalı <code>&lt;!-- wls:specs --&gt;</code> bloğu bulundu. Yalnız özellik bloğunu güncelleyerek kendi özel metninizi koruyabilirsiniz.'
+                    : 'Protected <code>&lt;!-- wls:specs --&gt;</code> markers detected. You can update only the specs block while preserving your custom marketing copy.' ?>
+            </div>
+            <div id="specDiffTableWrap" style="margin-bottom:14px;">
+                <table style="width:100%;border-collapse:collapse;font-size:0.83rem;border:1px solid var(--wls-border);border-radius:10px;overflow:hidden;" id="specDiffTable">
+                    <thead>
+                        <tr style="background:var(--wls-surface-2);text-align:left;">
+                            <th style="padding:8px 10px;border-bottom:1px solid var(--wls-border);"><?= $lang === 'tr' ? 'Özellik' : 'Attribute' ?></th>
+                            <th style="padding:8px 10px;border-bottom:1px solid var(--wls-border);"><?= $lang === 'tr' ? 'Mevcut (WHMCS)' : 'Current (WHMCS)' ?></th>
+                            <th style="padding:8px 10px;border-bottom:1px solid var(--wls-border);"><?= $lang === 'tr' ? 'Yeni (WLS API)' : 'Live (WLS API)' ?></th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+            <div id="specDiffTextOnlyNote" style="display:none;padding:10px 12px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-size:0.8rem;color:var(--wls-text-secondary);margin-bottom:14px;">
+                <?= $lang === 'tr' ? 'Ayrıştırılabilir donanım değeri değişmemiş görünüyor ancak açıklama metni güncellenmiş.' : 'Structured hardware specs look unchanged, but the upstream description text changed.' ?>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                <div>
+                    <div style="font-size:0.74rem;font-weight:600;color:var(--wls-text-muted);margin-bottom:5px;"><?= $lang === 'tr' ? 'Mevcut WHMCS Açıklaması' : 'Current WHMCS Description' ?></div>
+                    <pre id="specDiffLocalText" style="margin:0;padding:10px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-family:inherit;font-size:0.76rem;white-space:pre-wrap;max-height:190px;overflow:auto;color:var(--wls-text-secondary);"></pre>
+                </div>
+                <div>
+                    <div style="font-size:0.74rem;font-weight:600;color:var(--wls-text-muted);margin-bottom:5px;"><?= $lang === 'tr' ? 'Güncel WLS API Açıklaması' : 'Live WLS API Description' ?></div>
+                    <pre id="specDiffApiText" style="margin:0;padding:10px;border-radius:10px;background:var(--wls-surface-2);border:1px solid var(--wls-border);font-family:inherit;font-size:0.76rem;white-space:pre-wrap;max-height:190px;overflow:auto;color:var(--wls-text);"></pre>
+                </div>
+            </div>
+        </div>
+        <div class="wls-modal-foot" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <button type="button" class="wls-btn wls-btn-secondary" id="btnSpecAck" onclick="ackSpecDescriptionDiff()"><i class="fas fa-eye-slash"></i> <?= $lang === 'tr' ? 'Değişikliği Yoksay' : 'Ignore Change' ?></button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="wls-btn wls-btn-secondary" onclick="closeSpecDiffModal()"><?= $lang === 'tr' ? 'Kapat' : 'Close' ?></button>
+                <button type="button" class="wls-btn wls-btn-success" id="btnSpecSyncMarker" onclick="applySpecDescriptionSync('marker')"><i class="fas fa-shield-alt"></i> <?= $lang === 'tr' ? 'Yalnız Özellik Bloğunu Güncelle' : 'Update Specs Block Only' ?></button>
+                <button type="button" class="wls-btn wls-btn-primary" id="btnSpecSyncReplace" onclick="applySpecDescriptionSync('replace')"><i class="fas fa-sync-alt"></i> <?= $lang === 'tr' ? 'API Açıklamasını Birebir Al' : 'Replace with API Description' ?></button>
+            </div>
         </div>
     </div>
 </div>

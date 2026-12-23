@@ -139,14 +139,16 @@ function WhiteLabelServices_MetaData()
 function WhiteLabelServices_TestConnection(array $params)
 {
     try {
-        if (empty($params['serverusername']) || empty($params['serverpassword'])) {
+        $username = isset($params['serverusername']) ? trim((string) $params['serverusername']) : '';
+        $password = isset($params['serverpassword']) ? (string) $params['serverpassword'] : '';
+        if ($username === '' || $password === '') {
             return [
                 'success' => false,
                 'error' => 'API username and password are required',
             ];
         }
 
-        if (empty($params['serverhostname'])) {
+        if (!isset($params['serverhostname']) || trim((string) $params['serverhostname']) === '') {
             return [
                 'success' => false,
                 'error' => 'Server hostname is required',
@@ -164,8 +166,16 @@ function WhiteLabelServices_TestConnection(array $params)
         }
 
         if (!empty($params['serverid'])) {
-            WLSTokenManager::clearToken((int) $params['serverid']);
-            WLSTokenManager::loginWithPassword($params, $apiBaseUrl);
+            $serverId = (int) $params['serverid'];
+            WLSTokenManager::clearToken($serverId);
+            if (!empty($result['token']) && !empty($result['refresh'])) {
+                WLSTokenManager::updateTokens($serverId, $result['token'], $result['refresh']);
+            } elseif (!WLSTokenManager::loginWithPassword($params, $apiBaseUrl)) {
+                return [
+                    'success' => false,
+                    'error' => 'Invalid API login response',
+                ];
+            }
         }
 
         return [
@@ -225,8 +235,12 @@ function WhiteLabelServices_AdminSingleSignOn(array $params) {
  
 function WhiteLabelServices_getApiBaseUrl($params = null) {
      
-    if ($params && !empty($params['serverhostname'])) {
-        return 'https://' . $params['serverhostname'];
+    if (is_array($params) && !empty($params['serverhostname'])) {
+        $h = trim((string) $params['serverhostname']);
+        if ($h !== '') {
+            $h = preg_replace('#^https?://#i', '', $h);
+            return 'https://' . rtrim($h, '/');
+        }
     }
     
      
@@ -238,7 +252,11 @@ function WhiteLabelServices_getApiBaseUrl($params = null) {
             ->first();
         
         if ($server && !empty($server->hostname)) {
-            return 'https://' . $server->hostname;
+            $h = trim((string) $server->hostname);
+            if ($h !== '') {
+                $h = preg_replace('#^https?://#i', '', $h);
+                return 'https://' . rtrim($h, '/');
+            }
         }
     } catch (Throwable $e) {
         WLS_debugLog("getApiBaseUrl Error: " . $e->getMessage());
@@ -5611,14 +5629,7 @@ function WhiteLabelServices_TerminateAccount(array $params) {
             }
         }
 
-        if ($vpsDetails->wls_vm_id) {
-            $delUrl = $apiBaseUrl . "/api/service/" . rawurlencode((string) $vpsDetails->wls_service_id) . "/vms/" . rawurlencode((string) $vpsDetails->wls_vm_id);
-            $delRes = WhiteLabelServices_ApiCall($delUrl, $token, 'DELETE', null, 'terminate_vm');
-            if (!$delRes['ok'] && (int) ($delRes['http_code'] ?? 0) !== 404) {
-                WLS_debugLog("Terminate - VM deletion returned HTTP " . (int) ($delRes['http_code'] ?? 0));
-            }
-        }
-
+        // Cancel the service FIRST before deleting the VM so a failed /cancel never leaves a destroyed VM billing upstream.
         $cancelUrl = $apiBaseUrl . "/api/service/" . rawurlencode((string) $vpsDetails->wls_service_id) . "/cancel";
         $payload = [
             'immediate' => true,
@@ -5644,12 +5655,43 @@ function WhiteLabelServices_TerminateAccount(array $params) {
             !empty($resBody['error'])
             || (isset($resBody['success']) && $resBody['success'] === false)
         );
-        if (($httpCode !== 200 && $httpCode !== 404) || ($httpCode === 200 && $hasBodyErr)) {
-            $errText = (string) ($res['api_error'] ?: ('API Error: HTTP ' . $httpCode));
-            $errLower = strtolower($errText);
-            $alreadyGone = (strpos($errLower, 'already cancel') !== false || strpos($errLower, 'already terminat') !== false || strpos($errLower, 'not found') !== false);
-            if (!$alreadyGone) {
+        $rawBodyLower = strtolower((string) ($res['raw'] ?? ''));
+        $errText = (string) ($res['api_error'] ?: ('API Error: HTTP ' . $httpCode));
+        $errLower = strtolower($errText);
+        $isNonServiceNotFound = (
+            strpos($errLower, 'user not found') !== false
+            || strpos($errLower, 'endpoint not found') !== false
+            || strpos($errLower, 'route not found') !== false
+            || strpos($errLower, 'method not found') !== false
+            || strpos($errLower, 'token not found') !== false
+            || strpos($errLower, 'page not found') !== false
+            || strpos($errLower, 'api not found') !== false
+            || strpos($rawBodyLower, '<html') !== false
+        );
+        $serviceAlreadyGone = !$isNonServiceNotFound && (
+            strpos($errLower, 'already cancel') !== false
+            || strpos($errLower, 'already terminat') !== false
+            || strpos($errLower, 'service not found') !== false
+            || strpos($errLower, 'account not found') !== false
+            || strpos($errLower, 'service is cancel') !== false
+            || strpos($errLower, 'service is terminat') !== false
+            || strpos($errLower, 'no such service') !== false
+            || ($httpCode === 404)
+        );
+
+        if ($httpCode !== 200 || $hasBodyErr) {
+            if (!$serviceAlreadyGone) {
                 throw new Exception($errText);
+            }
+            WLS_debugLog("Terminate - Upstream confirmed WLS #" . $vpsDetails->wls_service_id . " already terminated/cancelled (" . $errText . ")");
+        }
+
+        // Only delete VM after /cancel succeeded (or service confirmed already cancelled/terminated)
+        if ($vpsDetails->wls_vm_id && !$serviceAlreadyGone) {
+            $delUrl = $apiBaseUrl . "/api/service/" . rawurlencode((string) $vpsDetails->wls_service_id) . "/vms/" . rawurlencode((string) $vpsDetails->wls_vm_id);
+            $delRes = WhiteLabelServices_ApiCall($delUrl, $token, 'DELETE', null, 'terminate_vm');
+            if (!$delRes['ok'] && (int) ($delRes['http_code'] ?? 0) !== 404) {
+                WLS_debugLog("Terminate - Post-cancel VM deletion returned HTTP " . (int) ($delRes['http_code'] ?? 0));
             }
         }
 
@@ -5703,11 +5745,39 @@ function WhiteLabelServices_ChangePackage(array $params) {
             return 'WLS service not found for this service';
         }
 
-        $orderId = (int) ($params['orderid'] ?? 0);
+        $hosting = Capsule::table('tblhosting')->where('id', $serviceId)->first();
         $newPid = (int) ($params['pid'] ?? $params['packageid'] ?? 0);
         if (!$newPid) {
-            $hosting = Capsule::table('tblhosting')->where('id', $serviceId)->first();
             $newPid = $hosting ? (int) $hosting->packageid : 0;
+        }
+
+        // WHMCS may pass the initial hosting order ID (or 0) instead of tblupgrades.orderid.
+        // Normalize against tblhosting.orderid and resolve the canonical upgrade order/id when available.
+        $orderId = (int) ($params['orderid'] ?? 0);
+        $upgradeId = 0;
+        if ($hosting && $orderId > 0 && (int) ($hosting->orderid ?? 0) === $orderId) {
+            $orderId = 0;
+        }
+        try {
+            $recentUpgrade = Capsule::table('tblupgrades')
+                ->where('relid', $serviceId)
+                ->orderBy('id', 'desc')
+                ->first();
+            if ($recentUpgrade) {
+                $ruOrderId = (int) ($recentUpgrade->orderid ?? 0);
+                $ruDate = strtotime((string) ($recentUpgrade->date ?? ''));
+                $isRecent = ($ruDate === false || $ruDate >= (time() - 86400));
+                if ($orderId === 0 && $isRecent) {
+                    $upgradeId = (int) ($recentUpgrade->id ?? 0);
+                    if ($ruOrderId > 0) {
+                        $orderId = $ruOrderId;
+                    }
+                } elseif ($orderId > 0 && $ruOrderId === $orderId) {
+                    $upgradeId = (int) ($recentUpgrade->id ?? 0);
+                }
+            }
+        } catch (Throwable $ue) {
+            WLS_debugLog("ChangePackage - tblupgrades lookup warning: " . $ue->getMessage());
         }
 
         $data = array(
@@ -5715,32 +5785,22 @@ function WhiteLabelServices_ChangePackage(array $params) {
             'package_id' => $newPid,
             'billingcycle' => $params['billingcycle'] ?? '',
         );
+        if ($upgradeId > 0) {
+            $data['upgrade_id'] = $upgradeId;
+        }
         for ($i = 1; $i <= 24; $i++) {
             $f = WhiteLabelServices_ConfigOptionFieldName($i);
             $data[$f] = $params[$f] ?? '';
         }
 
-        // Deduplicate: avoid queuing duplicate upgrade tasks for the same service & order (Pending, Processing, or Completed)
-        $dupQ = Capsule::table('mod_wls_upgrade_tasks')
-            ->where('service_id', $serviceId)
-            ->whereIn('status', ['Pending', 'Processing', 'Completed']);
-        if ($orderId > 0) {
-            $dupQ->where('order_id', $orderId);
-        } else {
-            $dupQ->where('created_at', '>=', date('Y-m-d H:i:s', time() - 300));
-        }
-        if ($dupQ->exists()) {
-            WLS_debugLog("ChangePackage - Skipped duplicate upgrade task for service " . $serviceId . ", order " . $orderId);
-            return 'success';
-        }
-
+        // Delegate canonical deduplication (by upgrade_id / order_id / unnumbered merge) to addUpgradeTask
         $added = WLSTokenManager::addUpgradeTask($serviceId, $orderId, 'upgrade', $data);
         if (!$added) {
             WLS_debugLog("ChangePackage - Failed to add upgrade task for service " . $serviceId);
             return 'Failed to create upgrade task';
         }
 
-        WLS_debugLog("ChangePackage - Upgrade task created for service " . $serviceId . ", order " . $orderId . ", package " . $newPid);
+        WLS_debugLog("ChangePackage - Upgrade task processed for service " . $serviceId . ", order " . $orderId . ", upgrade " . $upgradeId . ", package " . $newPid);
         return 'success';
     } catch (Throwable $e) {
         WLS_debugLog("ChangePackage Error: " . $e->getMessage());
@@ -6243,55 +6303,96 @@ function WhiteLabelServices_CreateConfigurableOptions($productId, $formConfig) {
         $existingLinks = Capsule::table('tblproductconfiglinks')
             ->where('pid', $productId)
             ->get();
-            
-        foreach ($existingLinks as $link) {
-             
-            $options = Capsule::table('tblproductconfigoptions')
-                ->where('gid', $link->gid)
-                ->get();
-                
-            foreach ($options as $option) {
-                 
-                Capsule::table('tblproductconfigoptionssub')
-                    ->where('configid', $option->id)
-                    ->delete();
-                    
-                 
-                Capsule::table('tblpricing')
-                    ->where('type', 'configoptions')
-                    ->whereIn('relid', function($query) use ($option) {
-                        $query->select('id')
-                              ->from('tblproductconfigoptionssub')
-                              ->where('configid', $option->id);
-                    })
-                    ->delete();
-            }
-            
-             
-            Capsule::table('tblproductconfigoptions')
-                ->where('gid', $link->gid)
-                ->delete();
-        }
-        
-         
+
+        // Unlink ONLY this product first so shared groups linked to other products are NEVER wiped.
         Capsule::table('tblproductconfiglinks')
             ->where('pid', $productId)
             ->delete();
-            
-         
+
         foreach ($existingLinks as $link) {
             $otherLinks = Capsule::table('tblproductconfiglinks')
                 ->where('gid', $link->gid)
                 ->count();
-                
-            if ($otherLinks == 0) {
-                Capsule::table('tblproductconfiggroups')
-                    ->where('id', $link->gid)
+            if ($otherLinks > 0) {
+                WLS_debugLog("Debug - Preserving shared config group ID " . $link->gid . " (linked to " . $otherLinks . " other product(s))");
+                continue;
+            }
+
+            $optionIds = Capsule::table('tblproductconfigoptions')
+                ->where('gid', $link->gid)
+                ->pluck('id');
+            $optIdArr = is_array($optionIds) ? $optionIds : (method_exists($optionIds, 'all') ? $optionIds->all() : []);
+
+            if (!empty($optIdArr)) {
+                $subIds = Capsule::table('tblproductconfigoptionssub')
+                    ->whereIn('configid', $optIdArr)
+                    ->pluck('id');
+                $subIdArr = is_array($subIds) ? $subIds : (method_exists($subIds, 'all') ? $subIds->all() : []);
+
+                // Delete tblpricing BEFORE tblproductconfigoptionssub so relids are still known (no orphan pricing rows).
+                if (!empty($subIdArr)) {
+                    Capsule::table('tblpricing')
+                        ->where('type', 'configoptions')
+                        ->whereIn('relid', $subIdArr)
+                        ->delete();
+                }
+
+                Capsule::table('tblproductconfigoptionssub')
+                    ->whereIn('configid', $optIdArr)
                     ->delete();
             }
+
+            Capsule::table('tblproductconfigoptions')
+                ->where('gid', $link->gid)
+                ->delete();
+
+            Capsule::table('tblproductconfiggroups')
+                ->where('id', $link->gid)
+                ->delete();
         }
-            
-        WLS_debugLog("Debug - Cleared existing configurable options");
+
+        WLS_debugLog("Debug - Cleared existing unshared configurable options");
+
+        // Precompute margin & currency FX rates once (base prices from API are USD).
+        $marginPct = (float) WhiteLabelServices_getModuleSetting('default_margin', '25');
+        if ($marginPct < 0) {
+            $marginPct = 0.0;
+        }
+        $currencies = Capsule::table('tblcurrencies')->get();
+        $usdRate = 1.0;
+        foreach ($currencies as $c) {
+            if (strtoupper((string) ($c->code ?? '')) === 'USD' && (float) ($c->rate ?? 0) > 0) {
+                $usdRate = (float) $c->rate;
+                break;
+            }
+        }
+        $insertConfigPricing = function ($subId, $usdCost) use ($currencies, $usdRate, $marginPct) {
+            $usdSellPrice = round(max(0.0, (float) $usdCost) * (1.0 + ($marginPct / 100.0)), 2);
+            foreach ($currencies as $currency) {
+                $curRate = (float) ($currency->rate ?? 1.0);
+                if ($curRate <= 0) {
+                    $curRate = 1.0;
+                }
+                $converted = round($usdSellPrice * ($curRate / $usdRate), 2);
+                Capsule::table('tblpricing')->insert([
+                    'type' => 'configoptions',
+                    'currency' => $currency->id,
+                    'relid' => $subId,
+                    'msetupfee' => 0,
+                    'qsetupfee' => 0,
+                    'ssetupfee' => 0,
+                    'asetupfee' => 0,
+                    'bsetupfee' => 0,
+                    'tsetupfee' => 0,
+                    'monthly' => $converted,
+                    'quarterly' => round($converted * 3, 2),
+                    'semiannually' => round($converted * 6, 2),
+                    'annually' => round($converted * 12, 2),
+                    'biennially' => round($converted * 24, 2),
+                    'triennially' => round($converted * 36, 2)
+                ]);
+            }
+        };
         
         $groupOrder = 1;
         
@@ -6355,16 +6456,15 @@ function WhiteLabelServices_CreateConfigurableOptions($productId, $formConfig) {
                 case 'slider':
                      
                     if (isset($form['items']) && count($form['items']) > 0) {
-                        $item = reset($form['items']);  
-                        $unitPrice = $item['unit_price'];
-                        
-                         
+                        $item = reset($form['items']);
+                        $unitPrice = (float) ($item['unit_price'] ?? 0);
+
                         $min = 0;
                         $max = 10;
                         $step = 1;
-                        
-                         
-                        switch ($form['variable']) {
+                        $unit = ' Option';
+
+                        switch ($formVariable) {
                             case 'ipamlimit':
                                 $min = 1; $max = 3; $unit = ' IP';
                                 break;
@@ -6374,41 +6474,36 @@ function WhiteLabelServices_CreateConfigurableOptions($productId, $formConfig) {
                             case 'backuplimit':
                                 $min = 0; $max = 30; $unit = ' Backup';
                                 break;
+                            case 'snapshot_limit':
+                                $min = 0; $max = 10; $unit = ' Snapshot';
+                                break;
                         }
-                        
-                    for ($i = $min; $i <= $max; $i += $step) {
-                            $price = ($form['variable'] === 'ipamlimit')
+
+                        // Honor explicit API-supplied slider range metadata when present
+                        $cfgMeta = is_array($form['config'] ?? null) ? $form['config'] : (is_array($form['metadata'] ?? null) ? $form['metadata'] : []);
+                        if (isset($cfgMeta['min']) && is_numeric($cfgMeta['min'])) {
+                            $min = (int) $cfgMeta['min'];
+                        }
+                        if (isset($cfgMeta['max']) && is_numeric($cfgMeta['max']) && (int) $cfgMeta['max'] >= $min) {
+                            $max = (int) $cfgMeta['max'];
+                        }
+                        if (isset($cfgMeta['step']) && is_numeric($cfgMeta['step']) && (int) $cfgMeta['step'] > 0) {
+                            $step = (int) $cfgMeta['step'];
+                        }
+
+                        for ($i = $min; $i <= $max; $i += $step) {
+                            $price = ($formVariable === 'ipamlimit')
                                 ? (($i <= 1) ? 0 : ($i - 1) * $unitPrice)
                                 : (($i == 0) ? 0 : $i * $unitPrice);
-                            
+
                             $subId = Capsule::table('tblproductconfigoptionssub')->insertGetId([
                                 'configid' => $optionId,
                                 'optionname' => $i . $unit,
                                 'sortorder' => $subOrder++,
                                 'hidden' => 0
                             ]);
-                            
-                             
-                            $currencies = Capsule::table('tblcurrencies')->get();
-                            foreach ($currencies as $currency) {
-                                Capsule::table('tblpricing')->insert([
-                                    'type' => 'configoptions',
-                                    'currency' => $currency->id,
-                                    'relid' => $subId,
-                                    'msetupfee' => 0,
-                                    'qsetupfee' => 0,
-                                    'ssetupfee' => 0,
-                                    'asetupfee' => 0,
-                                    'bsetupfee' => 0,
-                                    'tsetupfee' => 0,
-                                    'monthly' => $price,
-                                    'quarterly' => $price * 3,
-                                    'semiannually' => $price * 6,
-                                    'annually' => $price * 12,
-                                    'biennially' => $price * 24,
-                                    'triennially' => $price * 36
-                                ]);
-                            }
+
+                            $insertConfigPricing($subId, $price);
                         }
                     }
                     break;
@@ -6423,47 +6518,18 @@ function WhiteLabelServices_CreateConfigurableOptions($productId, $formConfig) {
                             'sortorder' => $subOrder++,
                             'hidden' => 0
                         ]);
-                        
-                         
-                        $currencies = Capsule::table('tblcurrencies')->get();
-                        foreach ($currencies as $currency) {
-                            Capsule::table('tblpricing')->insert([
-                                'type' => 'configoptions',
-                                'currency' => $currency->id,
-                                'relid' => $noneSubId,
-                                'msetupfee' => 0, 'qsetupfee' => 0, 'ssetupfee' => 0,
-                                'asetupfee' => 0, 'bsetupfee' => 0, 'tsetupfee' => 0,
-                                'monthly' => 0, 'quarterly' => 0, 'semiannually' => 0,
-                                'annually' => 0, 'biennially' => 0, 'triennially' => 0
-                            ]);
-                        }
-                        
-                         
-                    foreach ($form['items'] as $item) {
+
+                        $insertConfigPricing($noneSubId, 0.0);
+
+                        foreach ($form['items'] as $item) {
                             $subId = Capsule::table('tblproductconfigoptionssub')->insertGetId([
                                 'configid' => $optionId,
                                 'optionname' => $item['title'],
                                 'sortorder' => $subOrder++,
                                 'hidden' => 0
                             ]);
-                            
-                             
-                            foreach ($currencies as $currency) {
-                                $price = $item['unit_price'];
-                                Capsule::table('tblpricing')->insert([
-                                    'type' => 'configoptions',
-                                    'currency' => $currency->id,
-                                    'relid' => $subId,
-                                    'msetupfee' => 0, 'qsetupfee' => 0, 'ssetupfee' => 0,
-                                    'asetupfee' => 0, 'bsetupfee' => 0, 'tsetupfee' => 0,
-                                    'monthly' => $price,
-                                    'quarterly' => $price * 3,
-                                    'semiannually' => $price * 6,
-                                    'annually' => $price * 12,
-                                    'biennially' => $price * 24,
-                                    'triennially' => $price * 36
-                                ]);
-                            }
+
+                            $insertConfigPricing($subId, (float) ($item['unit_price'] ?? 0));
                         }
                     }
                     break;
@@ -6595,7 +6661,7 @@ function WhiteLabelServices_UpdateConfigurableOptionsPricing($productId, $formCo
  
 function WhiteLabelServices_CalculateOptionPrice($form, $optionName) {
     try {
-        $formVariable = $form['variable'] ?? '';
+        $formVariable = $form['variable'] ?? ($form['metadata']['variable'] ?? '');
         
         switch ($form['type']) {
                 case 'slider':
@@ -6614,6 +6680,7 @@ function WhiteLabelServices_CalculateOptionPrice($form, $optionName) {
                                 return ($quantity <= 1) ? 0 : ($quantity - 1) * $unitPrice;
                             case 'additional_storage':
                             case 'backuplimit':
+                            case 'snapshot_limit':
                                 return ($quantity == 0) ? 0 : $quantity * $unitPrice;
                         }
                     }
@@ -6971,7 +7038,12 @@ function WhiteLabelServices_FetchLiveUpgradeMeta($apiBaseUrl, $token, $wlsServic
     return $out;
 }
 
-function WhiteLabelServices_BuildServiceUpgradePostData($wlsServiceId, array $serviceParams, array $options = []) {
+function WhiteLabelServices_BuildServiceUpgradePostData($wlsServiceId, array $serviceParams, array $options = [], &$metaOut = null) {
+    $metaOut = [
+        'target_package_id' => null,
+        'current_package_id' => null,
+        'package_rejected_reason' => '',
+    ];
     $packageProductId = isset($options['package_product_id']) ? (int) $options['package_product_id'] : 0;
     $billingCycle = $options['billing_cycle'] ?? ($serviceParams['billingcycle'] ?? '');
     $liveMeta = (isset($options['live_upgrade_meta']) && is_array($options['live_upgrade_meta']))
@@ -7000,15 +7072,23 @@ function WhiteLabelServices_BuildServiceUpgradePostData($wlsServiceId, array $se
         }
     }
 
+    $currentWlsPkg = (int) WhiteLabelServices_ExtractProductId(WhiteLabelServices_ResolveWlsApiProductRaw($serviceParams));
+    $metaOut['target_package_id'] = $targetPackageId;
+    $metaOut['current_package_id'] = $currentWlsPkg > 0 ? $currentWlsPkg : null;
+
     $includePackage = false;
     if ($targetPackageId && $targetPackageId > 0) {
         if ($liveMeta && !empty($liveMeta['ok'])) {
             // Only send 'package' when target package is an allowed DIFFERENT upgrade package
             // (upstream portal rejects sending the service's current package with 'invalid_package')
             $includePackage = in_array($targetPackageId, $liveMeta['allowed_packages'], true);
+            if (!$includePackage && ($currentWlsPkg <= 0 || $targetPackageId !== $currentWlsPkg)) {
+                $metaOut['package_rejected_reason'] = 'Target WLS package #' . $targetPackageId
+                    . ' is not in allowed upgrade packages for service #' . (int) $wlsServiceId
+                    . ' (allowed: ' . (empty($liveMeta['allowed_packages']) ? 'none' : implode(', ', $liveMeta['allowed_packages'])) . ')';
+            }
         } else {
             // Fallback when live upgrade metadata is unreachable: only send 'package' if target != current package
-            $currentWlsPkg = (int) WhiteLabelServices_ExtractProductId(WhiteLabelServices_ResolveWlsApiProductRaw($serviceParams));
             $includePackage = ($currentWlsPkg <= 0 || $targetPackageId !== $currentWlsPkg);
         }
     }
@@ -7134,6 +7214,7 @@ function WhiteLabelServices_ProcessUpdateTasks() {
                 continue;
             }
 
+            $upgradeMeta = null;
             $postData = WhiteLabelServices_BuildServiceUpgradePostData(
                 (int) $vps->wls_service_id,
                 $serviceParams,
@@ -7143,8 +7224,21 @@ function WhiteLabelServices_ProcessUpdateTasks() {
                     'wls_package_id' => $payload['package'] ?? null,
                     'api_base' => $apiBaseUrl,
                     'token' => $token,
-                ]
+                ],
+                $upgradeMeta
             );
+
+            if (!empty($upgradeMeta['package_rejected_reason'])) {
+                $errStr = (string) $upgradeMeta['package_rejected_reason'];
+                WLSTokenManager::setUpdateTaskStatus($task->id, 'failed', $errStr);
+                if (class_exists('WlsAuditLog')) {
+                    WlsAuditLog::record($whmcsServiceId, 'upgrade_wls', 'error', $errStr);
+                }
+                if (class_exists('WlsNotifier')) {
+                    WlsNotifier::notify('failed_upgrade', 'WLS Upgrade Failed — Service #' . $whmcsServiceId, 'Update task #' . $task->id . ' rejected: ' . $errStr, 'error', ['service_id' => $whmcsServiceId, 'task_id' => $task->id], 300);
+                }
+                continue;
+            }
 
             $hasResChanges = is_array($postData['resources'] ?? null) && !empty($postData['resources']);
             if (empty($postData['package']) && !$hasResChanges) {
@@ -7288,6 +7382,7 @@ function WhiteLabelServices_ProcessUpgradeTasks() {
                 continue;
             }
 
+            $upgradeMeta = null;
             $postData = WhiteLabelServices_BuildServiceUpgradePostData(
                 (int) $vps->wls_service_id,
                 $serviceParams,
@@ -7297,8 +7392,21 @@ function WhiteLabelServices_ProcessUpgradeTasks() {
                     'wls_package_id' => $wlsPackageId,
                     'api_base' => $apiBaseUrl,
                     'token' => $token,
-                ]
+                ],
+                $upgradeMeta
             );
+
+            if (!empty($upgradeMeta['package_rejected_reason'])) {
+                $errStr = (string) $upgradeMeta['package_rejected_reason'];
+                WLSTokenManager::setUpgradeTaskStatus($task->id, 'Failed', $errStr);
+                if (class_exists('WlsAuditLog')) {
+                    WlsAuditLog::record($whmcsServiceId, 'upgrade_wls', 'error', $errStr);
+                }
+                if (class_exists('WlsNotifier')) {
+                    WlsNotifier::notify('failed_upgrade', 'WLS Upgrade Failed — Service #' . $whmcsServiceId, 'Upgrade task #' . $task->id . ' rejected: ' . $errStr, 'error', ['service_id' => $whmcsServiceId, 'task_id' => $task->id], 300);
+                }
+                continue;
+            }
 
             $hasResChanges = is_array($postData['resources'] ?? null) && !empty($postData['resources']);
             if (empty($postData['package']) && !$hasResChanges) {
@@ -11055,5 +11163,198 @@ function WhiteLabelServices_RunFxDriftGuard() {
         );
     } catch (Throwable $e) {
         WLS_debugLog('RunFxDriftGuard error: ' . $e->getMessage());
+    }
+}
+
+/**
+ * Daily catalog spec/description drift checker (traffic quota, CPU, RAM, disk, port, etc.).
+ * Modes (mod_wls_settings.catalog_spec_sync_mode):
+ *   - 'notify'   (default): alert via WlsNotifier + WlsAuditLog; never overwrite reseller copy
+ *   - 'marker'            : auto-update only <!-- wls:specs -->...<!-- /wls:specs --> blocks, alert for unmarked ones
+ *   - 'disabled'          : skip check
+ */
+function WhiteLabelServices_RunCatalogSpecSync() {
+    try {
+        WLSTokenManager::ensureTablesExist();
+        if (!Capsule::schema()->hasTable('mod_wls_settings')) {
+            return 0;
+        }
+        if (!class_exists('WlsCatalogHelper')) {
+            $helperPath = __DIR__ . '/lib/WlsCatalogHelper.php';
+            if (is_file($helperPath)) {
+                require_once $helperPath;
+            } else {
+                return 0;
+            }
+        }
+
+        $rawCfg = Capsule::table('mod_wls_settings')
+            ->whereIn('setting_key', ['catalog_spec_sync_mode', 'product_desc_ack_hashes', 'product_desc_notified_hashes'])
+            ->pluck('setting_value', 'setting_key');
+        $cfg = is_array($rawCfg) ? $rawCfg : (is_object($rawCfg) && method_exists($rawCfg, 'all') ? $rawCfg->all() : []);
+
+        $mode = strtolower(trim((string) ($cfg['catalog_spec_sync_mode'] ?? 'notify')));
+        if (!in_array($mode, ['notify', 'marker', 'disabled'], true)) {
+            $mode = 'notify';
+        }
+        if ($mode === 'disabled') {
+            return 0;
+        }
+
+        $ackHashes = (!empty($cfg['product_desc_ack_hashes']) && is_string($cfg['product_desc_ack_hashes']))
+            ? (json_decode($cfg['product_desc_ack_hashes'], true) ?: [])
+            : [];
+        $notifiedHashes = (!empty($cfg['product_desc_notified_hashes']) && is_string($cfg['product_desc_notified_hashes']))
+            ? (json_decode($cfg['product_desc_notified_hashes'], true) ?: [])
+            : [];
+        if (!is_array($ackHashes)) {
+            $ackHashes = [];
+        }
+        if (!is_array($notifiedHashes)) {
+            $notifiedHashes = [];
+        }
+
+        $server = Capsule::table('tblservers')
+            ->where('type', 'WhiteLabelServices')
+            ->where('disabled', 0)
+            ->orderBy('active', 'desc')
+            ->first();
+        if (!$server) {
+            return 0;
+        }
+        $params = [
+            'serverid' => (int) $server->id,
+            'serverhostname' => (string) $server->hostname,
+            'serverusername' => (string) $server->username,
+            'serverpassword' => decrypt((string) $server->password),
+        ];
+        $token = WLSTokenManager::getToken($params);
+        if (!$token) {
+            return 0;
+        }
+        $apiBaseUrl = rtrim(WhiteLabelServices_getApiBaseUrl($params), '/');
+
+        // Build live product description map from supported categories (only a handful of HTTP calls)
+        $catRes = WhiteLabelServices_ApiCall($apiBaseUrl . '/api/category', $token, 'GET', null, 'catalog_spec_sync');
+        $categories = is_array($catRes['body']['categories'] ?? null) ? $catRes['body']['categories'] : [];
+        $supportedSlugs = ['clouds', 'vps', 'cloud', 'cloud-server', 'cloud-vps', 'containers', 'container'];
+        $liveById = [];
+        foreach ($categories as $cat) {
+            $slug = strtolower((string) ($cat['slug'] ?? ''));
+            $cid = isset($cat['id']) ? (string) $cat['id'] : '';
+            if ($cid === '' || (!empty($categories) && !in_array($slug, $supportedSlugs, true))) {
+                continue;
+            }
+            $prodRes = WhiteLabelServices_ApiCall($apiBaseUrl . '/api/category/' . rawurlencode($cid) . '/product', $token, 'GET', null, 'catalog_spec_sync');
+            $prods = is_array($prodRes['body']['products'] ?? null) ? $prodRes['body']['products'] : [];
+            foreach ($prods as $prod) {
+                if (isset($prod['id']) && isset($prod['description'])) {
+                    $liveById[(string) $prod['id']] = (string) $prod['description'];
+                }
+            }
+        }
+        if (empty($liveById)) {
+            return 0;
+        }
+
+        $wlsApiIdx = WhiteLabelServices_SemanticKeyToConfigOptionIndex('wls_api_product');
+        $wlsApiCol = $wlsApiIdx ? WhiteLabelServices_ConfigOptionFieldName($wlsApiIdx) : 'configoption1';
+        $whmcsProds = Capsule::table('tblproducts')
+            ->select('id', 'name', 'description', Capsule::raw('`' . $wlsApiCol . '` as wls_id'))
+            ->where('servertype', 'WhiteLabelServices')
+            ->where('retired', 0)
+            ->get();
+
+        $nowSql = date('Y-m-d H:i:s');
+        $autoUpdated = [];
+        $pendingAlerts = [];
+        $notifiedDirty = false;
+        $ackDirty = false;
+
+        foreach ($whmcsProds as $p) {
+            $pid = (int) $p->id;
+            $wlsId = (string) WhiteLabelServices_ExtractProductId((string) ($p->wls_id ?? ''));
+            if ($wlsId === '' || !isset($liveById[$wlsId])) {
+                continue;
+            }
+            $localDesc = (string) ($p->description ?? '');
+            $apiDesc = $liveById[$wlsId];
+            $localHash = WlsCatalogHelper::descriptionHash($localDesc);
+            $apiHash = WlsCatalogHelper::descriptionHash($apiDesc);
+            if ($apiHash === '' || $apiHash === $localHash || ($ackHashes[(string) $pid] ?? '') === $apiHash) {
+                continue;
+            }
+
+            $localSpecs = WlsCatalogHelper::extractSpecsSummary($localDesc);
+            $apiSpecs = WlsCatalogHelper::extractSpecsSummary($apiDesc);
+            $diffs = WlsCatalogHelper::diffSpecs($localSpecs, $apiSpecs);
+            $diffParts = [];
+            foreach ($diffs as $df) {
+                $diffParts[] = $df['label_en'] . ': ' . ($df['old'] !== '' ? $df['old'] : '—') . ' → ' . ($df['new'] !== '' ? $df['new'] : '—');
+            }
+            $summaryLine = $p->name . ' (#' . $pid . '): ' . (!empty($diffParts) ? implode(', ', $diffParts) : 'description text updated');
+
+            if ($mode === 'marker' && WlsCatalogHelper::hasSpecsMarker($localDesc)) {
+                $applied = WlsCatalogHelper::applyDescriptionUpdate($localDesc, $apiDesc, 'marker');
+                if (!empty($applied['ok'])) {
+                    Capsule::table('mod_wls_settings')->updateOrInsert(
+                        ['setting_key' => 'product_desc_backup_' . $pid],
+                        ['setting_value' => $localDesc, 'updated_at' => $nowSql]
+                    );
+                    Capsule::table('tblproducts')->where('id', $pid)->update([
+                        'description' => $applied['html'],
+                        'updated_at' => $nowSql,
+                    ]);
+                    $ackHashes[(string) $pid] = $apiHash;
+                    $ackDirty = true;
+                    $autoUpdated[] = $summaryLine;
+                    continue;
+                }
+            }
+
+            // Deduplicate repeated daily alerts for the exact same upstream hash
+            if (($notifiedHashes[(string) $pid] ?? '') !== $apiHash) {
+                $pendingAlerts[] = $summaryLine;
+                $notifiedHashes[(string) $pid] = $apiHash;
+                $notifiedDirty = true;
+            }
+        }
+
+        if ($ackDirty) {
+            Capsule::table('mod_wls_settings')->updateOrInsert(
+                ['setting_key' => 'product_desc_ack_hashes'],
+                ['setting_value' => json_encode($ackHashes), 'updated_at' => $nowSql]
+            );
+        }
+        if ($notifiedDirty) {
+            Capsule::table('mod_wls_settings')->updateOrInsert(
+                ['setting_key' => 'product_desc_notified_hashes'],
+                ['setting_value' => json_encode($notifiedHashes), 'updated_at' => $nowSql]
+            );
+        }
+
+        if (!empty($autoUpdated)) {
+            $msg = 'Catalog Specs Auto-Updated (marker block only): ' . implode(' | ', $autoUpdated);
+            if (class_exists('WlsAuditLog')) {
+                WlsAuditLog::record(0, 'catalog_desc_sync', 'ok', $msg);
+            }
+            if (class_exists('WlsNotifier')) {
+                WlsNotifier::notify('catalog_spec_change', 'WLS Catalog Specs Updated', $msg, 'info', ['count' => count($autoUpdated)], 3600);
+            }
+        }
+        if (!empty($pendingAlerts)) {
+            $msg = 'Upstream Catalog Spec/Description Changes Detected: ' . implode(' | ', $pendingAlerts);
+            if (class_exists('WlsAuditLog')) {
+                WlsAuditLog::record(0, 'catalog_desc_sync', 'info', $msg);
+            }
+            if (class_exists('WlsNotifier')) {
+                WlsNotifier::notify('catalog_spec_change', 'WLS Product Specs Changed (' . count($pendingAlerts) . ')', $msg, 'warning', ['count' => count($pendingAlerts)], 3600);
+            }
+        }
+
+        return count($autoUpdated) + count($pendingAlerts);
+    } catch (Throwable $e) {
+        WLS_debugLog('RunCatalogSpecSync error: ' . $e->getMessage());
+        return 0;
     }
 }

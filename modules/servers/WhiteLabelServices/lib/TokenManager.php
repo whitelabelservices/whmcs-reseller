@@ -517,25 +517,55 @@ class WLSTokenManager {
             $oid = (int) $orderId;
             $now = date('Y-m-d H:i:s');
             $incomingArr = is_array($data) ? $data : (is_string($data) ? (json_decode($data, true) ?: []) : []);
+            $incomingUpgradeId = (int) ($incomingArr['upgrade_id'] ?? 0);
+            $incomingPkgId = (int) ($incomingArr['package_id'] ?? 0);
 
-            // Deduplicate concurrent ChangePackage + InvoicePaid triggers for the SAME upgrade order within 10 minutes
-            // (never collapse distinct consecutive paid upgrade orders that carry different order_id values)
+            // Deduplicate concurrent ChangePackage + InvoicePaid triggers for the SAME upgrade within 10 minutes
+            // without collapsing distinct consecutive paid upgrades (even when order_id is 0).
             $cutoff = date('Y-m-d H:i:s', time() - 600);
-            $q = Capsule::table('mod_wls_upgrade_tasks')
+            $candidates = Capsule::table('mod_wls_upgrade_tasks')
                 ->where('service_id', $sid)
                 ->whereIn('status', ['Pending', 'Processing', 'Completed'])
-                ->where('created_at', '>=', $cutoff);
-            if ($oid > 0) {
-                $q->where(function ($sub) use ($oid) {
-                    $sub->where('order_id', $oid)->orWhere('order_id', 0);
-                });
+                ->where('created_at', '>=', $cutoff)
+                ->orderBy('id', 'desc')
+                ->get();
+
+            $existing = null;
+            foreach ($candidates as $cand) {
+                $cOid = (int) ($cand->order_id ?? 0);
+                $cArr = is_string($cand->data ?? null) ? (json_decode($cand->data, true) ?: []) : [];
+                $cUpgradeId = (int) ($cArr['upgrade_id'] ?? 0);
+                $cPkgId = (int) ($cArr['package_id'] ?? 0);
+
+                // If both rows identify a tblupgrades.id, only match when identical
+                if ($incomingUpgradeId > 0 && $cUpgradeId > 0) {
+                    if ($incomingUpgradeId === $cUpgradeId) {
+                        $existing = $cand;
+                        break;
+                    }
+                    continue;
+                }
+                // If both rows carry an explicit order_id, only match when identical
+                if ($oid > 0 && $cOid > 0) {
+                    if ($oid === $cOid) {
+                        $existing = $cand;
+                        break;
+                    }
+                    continue;
+                }
+                // Exact unnumbered ChangePackage <-> numbered InvoicePaid merge when targeting the same package
+                if (($oid === 0 && $incomingUpgradeId === 0) || ($cOid === 0 && $cUpgradeId === 0)) {
+                    if ($incomingPkgId === 0 || $cPkgId === 0 || $incomingPkgId === $cPkgId) {
+                        $existing = $cand;
+                        break;
+                    }
+                }
             }
-            $existing = $q->orderBy('id', 'desc')->first();
 
             if ($existing) {
                 $st = (string) ($existing->status ?? '');
                 if ($st === 'Processing' || $st === 'Completed') {
-                    // Already executing or finished for this exact order (or unnumbered ChangePackage trigger); skip duplicate enqueue
+                    // Already executing or finished for this exact upgrade; skip duplicate enqueue
                     return true;
                 }
                 $existingArr = is_string($existing->data ?? null) ? (json_decode($existing->data, true) ?: []) : [];
@@ -916,7 +946,11 @@ class WLSTokenManager {
             $ch = curl_init();
             curl_setopt($ch, CURLOPT_URL, $apiBaseUrl . '/api/token');
             curl_setopt($ch, CURLOPT_POST, 1);
-            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode(['refresh_token' => $refreshToken]));
+            $encodedPayload = json_encode(['refresh_token' => $refreshToken]);
+            if ($encodedPayload === false) {
+                throw new Exception('Failed to encode refresh token payload');
+            }
+            curl_setopt($ch, CURLOPT_POSTFIELDS, $encodedPayload);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
             WlsTelemetry::applyCurlHeaders($ch, [
                 'Content-Type: application/json',
@@ -925,7 +959,9 @@ class WLSTokenManager {
             curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
             curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
             curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
-            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+            if (defined('CURLPROTO_HTTPS')) {
+                curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+            }
             curl_setopt($ch, CURLOPT_TIMEOUT, 30);
             curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
             
@@ -958,52 +994,130 @@ class WLSTokenManager {
 
 
 
+    public static function isWrongLoginResponse($httpCode, $decoded) {
+        $code = (int) $httpCode;
+        if ($code === 401 || $code === 403) {
+            return true;
+        }
+        if ($code === 200 && is_array($decoded) && isset($decoded['error'])) {
+            $errors = is_array($decoded['error']) ? $decoded['error'] : [$decoded['error']];
+            foreach ($errors as $err) {
+                if (is_string($err) && strtolower(trim($err)) === 'wronglogin') {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public static function decodeHtmlEncodedPassword($password) {
+        return html_entity_decode((string) $password, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+
+    private static function executeLoginRequest($apiBaseUrl, $username, $password) {
+        $payload = json_encode([
+            'username' => $username,
+            'password' => $password,
+        ]);
+        if ($payload === false) {
+            return [
+                'http_code' => 0,
+                'curl_error' => '',
+                'body' => '',
+                'json' => null,
+                'wrong_login' => false,
+                'encode_error' => true,
+            ];
+        }
+
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $apiBaseUrl . '/api/login');
+        curl_setopt($ch, CURLOPT_POST, 1);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        WlsTelemetry::applyCurlHeaders($ch, [
+            'Content-Type: application/json',
+            'Accept: application/json',
+        ], 'auth_login');
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+        if (defined('CURLPROTO_HTTPS')) {
+            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+        }
+        curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
+
+        $response = curl_exec($ch);
+        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlError = curl_errno($ch) ? (string) curl_error($ch) : '';
+        curl_close($ch);
+
+        $body = is_string($response) ? $response : '';
+        $decoded = ($body !== '') ? json_decode($body, true) : null;
+
+        return [
+            'http_code' => $httpCode,
+            'curl_error' => $curlError,
+            'body' => $body,
+            'json' => is_array($decoded) ? $decoded : null,
+            'wrong_login' => ($curlError === '') && self::isWrongLoginResponse($httpCode, $decoded),
+            'encode_error' => false,
+        ];
+    }
+
+    private static function attemptLoginWithEntityRetry($apiBaseUrl, $username, $rawPassword) {
+        $attempt = self::executeLoginRequest($apiBaseUrl, $username, $rawPassword);
+        if (!empty($attempt['wrong_login'])) {
+            // WHMCS can store passwords HTML-entity-encoded (&, <, >, ", ').
+            // Always try raw first so passwords containing literal "&amp;" still work;
+            // only retry once with the decoded value after wronglogin/401/403.
+            $decodedPassword = self::decodeHtmlEncodedPassword($rawPassword);
+            if ($decodedPassword !== $rawPassword && $decodedPassword !== '') {
+                $retry = self::executeLoginRequest($apiBaseUrl, $username, $decodedPassword);
+                $retry['retried_decoded'] = true;
+                return $retry;
+            }
+        }
+        $attempt['retried_decoded'] = false;
+        return $attempt;
+    }
+
     public static function validateClientLogin(array $params, $apiBaseUrlOverride = null) {
-        if (!isset($params['serverusername']) || trim($params['serverusername']) === ''
-            || !isset($params['serverpassword']) || $params['serverpassword'] === '') {
+        $username = isset($params['serverusername']) ? trim((string) $params['serverusername']) : '';
+        $password = isset($params['serverpassword']) ? (string) $params['serverpassword'] : '';
+        if ($username === '' || $password === '') {
             return ['success' => false, 'error' => 'API username and password are required'];
         }
 
         $apiBaseUrl = ($apiBaseUrlOverride !== null && $apiBaseUrlOverride !== '')
-            ? rtrim($apiBaseUrlOverride, '/')
-            : rtrim(self::getApiBaseUrl(), '/');
+            ? rtrim((string) $apiBaseUrlOverride, '/')
+            : rtrim(self::getApiBaseUrl($params), '/');
 
         try {
-            $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, $apiBaseUrl . '/api/login');
-            curl_setopt($ch, CURLOPT_POST, 1);
-            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
-                'username' => trim($params['serverusername']),
-                'password' => $params['serverpassword'],
-            ]));
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            WlsTelemetry::applyCurlHeaders($ch, [
-                'Content-Type: application/json',
-                'Accept: application/json',
-            ], 'auth_login');
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
-            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
-            if (defined('CURLPROTO_HTTPS')) {
-                curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+            $res = self::attemptLoginWithEntityRetry($apiBaseUrl, $username, $password);
+            if (!empty($res['encode_error'])) {
+                self::debugLog('validateClientLogin: json_encode failed (invalid UTF-8 in credentials)');
+                return ['success' => false, 'error' => 'Invalid characters in API credentials (must be valid UTF-8)'];
             }
-            curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
-
-            $response = curl_exec($ch);
-            $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            if (curl_errno($ch)) {
-                $err = curl_error($ch);
-                curl_close($ch);
-                self::debugLog('validateClientLogin cURL: ' . $err);
-                return ['success' => false, 'error' => 'Could not reach API: ' . $err];
+            if ($res['curl_error'] !== '') {
+                self::debugLog('validateClientLogin cURL: ' . $res['curl_error']);
+                return ['success' => false, 'error' => 'Could not reach API: ' . $res['curl_error']];
             }
-            curl_close($ch);
 
+            $httpCode = (int) $res['http_code'];
             if ($httpCode === 200) {
-                $result = json_decode($response, true);
-                if (is_array($result) && !empty($result['token'])) {
-                    return ['success' => true, 'token' => $result['token']];
+                $result = $res['json'];
+                if (is_array($result) && !empty($result['token']) && is_string($result['token'])) {
+                    return [
+                        'success' => true,
+                        'token' => $result['token'],
+                        'refresh' => (isset($result['refresh']) && is_string($result['refresh']) && $result['refresh'] !== '') ? $result['refresh'] : null,
+                    ];
+                }
+                if (!empty($res['wrong_login'])) {
+                    self::debugLog('validateClientLogin wronglogin base=' . $apiBaseUrl . ' retried_decoded=' . (!empty($res['retried_decoded']) ? '1' : '0'));
+                    return ['success' => false, 'error' => 'Authentication failed — invalid username or password'];
                 }
                 return ['success' => false, 'error' => 'Invalid API login response'];
             }
@@ -1012,7 +1126,7 @@ class WLSTokenManager {
                 return ['success' => false, 'error' => 'Authentication failed — invalid username or password'];
             }
 
-            $bodySnippet = substr((string) $response, 0, 200);
+            $bodySnippet = substr((string) $res['body'], 0, 200);
             self::debugLog('validateClientLogin failed HTTP ' . $httpCode . ' base=' . $apiBaseUrl . ' body=' . $bodySnippet);
             return ['success' => false, 'error' => 'API login failed (HTTP ' . $httpCode . ')'];
         } catch (Throwable $e) {
@@ -1027,52 +1141,41 @@ class WLSTokenManager {
 
     public static function loginWithPassword($params, $apiBaseUrlOverride = null) {
         self::createTablesIfNotExists();
-        if (empty($params['serverid']) || !isset($params['serverusername']) || trim($params['serverusername']) === ''
-            || !isset($params['serverpassword']) || $params['serverpassword'] === '') {
+        $username = isset($params['serverusername']) ? trim((string) $params['serverusername']) : '';
+        $password = isset($params['serverpassword']) ? (string) $params['serverpassword'] : '';
+        if (empty($params['serverid']) || $username === '' || $password === '') {
             self::debugLog('loginWithPassword: missing serverid/username/password');
             return false;
         }
         $apiBaseUrl = ($apiBaseUrlOverride !== null && $apiBaseUrlOverride !== '')
-            ? rtrim($apiBaseUrlOverride, '/')
+            ? rtrim((string) $apiBaseUrlOverride, '/')
             : rtrim(self::getApiBaseUrl($params), '/');
         try {
-            $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, $apiBaseUrl . '/api/login');
-            curl_setopt($ch, CURLOPT_POST, 1);
-            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
-                'username' => trim($params['serverusername']),
-                'password' => $params['serverpassword'],
-            ]));
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            WlsTelemetry::applyCurlHeaders($ch, [
-                'Content-Type: application/json',
-                'Accept: application/json',
-            ], 'auth_login');
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
-            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
-            curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
-            curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
-
-            $response = curl_exec($ch);
-            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            if (curl_errno($ch)) {
-                $err = curl_error($ch);
-                curl_close($ch);
-                self::debugLog('loginWithPassword cURL: ' . $err);
+            $res = self::attemptLoginWithEntityRetry($apiBaseUrl, $username, $password);
+            if (!empty($res['encode_error'])) {
+                self::debugLog('loginWithPassword: json_encode failed (invalid UTF-8 in credentials)');
                 return false;
             }
-            curl_close($ch);
+            if ($res['curl_error'] !== '') {
+                self::debugLog('loginWithPassword cURL: ' . $res['curl_error']);
+                return false;
+            }
 
+            $httpCode = (int) $res['http_code'];
             if ($httpCode === 200) {
-                $result = json_decode($response, true);
-                if (isset($result['token']) && isset($result['refresh'])) {
+                $result = $res['json'];
+                if (is_array($result)
+                    && !empty($result['token']) && is_string($result['token'])
+                    && !empty($result['refresh']) && is_string($result['refresh'])) {
                     self::updateTokens($params['serverid'], $result['token'], $result['refresh']);
                     return $result['token'];
                 }
+                if (!empty($res['wrong_login'])) {
+                    self::debugLog('loginWithPassword wronglogin base=' . $apiBaseUrl . ' retried_decoded=' . (!empty($res['retried_decoded']) ? '1' : '0'));
+                    return false;
+                }
             }
-            self::debugLog('loginWithPassword failed HTTP ' . $httpCode . ' base=' . $apiBaseUrl . ' body=' . substr((string) $response, 0, 200));
+            self::debugLog('loginWithPassword failed HTTP ' . $httpCode . ' base=' . $apiBaseUrl . ' body=' . substr((string) $res['body'], 0, 200));
             return false;
         } catch (Throwable $e) {
             self::debugLog('loginWithPassword: ' . $e->getMessage());

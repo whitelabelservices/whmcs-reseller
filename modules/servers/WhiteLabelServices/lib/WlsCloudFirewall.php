@@ -47,29 +47,145 @@ class WlsCloudFirewall {
     }
 
     /**
+     * Check whether an IPv4/IPv6 address belongs to any CIDR in the list.
+     */
+    public static function ipInCidrs($ip, array $cidrs) {
+        $ipBin = @inet_pton(trim((string) $ip));
+        if ($ipBin === false) {
+            return false;
+        }
+        $ipLen = strlen($ipBin);
+        foreach ($cidrs as $cidr) {
+            $cidr = trim((string) $cidr);
+            if ($cidr === '') {
+                continue;
+            }
+            if (strpos($cidr, '/') === false) {
+                $subnetBin = @inet_pton($cidr);
+                if ($subnetBin !== false && $subnetBin === $ipBin) {
+                    return true;
+                }
+                continue;
+            }
+            [$subnet, $bits] = explode('/', $cidr, 2);
+            $subnetBin = @inet_pton(trim($subnet));
+            if ($subnetBin === false || strlen($subnetBin) !== $ipLen || !is_numeric($bits)) {
+                continue;
+            }
+            $bits = (int) $bits;
+            $maxBits = $ipLen * 8;
+            if ($bits < 0 || $bits > $maxBits) {
+                continue;
+            }
+            $fullBytes = intdiv($bits, 8);
+            $remBits = $bits % 8;
+            if ($fullBytes > 0 && substr($ipBin, 0, $fullBytes) !== substr($subnetBin, 0, $fullBytes)) {
+                continue;
+            }
+            if ($remBits > 0) {
+                $mask = (0xFF << (8 - $remBits)) & 0xFF;
+                if ((ord($ipBin[$fullBytes]) & $mask) !== (ord($subnetBin[$fullBytes]) & $mask)) {
+                    continue;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Default trusted reverse-proxy & Cloudflare CIDR ranges.
+     */
+    public static function getTrustedProxyCidrs() {
+        $cidrs = [
+            // Local / private reverse proxies (nginx, HAProxy, Docker, etc.)
+            '127.0.0.0/8',
+            '10.0.0.0/8',
+            '172.16.0.0/12',
+            '192.168.0.0/16',
+            '::1/128',
+            'fc00::/7',
+            // Cloudflare IPv4
+            '173.245.48.0/20',
+            '103.21.244.0/22',
+            '103.22.200.0/22',
+            '103.31.4.0/22',
+            '141.101.64.0/18',
+            '108.162.192.0/18',
+            '190.93.240.0/20',
+            '188.114.96.0/20',
+            '197.234.240.0/22',
+            '198.41.128.0/17',
+            '162.158.0.0/15',
+            '104.16.0.0/13',
+            '104.24.0.0/14',
+            '172.64.0.0/13',
+            '131.0.72.0/22',
+            // Cloudflare IPv6
+            '2400:cb00::/32',
+            '2606:4700::/32',
+            '2803:f800::/32',
+            '2405:b500::/32',
+            '2405:8100::/32',
+            '2a06:98c0::/29',
+            '2c0f:f248::/32',
+        ];
+        try {
+            if (class_exists('WHMCS\\Database\\Capsule') && Capsule::schema()->hasTable('mod_wls_settings')) {
+                $custom = Capsule::table('mod_wls_settings')->where('setting_key', 'trusted_proxy_cidrs')->value('setting_value');
+                if (is_string($custom) && trim($custom) !== '') {
+                    foreach (preg_split('/[\s,;]+/', trim($custom)) as $entry) {
+                        if ($entry !== '') {
+                            $cidrs[] = $entry;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            // Fall back to default trusted proxy list
+        }
+        return $cidrs;
+    }
+
+    /**
      * Resolve the end-user's real browser IP (never the WHMCS web server IP).
+     * Forwarded headers are ONLY trusted when REMOTE_ADDR belongs to a trusted proxy CIDR.
      */
     public static function detectClientIp() {
-        $proxyCandidates = [];
-        if (!empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
-            $proxyCandidates[] = trim((string) $_SERVER['HTTP_CF_CONNECTING_IP']);
-        }
-        if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-            $parts = explode(',', (string) $_SERVER['HTTP_X_FORWARDED_FOR']);
-            if (!empty($parts[0])) {
-                $proxyCandidates[] = trim($parts[0]);
-            }
-        }
-        // Only accept forwarded proxy headers if they are valid PUBLIC IPs (prevents header spoofing of private/loopback ranges)
-        foreach ($proxyCandidates as $ip) {
-            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-                return ['ip' => $ip, 'family' => 4];
-            }
-            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-                return ['ip' => $ip, 'family' => 6];
-            }
-        }
         $remote = isset($_SERVER['REMOTE_ADDR']) ? trim((string) $_SERVER['REMOTE_ADDR']) : '';
+        $trustedCidrs = self::getTrustedProxyCidrs();
+        $isTrustedProxy = ($remote !== '' && self::ipInCidrs($remote, $trustedCidrs));
+
+        if ($isTrustedProxy) {
+            // Prefer Cloudflare's single connecting-IP header when present
+            if (!empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
+                $cfIp = trim((string) $_SERVER['HTTP_CF_CONNECTING_IP']);
+                if (filter_var($cfIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                    return ['ip' => $cfIp, 'family' => 4];
+                }
+                if (filter_var($cfIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                    return ['ip' => $cfIp, 'family' => 6];
+                }
+            }
+            // Walk X-Forwarded-For from right to left and return the first non-trusted public IP
+            // (prevents attackers from prepending a spoofed leftmost X-Forwarded-For value)
+            if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+                $parts = array_reverse(explode(',', (string) $_SERVER['HTTP_X_FORWARDED_FOR']));
+                foreach ($parts as $rawPart) {
+                    $ip = trim($rawPart);
+                    if ($ip === '' || self::ipInCidrs($ip, $trustedCidrs)) {
+                        continue;
+                    }
+                    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                        return ['ip' => $ip, 'family' => 4];
+                    }
+                    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                        return ['ip' => $ip, 'family' => 6];
+                    }
+                }
+            }
+        }
+
         if ($remote !== '') {
             if (filter_var($remote, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
                 return ['ip' => $remote, 'family' => 4];
