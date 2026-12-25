@@ -113,29 +113,67 @@ try {
         $categoriesResp = wls_api_call($apiBaseUrl . '/api/category', $token);
         $supportedSlugs = ['clouds', 'vps', 'cloud', 'cloud-server', 'cloud-vps', 'containers', 'container'];
         $filtered = [];
+        $seenIds = [];
         $hasResellerCat = false;
-        foreach (($categoriesResp['categories'] ?? []) as $cat) {
-            $cid = (int) ($cat['id'] ?? 0);
-            $slug = strtolower((string) ($cat['slug'] ?? ''));
-            $isResellerCat = WlsResellerProgram::isResellerExclusiveCategory($cid);
-            if (!empty($cat['subcategories']) && is_array($cat['subcategories'])) {
-                foreach ($cat['subcategories'] as $sub) {
-                    if (WlsResellerProgram::isResellerExclusiveCategory((int) ($sub['id'] ?? 0))) {
-                        $hasResellerCat = true;
-                    }
+
+        $markSubTree = function (array $nodes) use (&$markSubTree, &$hasResellerCat, $supportedSlugs) {
+            $out = [];
+            foreach ($nodes as $node) {
+                if (!is_array($node)) {
+                    continue;
                 }
-            }
-            $isSupported = in_array($slug, $supportedSlugs, true) || $isResellerCat;
-            $cat['wls_supported'] = $isSupported;
-            $cat['is_reseller_exclusive'] = $isResellerCat;
-            $cat['discount_eligible'] = !$isResellerCat;
-            if ($isSupported) {
-                $filtered[] = $cat;
-                if ($isResellerCat) {
+                $ncid = (int) ($node['id'] ?? 0);
+                $nslug = strtolower(trim((string) ($node['slug'] ?? '')));
+                $nIsRs = WlsResellerProgram::isResellerExclusiveCategory($ncid);
+                if ($nIsRs) {
                     $hasResellerCat = true;
                 }
+                $node['wls_supported'] = in_array($nslug, $supportedSlugs, true) || $nIsRs;
+                $node['is_reseller_exclusive'] = $nIsRs;
+                $node['discount_eligible'] = !$nIsRs;
+                if (!empty($node['subcategories']) && is_array($node['subcategories'])) {
+                    $node['subcategories'] = $markSubTree($node['subcategories']);
+                }
+                $out[] = $node;
             }
-        }
+            return $out;
+        };
+
+        $collectSupported = function (array $nodes) use (&$collectSupported, &$filtered, &$seenIds, &$hasResellerCat, $markSubTree, $supportedSlugs) {
+            foreach ($nodes as $cat) {
+                if (!is_array($cat)) {
+                    continue;
+                }
+                $cid = (int) ($cat['id'] ?? 0);
+                $slug = strtolower(trim((string) ($cat['slug'] ?? '')));
+                $isResellerCat = WlsResellerProgram::isResellerExclusiveCategory($cid);
+                $isSupported = in_array($slug, $supportedSlugs, true) || $isResellerCat;
+                if ($isSupported) {
+                    if ($cid > 0 && isset($seenIds[$cid])) {
+                        continue;
+                    }
+                    if ($cid > 0) {
+                        $seenIds[$cid] = true;
+                    }
+                    if ($isResellerCat) {
+                        $hasResellerCat = true;
+                    }
+                    $cat['wls_supported'] = true;
+                    $cat['is_reseller_exclusive'] = $isResellerCat;
+                    $cat['discount_eligible'] = !$isResellerCat;
+                    if (!empty($cat['subcategories']) && is_array($cat['subcategories'])) {
+                        $cat['subcategories'] = $markSubTree($cat['subcategories']);
+                    }
+                    $filtered[] = $cat;
+                } elseif (!empty($cat['subcategories']) && is_array($cat['subcategories'])) {
+                    // Promote supported subcategories (including #77) even when parent slug is unsupported
+                    $collectSupported($cat['subcategories']);
+                }
+            }
+        };
+
+        $collectSupported(is_array($categoriesResp['categories'] ?? null) ? $categoriesResp['categories'] : []);
+
         // Always expose reseller-exclusive category #77 as its own selectable listing even if omitted from /api/category
         if (!$hasResellerCat) {
             $filtered[] = [
@@ -166,23 +204,30 @@ try {
             $categories = $categoriesResponse['categories'] ?? [];
 
             if (!$categoryId) {
-                $prioritySlugs = ['clouds', 'vps', 'cloud', 'cloud-server', 'containers', 'container'];
-                foreach ($prioritySlugs as $targetSlug) {
-                    foreach ($categories as $cat) {
-                        if (isset($cat['slug']) && $cat['slug'] === $targetSlug) {
-                            $categoryId = (string) $cat['id'];
-                            $selectedCategorySlug = (string) $cat['slug'];
-                            break 2;
+                $prioritySlugs = ['clouds', 'vps', 'cloud', 'cloud-server', 'cloud-vps', 'containers', 'container'];
+                $findCatBySlug = function (array $nodes, $targetSlug) use (&$findCatBySlug) {
+                    foreach ($nodes as $node) {
+                        if (!is_array($node)) {
+                            continue;
                         }
-                        if (!empty($cat['subcategories'])) {
-                            foreach ($cat['subcategories'] as $subcat) {
-                                if (isset($subcat['slug']) && $subcat['slug'] === $targetSlug) {
-                                    $categoryId = (string) $subcat['id'];
-                                    $selectedCategorySlug = (string) $subcat['slug'];
-                                    break 3;
-                                }
+                        if (strtolower(trim((string) ($node['slug'] ?? ''))) === $targetSlug) {
+                            return ['id' => (string) ($node['id'] ?? ''), 'slug' => (string) ($node['slug'] ?? '')];
+                        }
+                        if (!empty($node['subcategories']) && is_array($node['subcategories'])) {
+                            $found = $findCatBySlug($node['subcategories'], $targetSlug);
+                            if ($found !== null) {
+                                return $found;
                             }
                         }
+                    }
+                    return null;
+                };
+                foreach ($prioritySlugs as $targetSlug) {
+                    $found = $findCatBySlug(is_array($categories) ? $categories : [], $targetSlug);
+                    if ($found !== null && $found['id'] !== '') {
+                        $categoryId = $found['id'];
+                        $selectedCategorySlug = $found['slug'];
+                        break;
                     }
                 }
                 if (!$categoryId && !empty($categories)) {
@@ -191,12 +236,24 @@ try {
                     $selectedCategorySlug = (string) ($firstCat['slug'] ?? '');
                 }
             } else {
-                foreach ($categories as $cat) {
-                    if ((string) ($cat['id'] ?? '') === (string) $categoryId) {
-                        $selectedCategorySlug = (string) ($cat['slug'] ?? '');
-                        break;
+                $findCatSlugById = function (array $nodes, $targetId) use (&$findCatSlugById) {
+                    foreach ($nodes as $node) {
+                        if (!is_array($node)) {
+                            continue;
+                        }
+                        if ((string) ($node['id'] ?? '') === (string) $targetId) {
+                            return (string) ($node['slug'] ?? '');
+                        }
+                        if (!empty($node['subcategories']) && is_array($node['subcategories'])) {
+                            $found = $findCatSlugById($node['subcategories'], $targetId);
+                            if ($found !== '') {
+                                return $found;
+                            }
+                        }
                     }
-                }
+                    return '';
+                };
+                $selectedCategorySlug = $findCatSlugById(is_array($categories) ? $categories : [], $categoryId);
             }
 
             if ($categoryId) {

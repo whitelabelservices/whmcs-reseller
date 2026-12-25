@@ -632,18 +632,32 @@ function WhiteLabelServices_ConfigOptions() {
                      
                     $allowedSlugs = ['clouds', 'vps', 'cloud', 'cloud-server', 'cloud-vps', 'containers', 'container'];
                     $groupedByLoc = ['tr' => [], 'de' => [], 'us' => []];
-                    
-                    foreach ($categories['categories'] as $cat) {
-                        $catId = $cat['id'];
-                        $catName = $cat['name'];
-                        $catSlug = $cat['slug'] ?? '';
-                        
-                         
-                        if (!in_array($catSlug, $allowedSlugs, true)) {
-                            continue;
+                    $catsToFetch = [];
+                    $seenCatIds = [];
+
+                    $collectConfigCats = function (array $nodes) use (&$collectConfigCats, &$catsToFetch, &$seenCatIds, $allowedSlugs) {
+                        foreach ($nodes as $node) {
+                            if (!is_array($node)) {
+                                continue;
+                            }
+                            $nid = isset($node['id']) ? (string) $node['id'] : '';
+                            $nslug = strtolower(trim((string) ($node['slug'] ?? '')));
+                            if ($nid !== '' && ((int) $nid === 77 || in_array($nslug, $allowedSlugs, true))) {
+                                if (!isset($seenCatIds[$nid])) {
+                                    $seenCatIds[$nid] = true;
+                                    $catsToFetch[] = ['id' => $nid, 'name' => (string) ($node['name'] ?? ''), 'slug' => $nslug];
+                                }
+                            }
+                            if (!empty($node['subcategories']) && is_array($node['subcategories'])) {
+                                $collectConfigCats($node['subcategories']);
+                            }
                         }
-                        
-                         
+                    };
+                    $collectConfigCats(is_array($categories['categories']) ? $categories['categories'] : []);
+
+                    foreach ($catsToFetch as $cat) {
+                        $catId = $cat['id'];
+
                         $ch2 = curl_init();
                         curl_setopt($ch2, CURLOPT_URL, $apiBaseUrl . '/api/category/' . rawurlencode((string) $catId) . '/product');
                         curl_setopt($ch2, CURLOPT_RETURNTRANSFER, true);
@@ -656,10 +670,9 @@ function WhiteLabelServices_ConfigOptions() {
                         curl_setopt($ch2, CURLOPT_TIMEOUT, 30);
                         $prodResponse = curl_exec($ch2);
                         curl_close($ch2);
-                        
+
                         $prodData = json_decode($prodResponse, true);
-                        
-                         
+
                         $products = [];
                         if ($prodData && isset($prodData['products'])) {
                             $products = $prodData['products'];
@@ -668,16 +681,19 @@ function WhiteLabelServices_ConfigOptions() {
                         } elseif ($prodData && isset($prodData['items'])) {
                             $products = $prodData['items'];
                         }
-                        
+
                         foreach ($products as $prod) {
                             if (isset($prod['id']) && isset($prod['name'])) {
                                 $locCode = WlsCatalogHelper::detectLocationCode($prod['name'], $prod['description'] ?? '');
                                 $locTag = strtoupper($locCode);
+                                if (!isset($groupedByLoc[$locCode])) {
+                                    $groupedByLoc[$locCode] = [];
+                                }
                                 $groupedByLoc[$locCode][$prod['id']] = '[' . $locTag . '] ' . $prod['name'] . ' (' . $prod['id'] . ')';
                             }
                         }
                     }
-                    foreach (['tr', 'de', 'us'] as $lc) {
+                    foreach (array_keys($groupedByLoc) as $lc) {
                         foreach ($groupedByLoc[$lc] as $pid => $plabel) {
                             $options[$pid] = $plabel;
                         }

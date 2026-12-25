@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.2] - 2026-12-25
+
+### Fixed
+- **Nested VPS & Cloud Categories Discovery (`admin/ajax/pricing.php`, `WhiteLabelServices.php`):**
+  - Fixed `get_categories` dropping supported subcategories (e.g., `vps`, `cloud`, `clouds`, `containers`, or `#77`) when nested under an unsupported parent category slug (e.g., `sunucu-hizmetleri`). Added recursive category traversal with ID deduplication, `strtolower(trim(...))` slug matching, and accurate `is_reseller_exclusive` / `discount_eligible` metadata for both promoted and nested `#77` subcategories.
+  - Updated `get_products` to search nested `subcategories` recursively (case-insensitively) when selecting the default category and resolving `$selectedCategorySlug` for a requested `category_id`.
+  - Updated `WhiteLabelServices_ConfigOptions()` to walk nested `subcategories` recursively with ID deduplication, `strtolower(trim(...))` slug matching, `#77` support, and safe handling of unexpected location codes.
+
 ## [1.3.1] - 2026-12-24
 
 ### Added & Fixed
