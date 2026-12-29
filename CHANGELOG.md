@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.3] - 2026-12-29
+
+### Fixed
+- **Console Proxy Deduplication & HTTP 429 Handling (`lib/WlsClusterConsole.php`):**
+  - Deduplicated candidate `api_host:api_port` endpoints in `prepareConsoleSession()` so clusters sharing the same reverse proxy (e.g., `us-nyc-1` and `us-nyc-2` on `console-nyc:443`) are never probed twice in a single request.
+  - Stopped retrying remaining credentials on the same host immediately on `HTTP 429` (both `/access/ticket` and `/cluster/resources`), and preserved the first `HTTP 429` rate-limit message instead of letting a later non-owning cluster's `401` mask it.
+
 ## [1.3.2] - 2026-12-25
 
 ### Fixed

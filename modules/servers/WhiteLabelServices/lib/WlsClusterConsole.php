@@ -525,6 +525,8 @@ class WlsClusterConsole {
         }
 
         $lastError = 'Could not authenticate to any Proxmox console cluster';
+        $firstRateLimitError = null;
+        $triedEndpoints = [];
         $matchedCluster = null;
         $matchedPort = 443;
         $matchedPinnedIp = '';
@@ -547,6 +549,12 @@ class WlsClusterConsole {
             if (!in_array($apiPort, [443, 8006], true)) {
                 $apiPort = 443;
             }
+            // Deduplicate identical proxy endpoints (e.g. us-nyc-1 and us-nyc-2 sharing console-nyc:443)
+            $endpointKey = $apiHost . ':' . $apiPort;
+            if (isset($triedEndpoints[$endpointKey])) {
+                continue;
+            }
+            $triedEndpoints[$endpointKey] = true;
             // SSRF guard: validate both literal IPs and ALL A + AAAA records via binary inet_pton() check and pin IP
             $pinnedIp = null;
             if (filter_var($apiHost, FILTER_VALIDATE_IP)) {
@@ -612,6 +620,15 @@ class WlsClusterConsole {
                     if (!empty($login['curl_error'])) {
                         $detail .= ' curl=' . $login['curl_error'];
                     }
+                    if ($httpCode === 429) {
+                        $rateMsg = 'Console auth rate-limited on ' . $apiHost . ' (HTTP 429). Please retry in a few seconds.';
+                        $lastError = $rateMsg;
+                        if ($firstRateLimitError === null) {
+                            $firstRateLimitError = $rateMsg;
+                        }
+                        // Stop hammering this rate-limited endpoint with remaining credentials
+                        break;
+                    }
                     $lastError = 'Console auth failed on ' . $apiHost . ' (' . $detail . ')';
                     // If the cluster itself is unreachable or returning 5xx, skip directly to next cluster
                     if ($httpCode === 0 || $httpCode >= 500) {
@@ -633,6 +650,15 @@ class WlsClusterConsole {
                 ]);
 
                 if (!$resources['ok'] || empty($resources['body']['data']) || !is_array($resources['body']['data'])) {
+                    $resHttp = (int) ($resources['http_code'] ?? 0);
+                    if ($resHttp === 429) {
+                        $rateMsg = 'Console API rate-limited on ' . $apiHost . ' (HTTP 429). Please retry in a few seconds.';
+                        $lastError = $rateMsg;
+                        if ($firstRateLimitError === null) {
+                            $firstRateLimitError = $rateMsg;
+                        }
+                        break;
+                    }
                     $lastError = 'Could not list VMs on cluster ' . $apiHost;
                     continue;
                 }
@@ -666,10 +692,11 @@ class WlsClusterConsole {
         }
 
         if (!$matchedCluster || !$ticket || !$node) {
+            $finalError = ($firstRateLimitError !== null) ? $firstRateLimitError : $lastError;
             if (function_exists('WLS_debugLog')) {
-                WLS_debugLog('Multi-cluster console failed for service ' . $serviceId . ' (vmid=' . $vmid . '): ' . $lastError);
+                WLS_debugLog('Multi-cluster console failed for service ' . $serviceId . ' (vmid=' . $vmid . '): ' . $finalError);
             }
-            return ['error' => $lastError];
+            return ['error' => $finalError];
         }
 
         // Persist resolved cluster_id & node on mod_wls_vps for instant next lookup
